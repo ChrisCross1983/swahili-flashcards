@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useId, useRef } from "react";
+import { createPortal } from "react-dom";
+import { lockBodyScroll, unlockBodyScroll } from "@/lib/ui/overlayLock";
 
 type ConfirmDialogProps = {
     open: boolean;
@@ -12,6 +14,8 @@ type ConfirmDialogProps = {
     onCancel: () => void;
     destructive?: boolean;
     busy?: boolean;
+    extraLabel?: string;
+    onExtra?: () => void;
 };
 
 export default function ConfirmDialog({
@@ -24,15 +28,19 @@ export default function ConfirmDialog({
     onCancel,
     destructive = false,
     busy = false,
+    extraLabel,
+    onExtra,
 }: ConfirmDialogProps) {
     const titleId = useId();
     const descriptionId = useId();
     const cancelButtonRef = useRef<HTMLButtonElement | null>(null);
     const confirmButtonRef = useRef<HTMLButtonElement | null>(null);
+    const extraButtonRef = useRef<HTMLButtonElement | null>(null);
 
     useEffect(() => {
         if (!open) return;
-
+        const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        lockBodyScroll();
         cancelButtonRef.current?.focus();
 
         const handleKeyDown = (event: KeyboardEvent) => {
@@ -42,7 +50,7 @@ export default function ConfirmDialog({
             }
             if (event.key === "Tab") {
                 const first = cancelButtonRef.current;
-                const last = confirmButtonRef.current;
+                const last = extraButtonRef.current ?? confirmButtonRef.current;
                 if (!first || !last) return;
                 if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
                 else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
@@ -50,12 +58,16 @@ export default function ConfirmDialog({
         };
 
         window.addEventListener("keydown", handleKeyDown);
-        return () => window.removeEventListener("keydown", handleKeyDown);
+        return () => {
+            window.removeEventListener("keydown", handleKeyDown);
+            unlockBodyScroll();
+            previousFocus?.focus();
+        };
     }, [open, onCancel, busy]);
 
-    if (!open) return null;
+    if (!open || typeof document === "undefined") return null;
 
-    return (
+    return createPortal(
         <div
             className="fixed inset-0 z-[160] flex items-center justify-center bg-overlay px-4"
             data-confirm-dialog="true"
@@ -96,8 +108,17 @@ export default function ConfirmDialog({
                     >
                         {confirmLabel}
                     </button>
+                    {extraLabel && onExtra ? <button
+                        ref={extraButtonRef}
+                        type="button"
+                        className="btn btn-ghost col-span-2 min-h-11 text-[color:var(--accent-danger-strong)]"
+                        onClick={onExtra}
+                        disabled={busy}
+                    >
+                        {extraLabel}
+                    </button> : null}
                 </div>
             </div>
-        </div>
+        </div>, document.body,
     );
 }

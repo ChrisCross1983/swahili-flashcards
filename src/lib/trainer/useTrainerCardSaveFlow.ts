@@ -95,6 +95,7 @@ type MediaSaveAdapter = {
     pendingAudioType: string | null;
     uploadImage: () => Promise<string | null>;
     clearCreateAudio: () => void;
+    savePendingAudioForEdit: (cardId: string) => Promise<boolean>;
 };
 
 type UseTrainerCardSaveFlowInput = {
@@ -362,6 +363,10 @@ export function useTrainerCardSaveFlow({
 
             const notesSaved = await saveFormNotes(updatedCardId);
             if (!notesSaved) partialFailures.push("Notizen");
+            if (media.pendingAudioBlob) {
+                const audioSaved = await media.savePendingAudioForEdit(updatedCardId);
+                if (!audioSaved) partialFailures.push("Audio");
+            }
 
             if (partialFailures.length > 0) {
                 setSaveStatus("partial_success");

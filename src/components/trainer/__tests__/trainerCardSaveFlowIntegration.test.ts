@@ -50,7 +50,7 @@ describe("TrainerCardFormSheet save-flow integration", () => {
         expect(duplicateHookSource).toContain("checkExistingGermanDetailed");
         expect(saveFlowSource).toContain('if (result === "similar" || result === "failure") return "blocked_by_similar"');
         expect(saveFlowSource).toContain("function saveDespiteWarning()");
-        expect(formSource).toContain("onClick={saveFlow.saveDespiteWarning}");
+        expect(formSource).toContain("onClick={() => saveCardWithNoteGuard(true)}");
         expect(formSource).toContain("Trotzdem speichern");
     });
 
@@ -74,8 +74,8 @@ describe("TrainerCardFormSheet save-flow integration", () => {
 
     it("guards interactions during active save/check and clears stale feedback on input changes", () => {
         expect(saveFlowSource).toContain("createSaveFlowSubmitGuard");
-        expect(formSource).toContain("disabled={!german.trim() || !swahili.trim() || saveFlow.isSaveBusy || media.generationLoading || Boolean(media.generatedPreview) || explanationLoading || languageSaveBlocked}");
-        expect(formSource).toContain("if (saveFlow.isSaveBusy) return");
+        expect(formSource).toContain("disabled={!german.trim() || !swahili.trim() || saveFlow.isSaveBusy || formNoteLoading || formNoteSaving || media.audioUploading || media.isRecording");
+        expect(formSource).toContain("if (saveFlow.isSaveBusy || formNoteSaving || media.audioUploading");
         expect(formSource).toContain("handlePrimaryFieldChange(setGerman");
         expect(formSource).toContain("clearDuplicateCheck()");
         expect(formSource).toContain("saveFlow.clearFeedbackForInputChange()");

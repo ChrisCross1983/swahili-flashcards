@@ -1,4 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import TrainerCardLibrarySheet from "@/components/trainer/TrainerCardLibrarySheet";
 
@@ -60,16 +62,18 @@ describe("TrainerCardLibrarySheet", () => {
         const html = renderToStaticMarkup(<TrainerCardLibrarySheet {...baseProps} />);
 
         expect(html).toContain("Meine Karten");
-        expect(html).toContain("Karten durchsuchen …");
-        expect(html).toContain("Zuletzt hinzugefügt");
-        expect(html).toContain("Alle Medien");
+        expect(html).toContain("Wort oder Übersetzung suchen …");
+        expect(html).toContain("Sortieren nach");
+        expect(html).toContain("Neueste zuerst");
+        expect(html).toContain("Medien");
+        expect(html).toContain("Gruppe");
         expect(html).toContain("2 von 3 Karten angezeigt");
         expect(html).toContain("bitte");
         expect(html).toContain("tafadhali");
         expect(html).toContain("danke");
         expect(html).toContain("Mehr Wörter laden");
-        expect(html).toContain("Dubletten prüfen");
-        expect(html).toContain("Gruppen verwalten");
+        expect(html).toContain("Weitere Aktionen");
+        expect(html).toContain("Auswählen");
         expect(html).toContain('aria-label="Aussprache vorhanden, abspielen"');
         expect(html).toContain("Aktionen für bitte");
     });
@@ -77,12 +81,20 @@ describe("TrainerCardLibrarySheet", () => {
     it("renders compact media filters without changing the library structure", () => {
         const html = renderToStaticMarkup(<TrainerCardLibrarySheet {...baseProps} mediaFilter="with-image" hasActiveMediaFilter />);
         expect(html).toContain("Mit Bild");
-        expect(html).toContain("Filter zurücksetzen");
+        expect(html).toContain("Zurücksetzen");
+    });
+
+    it("uses the viewport-positioned action menu instead of an inline overflow menu", () => {
+        const source = fs.readFileSync(path.join(process.cwd(), "src/components/trainer/SentenceLibrarySheet.tsx"), "utf8");
+        expect(source).toContain("<FloatingLibraryMenu open={adminMenuOpen}");
+        expect(source).toContain("Dubletten prüfen");
+        expect(source).toContain("Gruppen verwalten");
+        expect(source).toContain('aria-label="Weitere Aktionen"');
     });
 
     it("keeps sentence group selection in the card form and group maintenance central", () => {
         const html = renderToStaticMarkup(<TrainerCardLibrarySheet {...baseProps} isSentenceTrainer />);
-        expect(html).toContain("Gruppen verwalten");
+        expect(html).toContain("Weitere Aktionen");
         expect(html).toContain("Satz ansehen");
         expect(html).not.toContain("Gruppen bearbeiten");
         expect(html).toContain('data-testid="sentence-library"');
@@ -119,7 +131,7 @@ describe("TrainerCardLibrarySheet", () => {
             groupFilter={["g1"]} hasActiveGroupFilter
         />);
         expect(html).toContain("Gruppe: Alltag");
-        expect(html).toContain("Filter zurücksetzen");
+        expect(html).toContain("Zurücksetzen");
         expect(html).toContain("1 ausgewählt");
         expect(html).toContain('data-selected="true"');
         expect(html).toContain("Sichtbare auswählen");
@@ -157,7 +169,7 @@ describe("TrainerCardLibrarySheet", () => {
         );
 
         expect(html).toContain("Wörter in dieser Gruppe nicht gefunden");
-        expect(html).toContain("Filter zurücksetzen");
+        expect(html).toContain("Zurücksetzen");
         expect(html).not.toContain("Mehr Wörter laden");
     });
     it("shows a search empty state and a reset action", () => {

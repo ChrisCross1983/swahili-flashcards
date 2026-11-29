@@ -3,7 +3,6 @@ import path from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import CompactOverlay from "@/components/CompactOverlay";
-import ConfirmDialog from "@/components/ConfirmDialog";
 import FullScreenSheet from "@/components/FullScreenSheet";
 import TrainerControls from "@/components/trainer/TrainerControls";
 
@@ -83,17 +82,7 @@ describe("mobile critical-flow regression coverage", () => {
                 <textarea className="text-base" defaultValue="Notiz" />
             </CompactOverlay>,
         );
-        const confirmHtml = renderToStaticMarkup(
-            <ConfirmDialog
-                open
-                title="Ausgewählte Karten löschen?"
-                description="Diese Aktion löscht ausgewählte Karten endgültig."
-                confirmLabel="Jetzt löschen"
-                cancelLabel="Abbrechen"
-                onConfirm={vi.fn()}
-                onCancel={vi.fn()}
-            />,
-        );
+        const confirmSource = readSource("src/components/ConfirmDialog.tsx");
 
         expect(sheetHtml).toContain("z-[120]");
         expect(sheetHtml).toContain("h-[100dvh]");
@@ -104,10 +93,10 @@ describe("mobile critical-flow regression coverage", () => {
         expect(compactHtml).toContain("aria-modal=\"true\"");
         expect(compactHtml).toContain("data-testid=\"compact-overlay-backdrop\"");
 
-        expect(confirmHtml).toContain("z-[160]");
-        expect(confirmHtml).toContain("role=\"dialog\"");
-        expect(confirmHtml).toContain("Jetzt löschen");
-        expect(confirmHtml).toContain("Abbrechen");
+        expect(confirmSource).toContain("createPortal(");
+        expect(confirmSource).toContain("document.body");
+        expect(confirmSource).toContain("z-[160]");
+        expect(confirmSource).toContain('role="dialog"');
     });
 
     it("keeps mobile overlay focus and scroll cleanup centralized for search, notes, sheets, and AI chat", () => {

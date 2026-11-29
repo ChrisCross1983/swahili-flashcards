@@ -16,7 +16,7 @@ export function WordUnderstandingContent({ enrichment, swahili, german }: { enri
     const word = swahili.trim();
     const ingi = isIngiForm(word);
     const noun = enrichment.pos === "noun" && !ingi;
-    const nounClass = noun || enrichment.pos === "adj" ? nounClassLabel(enrichment.noun_class) : null;
+    const nounClass = noun ? nounClassLabel(enrichment.noun_class) : null;
     const phrase = enrichment.pos === "phrase";
     const knownPhrase = phrase && word.toLocaleLowerCase() === "habari za asubuhi";
     const stem = enrichment.pos === "verb" && /^(?:ku|kw)[a-z]+$/i.test(word) ? `-${word.slice(2)}` : null;
@@ -34,7 +34,7 @@ export function WordUnderstandingContent({ enrichment, swahili, german }: { enri
     const showMnemonic = mnemonic && mnemonic.length <= 80 && /präfix|klasse|stamm|plural|kontext/i.test(mnemonic) && !/klingt|reimt|erinnert/i.test(mnemonic);
     return <div className="word-understanding-content" data-testid="word-understanding-content">
         <div className="word-understanding-main">
-            {nounClass && !ingi ? <span className="word-understanding-class">{nounClass}</span> : !noun && !ingi ? <span className="word-understanding-type">{wordTypeLabel(enrichment.pos)}</span> : null}
+            <span className={noun ? "word-understanding-class" : "word-understanding-type"}>{noun ? nounClass ? `Substantiv · Nomenklasse: ${nounClass}` : "Substantiv · Nomenklasse nicht sicher bestimmt" : enrichment.pos === "unknown" ? "Wortart nicht sicher bestimmt" : wordTypeLabel(enrichment.pos)}</span>
             {ingi ? <p><strong>{word}</strong> kommt von <strong>-ingi</strong> <span className="text-muted">= {german || "viel / viele"}</span></p>
                 : noun && enrichment.singular && enrichment.plural ? <p className="word-understanding-form"><strong>{enrichment.singular}</strong><span aria-hidden="true"> → </span><strong>{enrichment.plural}</strong>{agreement && sentenceChange ? <small>{agreement}</small> : null}</p>
                     : <p><strong>{word}</strong>{german ? <span className="text-muted"> · {german}</span> : null}</p>}
@@ -184,7 +184,7 @@ export default function WordUnderstandingFeature({ cardId, swahili, german, init
     }
 
     const removeControls = <>
-        <button type="button" className="btn btn-utility mt-3 min-h-11 text-[color:var(--accent-danger-strong)] hover:bg-[color:var(--accent-danger-soft)]" disabled={generating || accepting || removing} onClick={() => { setRemoveError(false); setRemoveConfirmOpen(true); }}>Wortwissen entfernen</button>
+        <button type="button" className="btn btn-remove-subtle mt-3 min-h-11" disabled={generating || accepting || removing} onClick={() => { setRemoveError(false); setRemoveConfirmOpen(true); }}>Wortwissen entfernen</button>
         {removeError ? <p role="alert" className="mt-2 text-sm text-[color:var(--accent-danger-strong)]">Wortwissen konnte nicht entfernt werden. Bitte versuche es erneut.</p> : null}
         <ConfirmDialog open={removeConfirmOpen} title="Gespeichertes Wortwissen wirklich entfernen?" description="Das gespeicherte Wortwissen wird von dieser Karte entfernt." confirmLabel="Entfernen" cancelLabel="Abbrechen" destructive busy={removing} onConfirm={() => void removeEnrichment()} onCancel={() => setRemoveConfirmOpen(false)} />
     </>;
@@ -202,11 +202,11 @@ export default function WordUnderstandingFeature({ cardId, swahili, german, init
     if (embedded) return <div className={`word-understanding-form-panel ${detailPresentation ? "word-understanding-detail-panel" : ""}`} aria-label="Wort verstehen">
         {previewContent ?? (enrichment && hasWordUnderstanding(enrichment) ? <>
             <WordUnderstandingContent enrichment={enrichment} swahili={swahili} german={german} />
-            {allowRegenerate ? <button type="button" className="btn btn-ghost word-understanding-regenerate" disabled={generating} onClick={() => void generate(true)}>{generating ? "Worterklärung wird erstellt …" : "Neu erzeugen"}</button> : null}
+            {allowRegenerate ? <button type="button" className="btn btn-primary mt-3 min-h-11" disabled={generating} onClick={() => void generate(true)}>{generating ? "Worterklärung wird erstellt …" : "Neu erzeugen"}</button> : null}
             {removeControls}
         </> : <>
             <p className="text-sm text-muted">{detailPresentation ? "Noch keine Worterklärung vorhanden." : "Klasse, Formen und Verwendung dieses Wortes verstehen."}</p>
-            <button type="button" className={detailPresentation ? "card-detail-generate" : "btn btn-secondary mt-3 min-h-11"} disabled={generating} onClick={() => void generate()}>{detailPresentation && !generating ? <span aria-hidden="true">＋</span> : null}{generating ? "Worterklärung wird erstellt …" : error ? "Erneut versuchen" : "Worterklärung erzeugen"}</button>
+            <button type="button" className={detailPresentation ? "card-detail-generate" : "btn btn-primary mt-3 min-h-11"} disabled={generating} onClick={() => void generate()}>{detailPresentation && !generating ? <span aria-hidden="true">＋</span> : null}{generating ? "Worterklärung wird erstellt …" : error ? "Erneut versuchen" : "Worterklärung erzeugen"}</button>
         </>)}
         {error ? <p role="alert" className="mt-2 text-sm">Die Worterklärung konnte gerade nicht erstellt werden.</p> : null}
         {saved ? <p role="status" className="mt-2 text-xs text-emerald-700">Worterklärung gespeichert</p> : null}
@@ -220,7 +220,7 @@ export default function WordUnderstandingFeature({ cardId, swahili, german, init
     </section>;
     return <section className="trainer-learning-feature" aria-label="Wort verstehen">
         <h3>Wort verstehen</h3><p>Sieh dir Wortform, Klasse und Verwendung im Satz an.</p>
-        <button type="button" className="btn btn-secondary min-h-11" disabled={generating} onClick={() => void generate()}>{generating ? "Worterklärung wird erstellt …" : error ? "Erneut versuchen" : "Worterklärung erzeugen"}</button>
+        <button type="button" className="btn btn-primary min-h-11" disabled={generating} onClick={() => void generate()}>{generating ? "Worterklärung wird erstellt …" : error ? "Erneut versuchen" : "Worterklärung erzeugen"}</button>
         {error ? <p role="alert">Die Worterklärung konnte gerade nicht erstellt werden.</p> : null}
     </section>;
 }

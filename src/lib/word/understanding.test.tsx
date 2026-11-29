@@ -16,6 +16,7 @@ describe("compact word understanding from existing enrichment", () => {
     it("shows mlango class, forms and concord as a short pattern with highlighted examples", () => {
         expect(hasWordUnderstanding(noun)).toBe(true);
         const html = renderToStaticMarkup(<WordUnderstandingContent enrichment={noun} swahili="mlango" german="Tür" />);
+        expect(html).toContain("Substantiv · Nomenklasse: M-MI · Klasse 3/4");
         for (const value of ["M-MI · Klasse 3/4", "mlango</strong>", "milango</strong>", "u- → i-", "<strong class=\"word-understanding-highlight\">Mlango</strong>", "<strong class=\"word-understanding-highlight\">Milango</strong>"]) expect(html).toContain(value);
         expect(html).not.toContain("WORTART");
         expect(html).not.toContain("Was verändert sich?");
@@ -62,10 +63,18 @@ describe("compact word understanding from existing enrichment", () => {
     it("shows verb stem and markers without noun class or plural", () => {
         const html = renderToStaticMarkup(<WordUnderstandingContent enrichment={{ ...noun, pos: "verb", noun_class: null, notes: "kwenda heißt gehen; -enda ist der Stamm, ni- das Subjekt und -na- Präsens.", examples: [{ sw: "Ninaenda.", de: "Ich gehe." }] }} swahili="kwenda" german="gehen" />);
         expect(html).toContain("Stamm <strong>-enda</strong>");
+        expect(html).toContain("Verb");
         expect(html).toContain("<strong>ni-</strong> ich");
         expect(html).toContain("<strong>-na-</strong> Präsens");
         expect(html).not.toContain("Klasse 3/4");
         expect(html).not.toContain("mlango");
+    });
+    it("marks unknown grammar and missing noun class without inventing a class", () => {
+        const unknown = renderToStaticMarkup(<WordUnderstandingContent enrichment={{ ...noun, pos: "unknown" }} swahili="mlango" german="Tür" />);
+        const unclassifiedNoun = renderToStaticMarkup(<WordUnderstandingContent enrichment={{ ...noun, noun_class: null }} swahili="mlango" german="Tür" />);
+        expect(unknown).toContain("Wortart nicht sicher bestimmt");
+        expect(unknown).not.toContain("Nomenklasse:");
+        expect(unclassifiedNoun).toContain("Substantiv · Nomenklasse nicht sicher bestimmt");
     });
     it("keeps notes short and rejects generic fallback as sufficient learning content", () => {
         expect(briefLearningNote("Ein sehr kurzer Hinweis. Ein zweiter Hinweis. Ein dritter Hinweis.")).toBe("Ein sehr kurzer Hinweis. Ein zweiter Hinweis.");

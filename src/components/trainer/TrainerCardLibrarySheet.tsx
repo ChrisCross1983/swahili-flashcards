@@ -7,6 +7,7 @@ import type { WordEnrichment } from "@/lib/word/understanding";
 import type { DetailReturn } from "@/components/trainer/CardDetailSheet";
 import SentenceLibrarySheet from "@/components/trainer/SentenceLibrarySheet";
 import type { AuthorizedCardMedia } from "@/lib/trainer/useCardMediaUrls";
+import type { useCardMediaUrls } from "@/lib/trainer/useCardMediaUrls";
 
 export type TrainerCardLibrarySheetProps = {
     open: boolean;
@@ -17,6 +18,7 @@ export type TrainerCardLibrarySheetProps = {
     groups: Group[];
     isSentenceTrainer: boolean;
     mediaByCardId?: Record<string, AuthorizedCardMedia>;
+    mediaCache?: ReturnType<typeof useCardMediaUrls>;
     /** @deprecated Compatibility-only; never used to build a media URL. */
     imageBaseUrl?: string;
     selectionMode: boolean;

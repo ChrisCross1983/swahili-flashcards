@@ -100,7 +100,8 @@ describe("trainer card form extraction", () => {
         expect(formSource).toContain("openEditFromLearn(input)");
         expect(formSource).toContain("onReturnToLearn()");
         expect(formSource).toContain("onDeleted(deletedId)");
-        expect(mediaHookSource).toContain("onAudioUpdated(resolvedCardId, newPath)");
+        expect(mediaHookSource).toContain("onAudioUpdated(resolvedCardId, body.audio_path)");
+        expect(mediaHookSource).toContain("function savePendingAudioForEdit");
     });
 
     it("surfaces strict duplicates, near matches, check loading, and check failure", () => {
@@ -109,7 +110,7 @@ describe("trainer card form extraction", () => {
         expect(duplicateHookSource).toContain("Ähnliche Karten gefunden");
         expect(formSource).toContain("Nicht zwingend eine Dublette");
         expect(duplicateHookSource).toContain("Ähnlichkeitsprüfung konnte nicht abgeschlossen werden.");
-        expect(formSource).toContain("onClick={saveFlow.saveDespiteWarning}");
+        expect(formSource).toContain("onClick={() => saveCardWithNoteGuard(true)}");
         expect(formSource).toContain("setStatus(\"Karte aktualisiert ✅\")");
         expect(formSource).toContain("setCreateSuccessVisible(true)");
     });
@@ -117,7 +118,7 @@ describe("trainer card form extraction", () => {
     it("extracts notes, duplicate, media, and save-flow domains out of the sheet", () => {
         expect(formSource).toContain("useTrainerCardFormNotes(onNoteSaved)");
         expect(formSource).toContain("useTrainerCardDuplicateCheck({ cardType, onStatus: setStatus })");
-        expect(formSource).toContain("useTrainerCardMedia({ onStatus: setStatus, onAudioUpdated })");
+        expect(formSource).toContain("useTrainerCardMedia({ onStatus: setStatus, onAudioUpdated: (cardId, audioPath)");
         expect(formSource).toContain("useTrainerCardSaveFlow");
         expect(notesHookSource).toContain("restoreDraftNote");
         expect(duplicateHookSource).toContain("clearDuplicateCheck");

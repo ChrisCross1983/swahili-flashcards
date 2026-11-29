@@ -26,10 +26,9 @@ type Props = {
     onDeleteCard: (cardId: string) => void;
 };
 
-function ActionIcon({ name }: { name: "more" | "edit" | "trash" }) {
+function ActionIcon({ name }: { name: "more" | "trash" }) {
     const paths = {
         more: <><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></>,
-        edit: <><path d="m15 5 4 4M4 20l4.5-1 10-10a2.1 2.1 0 0 0-3-3l-10 10L4 20Z" /></>,
         trash: <><path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v6m4-6v6" /></>,
     };
     return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">{paths[name]}</svg>;
@@ -74,7 +73,7 @@ export default function WordLibraryCard({
         ]} />
 
         {!selectionMode ? <FloatingLibraryMenu open={actionOpen} triggerRef={triggerRef} id={`word-library-actions-${id}`}>
-            <button type="button" onClick={() => onEditCard(card)}><ActionIcon name="edit" />Bearbeiten</button>
+            <button type="button" onClick={() => onEditCard(card)}><SentenceFeatureIcon name="edit" className="h-4 w-4" />Bearbeiten</button>
             <button type="button" onClick={() => onOpenCardGroupsEditor(card)} aria-label={`Gruppe ändern: ${word}`}><SentenceFeatureIcon name="group" className="h-4 w-4" />Gruppe</button>
             <button type="button" className="is-danger" onClick={() => onDeleteCard(id)}><ActionIcon name="trash" />Löschen</button>
         </FloatingLibraryMenu> : null}

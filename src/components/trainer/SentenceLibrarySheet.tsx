@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import FullScreenSheet from "@/components/FullScreenSheet";
 import GroupColorDot from "@/components/groups/GroupColorDot";
 import { SentenceFeatureIcon } from "@/components/trainer/SentenceFormDisclosure";
@@ -11,12 +11,12 @@ import type { TrainerCardLibrarySheetProps } from "@/components/trainer/TrainerC
 import type { TrainerLibraryCard } from "@/lib/trainer/useTrainerCardLibrary";
 import type { CardMediaFilter } from "@/lib/trainer/useTrainerCardLibrary";
 import type { LibrarySortOrder } from "@/lib/trainer/cardLibraryBehavior";
+import FloatingLibraryMenu from "@/components/trainer/FloatingLibraryMenu";
 
-function LibraryIcon({ name, className = "h-4 w-4" }: { name: "more" | "check" | "edit" | "trash" | "chevron" | "close"; className?: string }) {
+function LibraryIcon({ name, className = "h-4 w-4" }: { name: "more" | "check" | "trash" | "chevron" | "close"; className?: string }) {
     const paths = {
         more: <><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></>,
         check: <path d="m5 12 4 4L19 6" />,
-        edit: <><path d="m15 5 4 4M4 20l4.5-1 10-10a2.1 2.1 0 0 0-3-3l-10 10L4 20Z" /></>,
         trash: <><path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v6m4-6v6" /></>,
         chevron: <path d="m7 10 5 5 5-5" />,
         close: <path d="M5 5 19 19M19 5 5 19" />,
@@ -29,6 +29,7 @@ export default function SentenceLibrarySheet({
     title,
     isSentenceTrainer,
     mediaByCardId = {},
+    mediaCache,
     cardsLoadState,
     cardsLoadError,
     status,
@@ -74,6 +75,7 @@ export default function SentenceLibrarySheet({
     const [adminMenuOpen, setAdminMenuOpen] = useState(false);
     const [activeActionId, setActiveActionId] = useState<string | null>(null);
     const [activePreviewKey, setActivePreviewKey] = useState<string | null>(null);
+    const adminMenuTriggerRef = useRef<HTMLButtonElement>(null);
     const [detailCard, setDetailCard] = useState<TrainerLibraryCard | null>(returnToDetail?.card ?? null);
     const [detailNote, setDetailNote] = useState<string | null>(returnToDetail?.note ?? null);
     const activeGroup = groups.find((group) => group.id === groupFilter[0]);
@@ -136,65 +138,28 @@ export default function SentenceLibrarySheet({
                     </p>
                     <p className="mt-1 text-sm text-muted">{isSentenceTrainer ? "Sätze wiederfinden, verfeinern und weiterlernen." : "Deine Wörter wiederfinden und weiterlernen."}{!isSentenceTrainer && groups.length > 0 ? ` · ${groups.length} ${groups.length === 1 ? "Gruppe" : "Gruppen"}` : ""}</p>
                 </div>
-                {cardsLoadState === "loaded" && canLoadMore ? <span className="text-xs font-medium text-muted">{countLabel}</span> : null}
+                {cardsLoadState === "loaded" ? <span className="sentence-library-count">{countLabel}</span> : null}
             </header>
 
             {status ? <div className="sentence-library-message" role="status">{status}</div> : null}
 
             <div className="sentence-library-toolbar" aria-label={isSentenceTrainer ? "Satzbibliothek-Werkzeuge" : "Kartenbibliothek-Werkzeuge"}>
-                {!isSentenceTrainer ? <div className="sentence-library-search"><input type="search" aria-label="Karten durchsuchen" placeholder="Karten durchsuchen …" value={searchQuery} onChange={(event) => onSearchQueryChange(event.target.value)} /></div> : null}
-                <div className="sentence-library-filter">
-                    <span className="sr-only" id="sentence-library-group-filter-label">Nach Gruppen filtern</span>
-                    <select
-                        aria-labelledby="sentence-library-group-filter-label"
-                        value={groupFilter[0] ?? ""}
-                        onChange={(event) => onGroupFilterChange(event.target.value ? [event.target.value] : [])}
-                        className="sentence-library-select"
-                    >
-                        <option value="">Alle Gruppen</option>
-                        {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
-                    </select>
-                    <LibraryIcon name="chevron" className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-                </div>
-
-                {!isSentenceTrainer ? <div className="sentence-library-filter">
-                    <span className="sr-only" id="sentence-library-media-filter-label">Nach Medien filtern</span>
-                    <select
-                        aria-labelledby="sentence-library-media-filter-label"
-                        value={mediaFilter}
-                        onChange={(event) => onMediaFilterChange(event.target.value as CardMediaFilter)}
-                        className="sentence-library-select"
-                    >
-                        <option value="all">Alle Medien</option>
-                        <option value="with-image">Mit Bild</option>
-                        <option value="with-audio">Mit Audio</option>
-                        <option value="without-image">Ohne Bild</option>
-                    </select>
-                    <LibraryIcon name="chevron" className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-                </div> : null}
-
-                {!isSentenceTrainer ? <div className="sentence-library-sort"><select aria-label="Karten sortieren" className="sentence-library-select" value={sortOrder} onChange={(event) => onSortOrderChange(event.target.value as LibrarySortOrder)}><option value="recent">Zuletzt hinzugefügt</option><option value="az">A–Z</option><option value="za">Z–A</option></select><LibraryIcon name="chevron" className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" /></div> : null}
-
-                <button type="button" className={`sentence-library-toolbar-button ${selectionMode ? "is-active" : ""}`} onClick={selectionMode ? finishSelection : beginSelection} aria-pressed={selectionMode} aria-label={selectionMode ? "Auswahl beenden" : "Mehrfachauswahl"}>
-                    <LibraryIcon name="check" />
-                    <span>{selectionMode ? "Auswahl beenden" : "Mehrfachauswahl"}</span>
-                </button>
-
-                <div className="relative ml-auto" data-sentence-library-menu>
-                    <button type="button" className="sentence-library-toolbar-button" aria-label="Mehr" aria-expanded={adminMenuOpen} aria-controls="sentence-library-admin-menu" onClick={() => { setAdminMenuOpen((current) => !current); setActiveActionId(null); }}>
-                        <LibraryIcon name="more" />
-                        <span>Mehr</span>
-                    </button>
-                    <div id="sentence-library-admin-menu" hidden={!adminMenuOpen} className="sentence-library-menu right-0 top-full mt-2">
-                        <button type="button" onClick={() => { setAdminMenuOpen(false); onOpenDuplicateReview(); }}>Dubletten prüfen</button>
-                        <button type="button" onClick={() => { setAdminMenuOpen(false); onOpenManageGroups(); }}>Gruppen verwalten</button>
+                {!isSentenceTrainer ? <div className="sentence-library-search"><input type="search" aria-label="Wort oder Übersetzung suchen" placeholder="Wort oder Übersetzung suchen …" value={searchQuery} onChange={(event) => onSearchQueryChange(event.target.value)} /></div> : null}
+                <div className="sentence-library-filter-controls">
+                    {!isSentenceTrainer ? <label className="sentence-library-field sentence-library-field--media"><span>Medien</span><span className="sentence-library-filter"><select aria-label="Medien filtern" value={mediaFilter} onChange={(event) => onMediaFilterChange(event.target.value as CardMediaFilter)} className="sentence-library-select"><option value="all">Alle</option><option value="with-image">Mit Bild</option><option value="with-audio">Mit Audio</option><option value="without-image">Ohne Bild</option></select><LibraryIcon name="chevron" className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" /></span></label> : null}
+                    <label className="sentence-library-field"><span>Gruppe</span><span className="sentence-library-filter"><select aria-label="Gruppe filtern" value={groupFilter[0] ?? ""} onChange={(event) => onGroupFilterChange(event.target.value ? [event.target.value] : [])} className="sentence-library-select"><option value="">Alle Gruppen</option>{groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}</select><LibraryIcon name="chevron" className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" /></span></label>
+                    {!isSentenceTrainer ? <label className="sentence-library-field"><span>Sortieren nach</span><span className="sentence-library-sort"><select aria-label="Karten sortieren" className="sentence-library-select" value={sortOrder} onChange={(event) => onSortOrderChange(event.target.value as LibrarySortOrder)}><option value="recent">Neueste zuerst</option><option value="az">Deutsch A–Z</option><option value="za">Deutsch Z–A</option></select><LibraryIcon name="chevron" className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" /></span></label> : null}
+                    <div className="sentence-library-toolbar-actions">
+                        <button type="button" className={`sentence-library-toolbar-button ${selectionMode ? "is-active" : ""}`} onClick={selectionMode ? finishSelection : beginSelection} aria-pressed={selectionMode} aria-label={selectionMode ? "Auswahl beenden" : "Mehrfachauswahl"}><LibraryIcon name="check" /><span>{selectionMode ? "Auswahl beenden" : "Auswählen"}</span></button>
+                        <button ref={adminMenuTriggerRef} type="button" className="sentence-library-toolbar-button" aria-label="Weitere Aktionen" aria-expanded={adminMenuOpen} aria-controls="sentence-library-admin-menu" onClick={() => { setAdminMenuOpen((current) => !current); setActiveActionId(null); }}><LibraryIcon name="more" /><span>Aktionen</span></button>
+                        <FloatingLibraryMenu open={adminMenuOpen} triggerRef={adminMenuTriggerRef} id="sentence-library-admin-menu" height={104}><button type="button" onClick={() => { setAdminMenuOpen(false); onOpenDuplicateReview(); }}>Dubletten prüfen</button><button type="button" onClick={() => { setAdminMenuOpen(false); onOpenManageGroups(); }}>Gruppen verwalten</button></FloatingLibraryMenu>
                     </div>
                 </div>
             </div>
 
-            {hasActiveGroupFilter || hasActiveMediaFilter ? <div className="sentence-library-active-filter">
-                <span className="inline-flex min-w-0 flex-wrap items-center gap-2">{hasActiveGroupFilter ? <span className="inline-flex min-w-0 items-center gap-2"><GroupColorDot color={activeGroup?.color} /><span className="truncate">Gruppe: {activeGroup?.name ?? "Ausgewählt"}</span></span> : null}{hasActiveMediaFilter ? <span>{mediaFilter === "with-image" ? "Mit Bild" : mediaFilter === "with-audio" ? "Mit Audio" : "Ohne Bild"}</span> : null}</span>
-                <button type="button" onClick={() => { onGroupFilterChange([]); onMediaFilterChange("all"); }} className="sentence-library-filter-reset"><LibraryIcon name="close" className="h-3.5 w-3.5" />Filter zurücksetzen</button>
+            {hasActiveGroupFilter || hasActiveMediaFilter || Boolean(searchQuery.trim()) ? <div className="sentence-library-active-filter">
+                <span className="inline-flex min-w-0 flex-wrap items-center gap-2">{searchQuery.trim() ? <span className="truncate">Suche: {searchQuery.trim()}</span> : null}{hasActiveGroupFilter ? <span className="inline-flex min-w-0 items-center gap-2"><GroupColorDot color={activeGroup?.color} /><span className="truncate">Gruppe: {activeGroup?.name ?? "Ausgewählt"}</span></span> : null}{hasActiveMediaFilter ? <span>{mediaFilter === "with-image" ? "Mit Bild" : mediaFilter === "with-audio" ? "Mit Audio" : "Ohne Bild"}</span> : null}</span>
+                <button type="button" onClick={() => { onSearchQueryChange(""); onGroupFilterChange([]); onMediaFilterChange("all"); }} className="sentence-library-filter-reset"><LibraryIcon name="close" className="h-3.5 w-3.5" />Zurücksetzen</button>
             </div> : null}
 
             {selectionMode ? <div className="sentence-library-selection-bar" role="status">
@@ -260,5 +225,5 @@ export default function SentenceLibrarySheet({
 
             {cardsLoadState === "loaded" && canLoadMore ? <button type="button" className="sentence-library-load-more" onClick={onLoadMore}>{`Mehr ${noun} laden`}</button> : null}
         </div>
-    </FullScreenSheet>{detailCard ? <CardDetailSheet key={String(detailCard.id)} card={detailCard} initialNote={detailNote} onClose={() => { setDetailCard(null); onDetailClosed(); }} onEdit={(card, note) => { setDetailCard(null); onEditFromDetail(card, note); }} onWordUnderstandingSaved={onWordUnderstandingSaved} onWordUnderstandingRemoved={onWordUnderstandingRemoved} /> : null}</>;
+    </FullScreenSheet>{detailCard ? <CardDetailSheet key={String(detailCard.id)} card={detailCard} initialNote={detailNote} mediaCache={mediaCache} onClose={() => { setDetailCard(null); onDetailClosed(); }} onEdit={(card, note) => { setDetailCard(null); onEditFromDetail(card, note); }} onWordUnderstandingSaved={onWordUnderstandingSaved} onWordUnderstandingRemoved={onWordUnderstandingRemoved} /> : null}</>;
 }

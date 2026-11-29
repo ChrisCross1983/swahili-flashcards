@@ -46,6 +46,10 @@ export function useTrainerCardMedia({
     const [pendingAudioBlob, setPendingAudioBlob] = useState<Blob | null>(null);
     const [pendingAudioType, setPendingAudioType] = useState<string | null>(null);
     const [isRecording, setIsRecording] = useState(false);
+    const [audioPreparing, setAudioPreparing] = useState(false);
+    const [audioUploading, setAudioUploading] = useState(false);
+    const [audioPlayingSource, setAudioPlayingSource] = useState<"saved" | "draft" | null>(null);
+    const [audioError, setAudioError] = useState<string | null>(null);
 
     const cooldownActive = generationCooldownSeconds > 0;
     useEffect(() => {
@@ -59,7 +63,23 @@ export function useTrainerCardMedia({
     const mediaRecorderRef = useRef<MediaRecorder | null>(null);
     const chunksRef = useRef<BlobPart[]>([]);
     const audioElRef = useRef<HTMLAudioElement | null>(null);
+    const audioPreviewUrlRef = useRef<string | null>(null);
     const audioRemovalLock = useRef(false);
+    const audioUploadPromiseRef = useRef<Promise<boolean> | null>(null);
+    const recordingStartLock = useRef(false);
+    const recordingGeneration = useRef(0);
+
+    useEffect(() => () => {
+        recordingGeneration.current++;
+        const recorder = mediaRecorderRef.current;
+        if (recorder && recorder.state !== "inactive") {
+            recorder.onstop = null;
+            try { recorder.stop(); } catch { /* Tracks are still released below. */ }
+            recorder.stream.getTracks().forEach((track) => track.stop());
+        }
+        audioElRef.current?.pause();
+        if (audioPreviewUrlRef.current) URL.revokeObjectURL(audioPreviewUrlRef.current);
+    }, []);
 
     useEffect(() => {
         if (!imageFile) {
@@ -75,7 +95,30 @@ export function useTrainerCardMedia({
         if (audioElRef.current) {
             audioElRef.current.pause();
             audioElRef.current.currentTime = 0;
+            audioElRef.current = null;
         }
+        if (audioPreviewUrlRef.current) URL.revokeObjectURL(audioPreviewUrlRef.current);
+        audioPreviewUrlRef.current = null;
+        setAudioPlayingSource(null);
+    }
+
+    function playAudio(url: string, localPreview = false) {
+        if (audioElRef.current?.src === url && !audioElRef.current.paused) {
+            audioElRef.current.pause();
+            setAudioPlayingSource(null);
+            return;
+        }
+        stopAnyAudio();
+        if (localPreview) audioPreviewUrlRef.current = url;
+        const audio = new Audio(url);
+        audioElRef.current = audio;
+        audio.onended = () => { if (audioElRef.current === audio) setAudioPlayingSource(null); };
+        audio.onerror = () => { if (audioElRef.current === audio) { setAudioPlayingSource(null); onStatus("Audio konnte nicht abgespielt werden."); } };
+        void audio.play().then(() => { if (audioElRef.current === audio) setAudioPlayingSource(localPreview ? "draft" : "saved"); }).catch(() => {
+            if (audioElRef.current !== audio) return;
+            setAudioPlayingSource(null);
+            onStatus("Audio konnte nicht abgespielt werden.");
+        });
     }
 
     function playAudioPath(path: string | null, signedUrl?: string | null) {
@@ -83,18 +126,26 @@ export function useTrainerCardMedia({
             onStatus("Audio ist gerade nicht verfügbar.");
             return;
         }
-        const url = signedUrl;
-        stopAnyAudio();
-        audioElRef.current = new Audio(url);
-        audioElRef.current.play().catch(() => { });
+        playAudio(signedUrl);
     }
 
     function playPendingAudio() {
         if (!pendingAudioBlob) return;
+        if (audioElRef.current && audioPreviewUrlRef.current && !audioElRef.current.paused) {
+            audioElRef.current.pause();
+            setAudioPlayingSource(null);
+            return;
+        }
         const url = URL.createObjectURL(pendingAudioBlob);
+        playAudio(url, true);
+    }
+
+    function discardPendingAudio() {
+        if (audioUploading || isRecording) return;
         stopAnyAudio();
-        audioElRef.current = new Audio(url);
-        audioElRef.current.play().catch(() => { });
+        setPendingAudioBlob(null);
+        setPendingAudioType(null);
+        setAudioError(null);
     }
 
     function resetImageInputs() {
@@ -106,10 +157,22 @@ export function useTrainerCardMedia({
     }
 
     function resetAudioInputs() {
+        recordingGeneration.current++;
+        const recorder = mediaRecorderRef.current;
+        if (recorder && recorder.state !== "inactive") {
+            recorder.onstop = null;
+            try { recorder.stop(); } catch { /* Tracks are still released below. */ }
+            recorder.stream.getTracks().forEach((track) => track.stop());
+        }
+        mediaRecorderRef.current = null;
+        stopAnyAudio();
         setEditAudioPath(null);
         setPendingAudioBlob(null);
         setPendingAudioType(null);
         setIsRecording(false);
+        setAudioPreparing(false);
+        setAudioUploading(false);
+        setAudioError(null);
     }
 
     function resetMediaInputs() {
@@ -178,96 +241,120 @@ export function useTrainerCardMedia({
             "audio/ogg;codecs=opus",
             "audio/ogg",
         ];
-        return candidates.find((type) => (window as any).MediaRecorder?.isTypeSupported?.(type)) ?? "";
+        return candidates.find((type) => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported?.(type)) ?? "";
     }
 
     async function startRecordingForCreate() {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        const mimeType = getSupportedAudioMimeType();
-        const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
-        mediaRecorderRef.current = recorder;
-        chunksRef.current = [];
-
-        recorder.ondataavailable = (event) => {
-            if (event.data && event.data.size > 0) chunksRef.current.push(event.data);
-        };
-
-        recorder.onstop = () => {
-            stream.getTracks().forEach((track) => track.stop());
-            const rawType = recorder.mimeType || "audio/mp4";
-            const baseType = rawType.split(";")[0];
-            const blob = new Blob(chunksRef.current, { type: baseType });
-            setPendingAudioBlob(blob);
-            setPendingAudioType(baseType);
-            onStatus("Audio bereit ✅ (wird beim Speichern hochgeladen)");
-        };
-
-        recorder.start();
-        setIsRecording(true);
+        await startRecording();
     }
 
     function stopRecordingForCreate() {
         const recorder = mediaRecorderRef.current;
-        if (!recorder) return;
+        if (!recorder || recorder.state !== "recording") return;
         recorder.stop();
         setIsRecording(false);
     }
 
+    async function startRecording() {
+        if (recordingStartLock.current || mediaRecorderRef.current?.state === "recording" || audioUploading) return;
+        recordingStartLock.current = true;
+        const generation = recordingGeneration.current;
+        stopAnyAudio();
+        setAudioPreparing(true);
+        setAudioError(null);
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            if (generation !== recordingGeneration.current) {
+                stream.getTracks().forEach((track) => track.stop());
+                return;
+            }
+            try {
+                const mimeType = getSupportedAudioMimeType();
+                const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+                mediaRecorderRef.current = recorder;
+                chunksRef.current = [];
+                recorder.ondataavailable = (event) => {
+                    if (event.data && event.data.size > 0) chunksRef.current.push(event.data);
+                };
+                recorder.onstop = () => {
+                    stream.getTracks().forEach((track) => track.stop());
+                    mediaRecorderRef.current = null;
+                    const baseType = (recorder.mimeType || "audio/mp4").split(";")[0];
+                    const blob = new Blob(chunksRef.current, { type: baseType });
+                    if (!blob.size) {
+                        setAudioError("Die Aufnahme ist leer. Bitte erneut aufnehmen.");
+                        return;
+                    }
+                    stopAnyAudio();
+                    setPendingAudioBlob(blob);
+                    setPendingAudioType(baseType);
+                    onStatus("Neue Aufnahme bereit. Bitte anhören und speichern.");
+                };
+                recorder.start();
+                setIsRecording(true);
+            } catch (error) {
+                stream.getTracks().forEach((track) => track.stop());
+                throw error;
+            }
+        } catch {
+            setAudioError("Mikrofon nicht verfügbar. Bitte Berechtigung prüfen und erneut versuchen.");
+        } finally {
+            recordingStartLock.current = false;
+            if (generation === recordingGeneration.current) setAudioPreparing(false);
+        }
+    }
+
     async function startRecordingForEdit(editingId: string | null) {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        const mimeType = getSupportedAudioMimeType();
-        const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
-        mediaRecorderRef.current = recorder;
-        chunksRef.current = [];
-
-        recorder.ondataavailable = (event) => {
-            if (event.data && event.data.size > 0) chunksRef.current.push(event.data);
-        };
-
-        recorder.onstop = async () => {
-            stream.getTracks().forEach((track) => track.stop());
-            const rawType = recorder.mimeType || "audio/mp4";
-            const baseType = rawType.split(";")[0];
-            const blob = new Blob(chunksRef.current, { type: baseType });
-            const resolvedCardId = String(editingId ?? "").trim();
-            if (!resolvedCardId) {
-                console.error("No editingId for audio upload");
-                return;
-            }
-
-            const fd = new FormData();
-            fd.append("file", new File([blob], "recording", { type: blob.type }));
-            fd.append("cardId", resolvedCardId);
-
-            const res = await fetch("/api/upload-audio", { method: "POST", body: fd });
-            const json = await res.json();
-
-            if (!res.ok) {
-                console.error(json?.error || "Upload failed");
-                onStatus(json?.error || "Upload fehlgeschlagen");
-                return;
-            }
-
-            const newPath = json.audio_path ?? null;
-            setEditAudioPath(newPath);
-            onAudioUpdated(resolvedCardId, newPath);
-            onStatus("Audio gespeichert ✅");
-        };
-
-        recorder.start();
-        setIsRecording(true);
+        if (!editingId) return;
+        await startRecording();
     }
 
     function stopRecordingForEdit() {
         const recorder = mediaRecorderRef.current;
-        if (!recorder) return;
+        if (!recorder || recorder.state !== "recording") return;
         recorder.stop();
         setIsRecording(false);
     }
 
+    function savePendingAudioForEdit(cardId: string | null): Promise<boolean> {
+        if (audioUploadPromiseRef.current) return audioUploadPromiseRef.current;
+        const resolvedCardId = String(cardId ?? "").trim();
+        const blob = pendingAudioBlob;
+        if (!resolvedCardId || !blob || isRecording) return Promise.resolve(false);
+        const request = uploadPendingAudio(resolvedCardId, blob);
+        audioUploadPromiseRef.current = request;
+        void request.finally(() => { if (audioUploadPromiseRef.current === request) audioUploadPromiseRef.current = null; });
+        return request;
+    }
+
+    async function uploadPendingAudio(resolvedCardId: string, blob: Blob): Promise<boolean> {
+        setAudioUploading(true);
+        setAudioError(null);
+        try {
+            const formData = new FormData();
+            formData.append("file", new File([blob], "recording", { type: pendingAudioType ?? blob.type }));
+            formData.append("cardId", resolvedCardId);
+            const response = await fetch("/api/upload-audio", { method: "POST", body: formData });
+            const body = await response.json().catch(() => null) as { audio_path?: string | null } | null;
+            if (!response.ok || !body?.audio_path) throw new Error("audio_upload_failed");
+            stopAnyAudio();
+            setEditAudioPath(body.audio_path);
+            setPendingAudioBlob(null);
+            setPendingAudioType(null);
+            onAudioUpdated(resolvedCardId, body.audio_path);
+            onStatus("Audio gespeichert ✅");
+            return true;
+        } catch {
+            setAudioError("Audio konnte nicht gespeichert werden. Die neue Aufnahme bleibt zum erneuten Versuch erhalten.");
+            return false;
+        } finally {
+            setAudioUploading(false);
+        }
+    }
+
     async function removeAudioForEdit(cardId: string | null): Promise<boolean> {
         const resolvedCardId = String(cardId ?? "").trim();
-        if (!resolvedCardId || audioRemovalLock.current) return false;
+        if (!resolvedCardId || audioRemovalLock.current || audioUploadPromiseRef.current || isRecording || pendingAudioBlob) return false;
         audioRemovalLock.current = true;
         try {
             const response = await fetch("/api/upload-audio", {
@@ -308,6 +395,10 @@ export function useTrainerCardMedia({
         pendingAudioType,
         setPendingAudioType,
         isRecording,
+        audioPreparing,
+        audioUploading,
+        audioPlayingSource,
+        audioError,
         resetImageInputs,
         resetAudioInputs,
         resetMediaInputs,
@@ -317,10 +408,12 @@ export function useTrainerCardMedia({
         discardIllustration,
         playAudioPath,
         playPendingAudio,
+        discardPendingAudio,
         startRecordingForCreate,
         stopRecordingForCreate,
         startRecordingForEdit,
         stopRecordingForEdit,
+        savePendingAudioForEdit,
         removeAudioForEdit,
     };
 }

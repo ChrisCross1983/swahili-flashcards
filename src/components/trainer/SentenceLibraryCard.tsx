@@ -41,7 +41,7 @@ export default function SentenceLibraryCard({ card, selected, selectionMode, act
             { icon: "grammar", name: "Lernerklärung", present: Boolean(explanation), preview: explanation ? { kind: "sentence", explanation } : undefined },
         ]} />
         {!selectionMode ? <FloatingLibraryMenu open={actionOpen} triggerRef={triggerRef} id={`sentence-library-actions-${id}`}>
-            <button type="button" onClick={() => onEditCard(card)}><SentenceFeatureIcon name="notes" className="h-4 w-4" />Bearbeiten</button>
+            <button type="button" onClick={() => onEditCard(card)}><SentenceFeatureIcon name="edit" className="h-4 w-4" />Bearbeiten</button>
             <button type="button" onClick={() => onOpenCardGroupsEditor(card)}><SentenceFeatureIcon name="group" className="h-4 w-4" />Gruppe</button>
             <button type="button" className="is-danger" onClick={() => onDeleteCard(id)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-4 w-4" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v6m4-6v6" /></svg>Löschen</button>
         </FloatingLibraryMenu> : null}

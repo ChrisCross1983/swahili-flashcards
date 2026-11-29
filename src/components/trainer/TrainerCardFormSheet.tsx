@@ -33,6 +33,7 @@ import { hasWordUnderstanding, type WordEnrichment } from "@/lib/word/understand
 import { IMAGE_MIME_TYPES, imageLimitLabel, imageTooLarge } from "@/lib/cards/imageUploadPolicy";
 import { focusNextSentence, languageBlocksSentenceSave, sentenceExplanationErrorCopy, sentencePairKey, shouldCheckSentenceLanguages, shouldShowGrammarTip, swapSentencePair, type SentenceLanguageValidation } from "@/lib/sentence/cardFormUx";
 import { useCardMediaUrls } from "@/lib/trainer/useCardMediaUrls";
+import CardImageLightbox from "@/components/trainer/CardImageLightbox";
 // A new version gives users who missed the earlier subdued hint one clear introduction.
 const GRAMMAR_TIP_SEEN_KEY = "sentence-grammar-tip-seen-v2";
 
@@ -74,6 +75,7 @@ type Props = {
     onOpenCards: () => void;
     onReturnToLearn: () => void;
     onStatus: (message: string) => void;
+    mediaCache?: ReturnType<typeof useCardMediaUrls>;
 };
 
 type Supplement = "grammar" | "word" | "notes" | "audio" | "group" | "image";
@@ -101,6 +103,7 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
         onOpenCards,
         onReturnToLearn,
         onStatus,
+        mediaCache,
     },
     ref
 ) {
@@ -116,9 +119,21 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
     const [imageMaxBytes, setImageMaxBytes] = useState<number | null>(null);
     const [imageUploadError, setImageUploadError] = useState<string | null>(null);
     const [removeImageConfirmOpen, setRemoveImageConfirmOpen] = useState(false);
+    const [imagePreviewOpen, setImagePreviewOpen] = useState(false);
     const [removeImageBusy, setRemoveImageBusy] = useState(false);
     const [removeImageError, setRemoveImageError] = useState<string | null>(null);
     const removeImageLock = useRef(false);
+    const [audioRemoveConfirmOpen, setAudioRemoveConfirmOpen] = useState(false);
+    const [audioRemoveBusy, setAudioRemoveBusy] = useState(false);
+    const [noteRemoveConfirmOpen, setNoteRemoveConfirmOpen] = useState(false);
+    const [noteRemoveBusy, setNoteRemoveBusy] = useState(false);
+    const [closeDecisionOpen, setCloseDecisionOpen] = useState(false);
+    const [closeDecisionBusy, setCloseDecisionBusy] = useState(false);
+    const closeAfterSaveRef = useRef(false);
+
+    useEffect(() => {
+        if (!open) setImagePreviewOpen(false);
+    }, [open]);
     const [editSource, setEditSource] = useState<EditSource>("create");
     const [returnToLearn, setReturnToLearn] = useState(false);
     const [createDraft, setCreateDraft] = useState<CardFormDraft | null>(null);
@@ -159,12 +174,16 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
         formNoteLoading,
         formNoteSaving,
         formNoteStatus,
+        savedFormNote,
+        formNoteDirty,
+        formNoteLoadFailed,
         setFormNoteStatus,
         resetFormNotes,
         restoreDraftNote,
         hydrateFormNotes,
         loadFormNotes,
         saveFormNotes,
+        removeFormNotes,
     } = useTrainerCardFormNotes(onNoteSaved);
     const {
         duplicateHint,
@@ -176,8 +195,12 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
         setDuplicateCheckKind,
         checkExistingGermanDetailed,
     } = useTrainerCardDuplicateCheck({ cardType, onStatus: setStatus });
-    const media = useTrainerCardMedia({ onStatus: setStatus, onAudioUpdated });
-    const { getCardMediaUrl, resolveCardMediaUrls } = useCardMediaUrls();
+    const localMediaCache = useCardMediaUrls();
+    const { getCardMediaUrl, resolveCardMediaUrls } = mediaCache ?? localMediaCache;
+    const media = useTrainerCardMedia({ onStatus: setStatus, onAudioUpdated: (cardId, audioPath) => {
+        if (!mediaCache) localMediaCache.invalidateCardMediaUrl(cardId);
+        onAudioUpdated(cardId, audioPath);
+    } });
     const saveFlow = useTrainerCardSaveFlow({
         cardType,
         mode: editingId ? "update" : "create",
@@ -194,10 +217,8 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
             pendingAudioBlob: media.pendingAudioBlob,
             pendingAudioType: media.pendingAudioType,
             uploadImage: media.uploadImage,
-            clearCreateAudio: () => {
-                media.setPendingAudioBlob(null);
-                media.setPendingAudioType(null);
-            },
+            clearCreateAudio: media.discardPendingAudio,
+            savePendingAudioForEdit: media.savePendingAudioForEdit,
         },
         checkExistingGerman: checkExistingGermanDetailed,
         saveFormNotes,
@@ -331,6 +352,9 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
     });
 
     function resetForCreate() {
+        setAudioRemoveConfirmOpen(false);
+        setNoteRemoveConfirmOpen(false);
+        setCloseDecisionOpen(false);
         setImageUploadError(null);
         setRemoveImageError(null);
         setRemoveImageConfirmOpen(false);
@@ -470,6 +494,7 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
     }
 
     function handleCreateSuccess() {
+        const shouldClose = closeOnCreateSuccess || closeAfterSaveRef.current;
         resetExplanation();
         setWordEnrichment(null);
         setLanguageValidation(null);
@@ -490,13 +515,13 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
         setEditingOriginalGroupIds([]);
         resetFormNotes();
         clearDuplicateCheck();
-        if (!closeOnCreateSuccess) {
+        if (!shouldClose) {
             window.requestAnimationFrame(() => {
                 if (isSentence) focusNextSentence(sheetScrollRef.current, germanInputRef.current);
                 else { sheetScrollRef.current?.scrollTo({ top: 0, behavior: "auto" }); germanWordInputRef.current?.focus(); }
             });
         }
-        if (closeOnCreateSuccess) {
+        if (shouldClose) {
             setOpen(false);
             onCreateFlowComplete?.();
         }
@@ -538,7 +563,7 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
             return;
         }
 
-        if (editSource === "create") {
+        if (editSource === "create" && !closeAfterSaveRef.current) {
             setOpen(true);
             setCreateDraft(null);
             setEditingId(null);
@@ -605,6 +630,9 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
     }
 
     function startEdit(card: any, source: EditSource = "cards") {
+        setAudioRemoveConfirmOpen(false);
+        setNoteRemoveConfirmOpen(false);
+        setCloseDecisionOpen(false);
         setImageUploadError(null);
         setRemoveImageError(null);
         setRemoveImageConfirmOpen(false);
@@ -637,6 +665,9 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
     }
 
     function startEditFromLearn({ item, german, swahili, germanExample, swahiliExample }: EditFromLearnInput) {
+        setAudioRemoveConfirmOpen(false);
+        setNoteRemoveConfirmOpen(false);
+        setCloseDecisionOpen(false);
         if (!item) return;
         setImageUploadError(null);
         setRemoveImageError(null);
@@ -705,12 +736,19 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
     }
 
     function handleCancelEdit() {
-        if (saveFlow.isSaveBusy) return;
+        if (saveFlow.isSaveBusy || formNoteSaving || media.audioUploading || audioRemoveBusy || noteRemoveBusy) return;
+        if (media.isRecording) { setStatus("Bitte Aufnahme zuerst stoppen."); return; }
+        if (formNoteDirty || media.pendingAudioBlob) { setCloseDecisionOpen(true); return; }
+        closeEditNow();
+    }
+
+    function closeEditNow() {
         if (returnToLearn) {
             setReturnToLearn(false);
             setOpen(false);
             cancelEdit();
             media.resetMediaInputs();
+            resetFormNotes();
             onReturnToLearn();
             return;
         }
@@ -759,8 +797,52 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
         onOpenCards();
     }
 
+    async function saveAndClose() {
+        if (closeDecisionBusy) return;
+        setCloseDecisionOpen(false);
+        if (!canSaveNoteDraft()) return;
+        setCloseDecisionBusy(true);
+        closeAfterSaveRef.current = true;
+        try { await saveFlow.saveCard(); }
+        finally { closeAfterSaveRef.current = false; setCloseDecisionBusy(false); }
+    }
+
+    function canSaveNoteDraft() {
+        if (formNoteLoading || formNoteLoadFailed) {
+            setFormNoteStatus("Notiz nicht geladen. Bitte erneut laden, bevor du die Karte speicherst.");
+            setActiveSupplement("notes");
+            return false;
+        }
+        if (editingId && savedFormNote.trim() && !formNoteDraft.mainNotes.trim()) {
+            setFormNoteStatus("Zum Entfernen bitte „Notiz entfernen“ wählen oder den Entwurf verwerfen.");
+            setActiveSupplement("notes");
+            return false;
+        }
+        return true;
+    }
+
+    function saveCardWithNoteGuard(skipWarning = false) {
+        if (!canSaveNoteDraft()) return;
+        if (skipWarning) void saveFlow.saveDespiteWarning();
+        else void saveFlow.saveCard();
+    }
+
+    async function confirmRemoveAudio() {
+        if (!editingId || audioRemoveBusy || media.audioUploading || media.pendingAudioBlob) return;
+        setAudioRemoveBusy(true);
+        try { await media.removeAudioForEdit(editingId); setAudioRemoveConfirmOpen(false); }
+        finally { setAudioRemoveBusy(false); }
+    }
+
+    async function confirmRemoveNote() {
+        if (!editingId || noteRemoveBusy || formNoteSaving || saveFlow.isSaveBusy) return;
+        setNoteRemoveBusy(true);
+        try { await removeFormNotes(editingId); setNoteRemoveConfirmOpen(false); }
+        finally { setNoteRemoveBusy(false); }
+    }
+
     async function deleteEditingCard() {
-        if (saveFlow.isSaveBusy) return;
+        if (saveFlow.isSaveBusy || formNoteSaving || media.audioUploading || media.isRecording) return;
         if (!editingId) return;
         const yes = confirm("Karte wirklich löschen?");
         if (!yes) return;
@@ -781,6 +863,7 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
         setOpen(false);
         cancelEdit();
         media.resetImageInputs();
+        media.resetAudioInputs();
         resetFormNotes();
     }
 
@@ -801,7 +884,6 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
         : duplicateCheckKind === "failure"
             ? "border-red-200 bg-red-50"
             : "border-soft bg-surface-elevated";
-    const audioActionClass = isSentence ? "btn btn-secondary min-h-11 text-sm" : "rounded-xl border px-3 py-2";
 
     function openDuplicateCard(card: any) {
         setCreateDraft(createDraftFromTextState({ german, swahili, germanExample, swahiliExample }, formNoteDraft.mainNotes));
@@ -887,7 +969,7 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
 
                 {!isSentence ? <button
                     className="btn btn-primary flex-1 text-sm"
-                    onClick={saveFlow.saveDespiteWarning}
+                    onClick={() => saveCardWithNoteGuard(true)}
                     disabled={saveFlow.isSaveBusy}
                 >
                     Trotzdem speichern
@@ -899,13 +981,13 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
     const formActionButtons = <div className={isSentence ? "grid grid-cols-2 gap-3 sm:gap-4" : "word-action-footer"} data-testid={isSentence ? "sentence-action-footer" : "word-action-footer"}>
         <button
             className={`btn btn-primary min-h-12 py-3 text-sm active:scale-[0.99] sm:text-base disabled:bg-surface-elevated disabled:text-muted disabled:border ${isSentence ? "shadow-[0_7px_17px_rgba(191,84,32,0.20)]" : ""}`}
-            onClick={saveFlow.saveCard}
-            disabled={!german.trim() || !swahili.trim() || saveFlow.isSaveBusy || media.generationLoading || Boolean(media.generatedPreview) || explanationLoading || languageSaveBlocked}
+            onClick={() => saveCardWithNoteGuard()}
+            disabled={!german.trim() || !swahili.trim() || saveFlow.isSaveBusy || formNoteLoading || formNoteSaving || media.audioUploading || media.isRecording || media.generationLoading || Boolean(media.generatedPreview) || explanationLoading || languageSaveBlocked}
             type="button"
         >
             {editingId ? "Speichern" : saveCardLabel}
         </button>
-        <button className="btn btn-ghost min-h-12 py-3 text-sm active:scale-[0.99] sm:text-base" type="button" onClick={handleCancelEdit} disabled={saveFlow.isSaveBusy}>
+        <button className="btn btn-ghost min-h-12 py-3 text-sm active:scale-[0.99] sm:text-base" type="button" onClick={handleCancelEdit} disabled={saveFlow.isSaveBusy || formNoteSaving || media.audioUploading}>
             Abbrechen
         </button>
         {isSentence && languageSaveBlocked ? <p className="col-span-2 -mt-1 text-center text-xs font-medium text-[color:var(--accent-danger-strong)]" role="status">
@@ -939,6 +1021,7 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
                 onGenerate={() => void media.generateIllustration(german, swahili)}
                 onAccept={media.acceptIllustration}
                 onDiscard={media.discardIllustration}
+                onPreviewImage={!media.imageFile && editingMedia?.imageUrl ? () => setImagePreviewOpen(true) : undefined}
             /> : <>
                 <div className="illustration-upload pt-1">
                     <p className="text-xs text-muted">Wähle ein Bild für diese Karte aus.</p>
@@ -948,22 +1031,29 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
                     </label>
                     {media.previewUrl ? <Image src={media.previewUrl} alt="Neues Bild ausgewählt" width={128} height={128} unoptimized className="mt-3 h-32 w-32 rounded-xl border object-cover" /> : null}
                 </div>
-                {editingImagePath && editingMedia?.imageUrl ? <div className="mt-4"><div className="mb-2 text-xs text-muted">Aktuelles Bild</div><Image src={editingMedia.imageUrl} alt="Aktuelles Bild" width={1024} height={1024} unoptimized className="max-h-56 w-full rounded-2xl border bg-surface object-contain" /></div> : null}
+                {editingImagePath && editingMedia?.imageUrl ? <div className="mt-4"><div className="mb-2 text-xs text-muted">Aktuelles Bild</div><button type="button" className="block w-full cursor-zoom-in rounded-2xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent-primary)]" onClick={() => setImagePreviewOpen(true)} aria-label="Aktuelles Bild vergrößern"><Image src={editingMedia.imageUrl} alt="Aktuelles Bild" width={1024} height={1024} unoptimized className="max-h-56 w-full rounded-2xl border bg-surface object-contain" /></button></div> : null}
             </>}
-            {editingId && editingImagePath ? <button type="button" className="btn btn-utility mt-3 min-h-11 text-[color:var(--accent-danger-strong)] hover:bg-[color:var(--accent-danger-soft)]" disabled={removeImageBusy || saveFlow.isSaveBusy} onClick={() => { setRemoveImageError(null); setRemoveImageConfirmOpen(true); }}>Bild entfernen</button> : null}
+            {editingId && editingImagePath ? <button type="button" className="btn btn-remove-subtle mt-3 min-h-11" disabled={removeImageBusy || saveFlow.isSaveBusy} onClick={() => { setRemoveImageError(null); setRemoveImageConfirmOpen(true); }}>Bild entfernen</button> : null}
             {removeImageError ? <p role="alert" className="mt-2 text-sm text-[color:var(--accent-danger-strong)]">{removeImageError}</p> : null}
             {imageUploadError ? <p role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{imageUploadError}</p> : null}
         </SentenceFormDisclosure>
     );
 
     const notesFeature = (
-                    <SentenceFormDisclosure sentence={isSentence} title="Notizen" icon="notes" present={Boolean(formNoteDraft.mainNotes.trim())} loading={formNoteLoading} className={isSentence ? "" : "word-notes-feature"} description={isSentence ? undefined : "Merksatz, Besonderheit oder Stolperstelle."} open={activeSupplement === "notes"} onToggle={() => toggleSupplement("notes")}>
+                    <SentenceFormDisclosure sentence={isSentence} title="Notizen" icon="notes" present={Boolean(savedFormNote.trim())} loading={formNoteLoading} className={isSentence ? "" : "word-notes-feature"} description={isSentence ? undefined : "Merksatz, Besonderheit oder Stolperstelle."} open={activeSupplement === "notes"} onToggle={() => toggleSupplement("notes")}>
                     <div className="pt-1">
-                        {formNoteLoading ? <div className="text-sm text-muted">Notizen werden geladen…</div> : <>
+                        {formNoteLoading ? <div className="text-sm text-muted">Notizen werden geladen …</div> : formNoteLoadFailed && editingId ? <div className="space-y-2"><p role="alert" className="text-sm text-[color:var(--accent-danger-strong)]">Notiz konnte nicht geladen werden. Bestehende Daten bleiben erhalten.</p><button type="button" className="btn btn-secondary min-h-11" onClick={() => void loadFormNotes(editingId)}>Erneut laden</button></div> : <>
                             <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-muted" htmlFor="trainer-card-note">Notiz</label>
-                            <NoteEditor id="trainer-card-note" value={formNoteDraft.mainNotes} onChange={(value) => { setFormNoteStatus(editingId ? "Ungespeicherte Änderung…" : null); setFormNoteDraft({ mainNotes: value }); }} />
-                            {formNoteSaving ? <p className="mt-2 text-xs text-muted">Speichert…</p> : null}
-                            {formNoteStatus ? <p className="mt-2 text-xs text-muted">{formNoteStatus}</p> : null}
+                            <NoteEditor id="trainer-card-note" value={formNoteDraft.mainNotes} disabled={formNoteSaving || saveFlow.isSaveBusy} onChange={(value) => { setFormNoteStatus(null); setFormNoteDraft({ mainNotes: value }); }} />
+                            <div className="mt-3 flex flex-wrap items-center gap-2">
+                                <button type="button" className="btn btn-primary min-h-11 text-sm active:scale-[0.98]" disabled={!formNoteDraft.mainNotes.trim() || (editingId ? !formNoteDirty : !german.trim() || !swahili.trim()) || formNoteSaving || saveFlow.isSaveBusy || media.audioUploading} onClick={() => { if (editingId) void saveFormNotes(editingId); else saveCardWithNoteGuard(); }}>
+                                    {formNoteSaving ? "Notiz wird gespeichert …" : editingId ? "Notiz speichern" : "Karte und Notiz speichern"}
+                                </button>
+                                {editingId && savedFormNote.trim() ? <button type="button" className="btn btn-remove-subtle min-h-11 text-sm" disabled={formNoteSaving || saveFlow.isSaveBusy || noteRemoveBusy} onClick={() => setNoteRemoveConfirmOpen(true)}>Notiz entfernen</button> : null}
+                                {formNoteDirty ? <button type="button" className="btn btn-ghost min-h-11 text-sm" disabled={formNoteSaving || saveFlow.isSaveBusy} onClick={() => { setFormNoteDraft({ mainNotes: savedFormNote }); setFormNoteStatus(null); }}>Entwurf verwerfen</button> : null}
+                            </div>
+                            {!editingId ? <p className="mt-2 text-xs text-muted">Bei einer neuen Karte wird die Notiz zusammen mit der Karte gespeichert.</p> : formNoteDirty ? <p className="mt-2 text-xs text-muted">Änderungen sind noch nicht gespeichert.</p> : null}
+                            {formNoteStatus ? <p role="status" className="mt-2 text-xs text-muted">{formNoteStatus}</p> : null}
                         </>}
                     </div>
 
@@ -1152,137 +1242,25 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
 
                     </SentenceFormDisclosure> : null}
 
-                    <SentenceFormDisclosure sentence={isSentence} title="Aussprache & Audio" icon="audio" present={Boolean(media.pendingAudioBlob || media.editAudioPath)} description="Aufnahme anhören, erstellen oder ersetzen." open={activeSupplement === "audio"} onToggle={() => toggleSupplement("audio")}>
-                    {!editingId && (
-                        <div className="pt-1">
-
-                            <div className="mt-3 flex flex-wrap items-center gap-2">
-                                {media.pendingAudioBlob ? (
-                                    <>
-                                        <button
-                                            type="button"
-                                            className={audioActionClass}
-                                            onClick={media.playPendingAudio}
-                                        >
-                                            Abspielen
-                                        </button>
-
-                                        {!media.isRecording ? (
-                                            <button
-                                                type="button"
-                                                className={audioActionClass}
-                                                onClick={media.startRecordingForCreate}
-                                            >
-                                                Neu aufnehmen
-                                            </button>
-                                        ) : (
-                                            <button
-                                                type="button"
-                                                className={audioActionClass}
-                                                onClick={media.stopRecordingForCreate}
-                                            >
-                                                Stop
-                                            </button>
-                                        )}
-                                    </>
-                                ) : (
-                                    <>
-                                        {!media.isRecording ? (
-                                            <button
-                                                type="button"
-                                                className={audioActionClass}
-                                                onClick={media.startRecordingForCreate}
-                                            >
-                                                Aufnahme starten
-                                            </button>
-                                        ) : (
-                                            <button
-                                                type="button"
-                                                className={audioActionClass}
-                                                onClick={media.stopRecordingForCreate}
-                                            >
-                                                Stop
-                                            </button>
-                                        )}
-                                    </>
-                                )}
+                    <SentenceFormDisclosure sentence={isSentence} title="Aussprache & Audio" icon="audio" present={Boolean(media.editAudioPath)} description="Aufnahme anhören, erstellen oder ersetzen." open={activeSupplement === "audio"} onToggle={() => toggleSupplement("audio")}>
+                    <div className="space-y-3 pt-1" data-testid="card-audio-editor">
+                        {editingId && media.editAudioPath ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-soft bg-surface-elevated p-3">
+                            <div className="min-w-0"><p className="text-sm font-semibold">Aufnahme vorhanden</p><p className="text-xs text-muted">Gespeicherte Aussprache</p></div>
+                            <button type="button" className="btn btn-secondary min-h-11 text-sm active:scale-[0.98]" disabled={media.isRecording || media.audioUploading || audioRemoveBusy || !editingMedia?.audioUrl} onClick={() => media.playAudioPath(media.editAudioPath, editingMedia?.audioUrl)} aria-label={media.audioPlayingSource === "saved" ? "Gespeicherte Aufnahme pausieren" : "Gespeicherte Aufnahme abspielen"}>{media.audioPlayingSource === "saved" ? "Pause" : "Abspielen"}</button>
+                        </div> : null}
+                        {media.isRecording ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-soft bg-surface-elevated p-3" role="status" aria-live="polite"><span className="flex items-center gap-2 text-sm font-medium"><span className="audio-recording-dot" aria-hidden="true" />Aufnahme läuft</span><button type="button" className="btn btn-primary min-h-11 gap-2 text-sm" onClick={editingId ? media.stopRecordingForEdit : media.stopRecordingForCreate}><svg viewBox="0 0 20 20" className="h-4 w-4" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="10" height="10" rx="2" /></svg>Aufnahme stoppen</button></div> : media.pendingAudioBlob ? <div className="rounded-xl border border-soft bg-surface-elevated p-3">
+                            <p className="text-sm font-semibold" role="status">Aufnahme bereit zum Speichern</p><p className="mt-1 text-xs text-muted">Bitte anhören und bewusst speichern. Die bisherige Aufnahme bleibt bis zum erfolgreichen Speichern erhalten.</p>
+                            <div className="mt-3 flex flex-wrap gap-2">
+                                <button type="button" className="btn btn-secondary min-h-11 text-sm active:scale-[0.98]" disabled={media.audioUploading || saveFlow.isSaveBusy} onClick={media.playPendingAudio} aria-label={media.audioPlayingSource === "draft" ? "Neue Aufnahme pausieren" : "Neue Aufnahme abspielen"}>{media.audioPlayingSource === "draft" ? "Pause" : "Anhören"}</button>
+                                <button type="button" className="btn btn-primary min-h-11 text-sm active:scale-[0.98]" disabled={media.audioUploading || saveFlow.isSaveBusy || (!editingId && (!german.trim() || !swahili.trim()))} onClick={() => { if (editingId) void media.savePendingAudioForEdit(editingId); else saveCardWithNoteGuard(); }}>{media.audioUploading ? "Speichert …" : editingId ? "Aufnahme speichern" : "Karte und Aufnahme speichern"}</button>
+                                <button type="button" className="btn btn-ghost min-h-11 text-sm active:scale-[0.98]" disabled={media.audioUploading || saveFlow.isSaveBusy} onClick={media.discardPendingAudio}>Verwerfen</button>
                             </div>
-
-                            <div className="mt-2 text-xs text-muted">
-                                Wird automatisch beim Speichern der Karte hochgeladen.
-                            </div>
-                        </div>
-                    )}
-
-                    {editingId && (
-                        <div className="pt-1">
-
-                            <div className="mt-3 flex flex-wrap items-center gap-2">
-                                {media.editAudioPath ? (
-                                    <>
-                                        <button
-                                            type="button"
-                                            className={audioActionClass}
-                                            onClick={() => media.playAudioPath(media.editAudioPath, editingMedia?.audioUrl)}
-                                        >
-                                            Abspielen
-                                        </button>
-
-                                        {!media.isRecording ? (
-                                            <button
-                                                type="button"
-                                                className={audioActionClass}
-                                                onClick={() => void media.startRecordingForEdit(editingId)}
-                                            >
-                                                Neu aufnehmen
-                                            </button>
-                                        ) : (
-                                            <button
-                                                type="button"
-                                                className={audioActionClass}
-                                                onClick={media.stopRecordingForEdit}
-                                            >
-                                                Stop & Speichern
-                                            </button>
-                                        )}
-                                        {!media.isRecording ? (
-                                            <button
-                                                type="button"
-                                                className="btn btn-ghost text-accent-cta"
-                                                onClick={() => void media.removeAudioForEdit(editingId)}
-                                            >
-                                                Audio entfernen
-                                            </button>
-                                        ) : null}
-                                    </>
-                                ) : (
-                                    <>
-                                        {!media.isRecording ? (
-                                            <button
-                                                type="button"
-                                                className={audioActionClass}
-                                                onClick={() => void media.startRecordingForEdit(editingId)}
-                                            >
-                                                Aufnahme starten
-                                            </button>
-                                        ) : (
-                                            <button
-                                                type="button"
-                                                className={audioActionClass}
-                                                onClick={media.stopRecordingForEdit}
-                                            >
-                                                Stop & Speichern
-                                            </button>
-                                        )}
-                                    </>
-                                )}
-                            </div>
-
-                            <div className="mt-2 text-xs text-muted">
-                                Audio kann nur bei bestehenden Karten gespeichert werden.
-                            </div>
-                        </div>
-                    )}
+                        </div> : <button type="button" className="btn btn-primary min-h-11 gap-2 text-sm" disabled={media.audioPreparing || media.audioUploading || saveFlow.isSaveBusy} onClick={() => { if (editingId) void media.startRecordingForEdit(editingId); else void media.startRecordingForCreate(); }}><svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><rect x="7" y="3" width="6" height="10" rx="3" /><path d="M4 10a6 6 0 0 0 12 0M10 16v2m-3 0h6" /></svg>{media.audioPreparing ? "Mikrofon wird geöffnet …" : media.editAudioPath ? "Aufnahme ersetzen" : "Aufnahme starten"}</button>}
+                        {editingId && media.editAudioPath && !media.pendingAudioBlob && !media.isRecording ? <button type="button" className="btn btn-remove-subtle min-h-11 text-sm" disabled={audioRemoveBusy || media.audioUploading || saveFlow.isSaveBusy} onClick={() => setAudioRemoveConfirmOpen(true)}>Audio entfernen</button> : null}
+                        {media.audioUploading ? <p role="status" className="text-xs text-muted">Wird gespeichert …</p> : null}
+                        {media.audioError ? <p role="alert" className="text-sm text-[color:var(--accent-danger-strong)]">{media.audioError}</p> : null}
+                        {!editingId && !media.pendingAudioBlob ? <p className="text-xs text-muted">Bei einer neuen Karte wird Audio zusammen mit der Karte gespeichert.</p> : null}
+                    </div>
 
                     </SentenceFormDisclosure>
 
@@ -1305,7 +1283,12 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
                 </div>
             </FullScreenSheet>
 
+            <CardImageLightbox open={imagePreviewOpen} imageUrl={editingMedia?.imageUrl ?? null} alt="Kartenbild vergrößert" onClose={() => setImagePreviewOpen(false)} />
+
             <ConfirmDialog open={removeImageConfirmOpen} title="Bild wirklich entfernen?" description="Das gespeicherte Bild wird von dieser Karte entfernt." confirmLabel="Bild entfernen" cancelLabel="Abbrechen" destructive busy={removeImageBusy} onConfirm={() => void removeImage()} onCancel={() => setRemoveImageConfirmOpen(false)} />
+            <ConfirmDialog open={audioRemoveConfirmOpen} title="Audioaufnahme wirklich entfernen?" description="Die gespeicherte Aussprache dieser Karte wird entfernt." confirmLabel="Audio entfernen" cancelLabel="Abbrechen" destructive busy={audioRemoveBusy} onConfirm={() => void confirmRemoveAudio()} onCancel={() => setAudioRemoveConfirmOpen(false)} />
+            <ConfirmDialog open={noteRemoveConfirmOpen} title="Notiz wirklich entfernen?" description="Die gespeicherte Notiz dieser Karte wird entfernt." confirmLabel="Notiz entfernen" cancelLabel="Abbrechen" destructive busy={noteRemoveBusy} onConfirm={() => void confirmRemoveNote()} onCancel={() => setNoteRemoveConfirmOpen(false)} />
+            <ConfirmDialog open={closeDecisionOpen} title="Ungespeicherte Änderungen" description={formNoteDirty && media.pendingAudioBlob ? "Notiz und neue Audioaufnahme sind noch nicht gespeichert. Du kannst die Karte speichern, Änderungen verwerfen oder weiterbearbeiten." : formNoteDirty ? "Die Notiz ist noch nicht gespeichert. Du kannst die Karte speichern, Änderungen verwerfen oder weiterbearbeiten." : "Die neue Audioaufnahme ist noch nicht gespeichert. Du kannst die Karte speichern, Änderungen verwerfen oder weiterbearbeiten."} confirmLabel="Speichern" cancelLabel="Weiterbearbeiten" extraLabel="Verwerfen" onConfirm={() => void saveAndClose()} onCancel={() => setCloseDecisionOpen(false)} onExtra={() => { setCloseDecisionOpen(false); closeEditNow(); }} busy={closeDecisionBusy} />
 
         </>
     );

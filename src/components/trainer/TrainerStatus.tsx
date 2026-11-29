@@ -1,4 +1,5 @@
 import type { Direction } from "@/lib/trainer/types";
+import EditActionButton from "@/components/trainer/EditActionButton";
 import { SentenceFeatureIcon } from "@/components/trainer/SentenceFormDisclosure";
 
 type Props = {
@@ -34,13 +35,10 @@ export default function TrainerStatus({
                     ✔︎ <span className="font-medium">{answeredCount === 0 ? "—" : `${safePct}%`}</span>{" "}
                     <span className="text-muted">sicher</span>
                 </div>
-                {onEditCard ? <button type="button" onClick={onEditCard} aria-label="Karte bearbeiten" title="Karte bearbeiten"
-                    data-card-option-action="edit" className="ml-auto inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border border-soft bg-surface-elevated text-muted transition hover:border-[color:var(--accent-primary)] hover:text-primary active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent-primary)]">
-                    <SentenceFeatureIcon name="edit" className="h-4 w-4" />
-                </button> : null}
+                {onEditCard ? <EditActionButton onClick={onEditCard} label="Karte bearbeiten" className="ml-auto" /> : null}
             </div>
 
-            <div className="mt-0.5 flex min-w-0 items-center justify-between gap-2">
+            <div className="mt-0.5 flex min-w-0 items-center gap-1.5" data-testid="trainer-direction-control">
                 <div className="min-w-0 text-xs text-muted">
                     <span className="sr-only">Richtung: </span>
                     <span className="font-medium text-primary">
@@ -50,8 +48,9 @@ export default function TrainerStatus({
                     </span>
                 </div>
 
-                <button type="button" className="inline-flex min-h-11 shrink-0 cursor-pointer items-center rounded-lg px-2 py-1.5 text-xs font-medium text-accent-cta-strong hover:bg-accent-cta-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent-primary)]" onClick={onToggleDirectionMenu}>
-                    Richtung ändern
+                <button type="button" className="inline-flex h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-medium text-accent-cta-strong hover:bg-accent-cta-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent-primary)]" onClick={onToggleDirectionMenu} aria-label="Lernrichtung ändern" title="Lernrichtung ändern">
+                    <SentenceFeatureIcon name="swap" className="h-4 w-4" />
+                    <span className="hidden sm:inline">Ändern</span>
                 </button>
             </div>
         </div>

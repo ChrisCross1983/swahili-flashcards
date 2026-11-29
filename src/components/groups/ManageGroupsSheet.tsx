@@ -9,6 +9,7 @@ import { isGroupColorKey, type GroupColorKey } from "@/lib/groups/colors";
 import GroupColorDot from "@/components/groups/GroupColorDot";
 import GroupColorPicker from "@/components/groups/GroupColorPicker";
 import { cleanGroupName, normalizeGroupName } from "@/lib/groups/names";
+import { SentenceFeatureIcon } from "@/components/trainer/SentenceFormDisclosure";
 
 type Props = {
     open: boolean;
@@ -203,8 +204,8 @@ export default function ManageGroupsSheet({
                                             </button>
                                         </>
                                     ) : (
-                                        <button type="button" className="btn btn-ghost text-sm" onClick={() => startRename(group)}>
-                                            Bearbeiten
+                                        <button type="button" className="btn btn-ghost inline-flex min-h-11 items-center gap-2 text-sm" onClick={() => startRename(group)} title="Gruppe bearbeiten">
+                                            <SentenceFeatureIcon name="edit" className="h-4 w-4" />Bearbeiten
                                         </button>
                                     )}
 

@@ -94,6 +94,21 @@ describe("compact vocabulary learning flow", () => {
         expect(client).toContain('data-testid="card-compact-actions"');
         expect(client).not.toContain('aria-label="Weitere Kartenaktionen"');
     });
+    it("keeps both grade labels stable and disables both actions without spinners while saving", () => {
+        const pending = renderToStaticMarkup(<TrainerControls reveal hasAudio={false} onReveal={vi.fn()} onPlayAudio={vi.fn()} onWrong={vi.fn()} onCorrect={vi.fn()} gradingInFlight />);
+        expect(pending).toContain('data-grading-in-flight="true"');
+        expect(pending.match(/ disabled=""/g)).toHaveLength(2);
+        expect(pending).toContain("Nicht gewusst");
+        expect(pending).toContain("Gewusst");
+        expect(pending).not.toContain("animate-spin");
+        const controls = readFileSync("src/components/trainer/TrainerControls.tsx", "utf8");
+        expect(controls).toContain('setPendingAction(action)');
+        expect(controls).toContain('setTimeout(() => setLongWait(true), 1200)');
+        const session = readFileSync("src/lib/trainer/useTrainerSession.ts", "utf8");
+        expect(session.indexOf("gradingInFlightRef.current = true;")).toBeLessThan(session.indexOf("await postGrade("));
+        expect(session.indexOf("await postGrade(")).toBeLessThan(session.indexOf("setCurrentIndex(fallbackIndex)"));
+        expect(session).toContain("Bewertung nicht bestätigt. Bitte Verbindung prüfen und erneut versuchen.");
+    });
 
     it("keeps removal controls behind explicit confirmations and retains inactive creation actions", () => {
         const source = readFileSync("src/components/trainer/TrainerVocabExtras.tsx", "utf8");

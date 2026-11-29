@@ -12,7 +12,7 @@ export function NotePreview({ value }: { value: string }) {
     })}</div>;
 }
 
-export default function NoteEditor({ id, value, onChange, className = "sentence-textarea min-h-[120px]" }: { id: string; value: string; onChange: (value: string) => void; className?: string }) {
+export default function NoteEditor({ id, value, onChange, className = "sentence-textarea min-h-[120px]", disabled = false }: { id: string; value: string; onChange: (value: string) => void; className?: string; disabled?: boolean }) {
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     function format(marker: "**" | "*" | "__") {
         const textarea = textareaRef.current;
@@ -23,11 +23,10 @@ export default function NoteEditor({ id, value, onChange, className = "sentence-
     }
     return <>
         <div className="note-format-toolbar" role="toolbar" aria-label="Notiz formatieren">
-            <button type="button" aria-label="Fett" title="Fett" onClick={() => format("**")}><strong>B</strong></button>
-            <button type="button" aria-label="Kursiv" title="Kursiv" onClick={() => format("*")}><em>I</em></button>
-            <button type="button" aria-label="Unterstrichen" title="Unterstrichen" onClick={() => format("__")}><u>U</u></button>
+            <button type="button" aria-label="Fett" title="Fett" disabled={disabled} onClick={() => format("**")}><strong>B</strong></button>
+            <button type="button" aria-label="Kursiv" title="Kursiv" disabled={disabled} onClick={() => format("*")}><em>I</em></button>
+            <button type="button" aria-label="Unterstrichen" title="Unterstrichen" disabled={disabled} onClick={() => format("__")}><u>U</u></button>
         </div>
-        <textarea ref={textareaRef} id={id} className={className} placeholder="Merksatz, Beispiel oder Besonderheit…" value={value} onChange={(event) => onChange(event.target.value)} />
-        {value.trim() ? <NotePreview value={value} /> : null}
+        <textarea ref={textareaRef} id={id} className={className} placeholder="Merksatz, Beispiel oder Besonderheit…" value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} />
     </>;
 }

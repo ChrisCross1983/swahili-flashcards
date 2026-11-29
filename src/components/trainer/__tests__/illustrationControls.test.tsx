@@ -24,6 +24,12 @@ describe("IllustrationControls", () => {
     expect(html).not.toContain("Bild ändern");
   });
 
+  it("makes an existing authorized image available for the shared zoom preview", () => {
+    const html = renderToStaticMarkup(<IllustrationControls {...base} currentImageUrl={currentImageUrl} onPreviewImage={() => {}} />);
+    expect(html).toContain('aria-label="Aktuelles Bild vergrößern"');
+    expect(html).toContain("cursor-zoom-in");
+  });
+
   it("keeps the stored image small while a new unsaved preview is prominent", () => {
     const html = renderToStaticMarkup(<IllustrationControls {...base} currentImageUrl={currentImageUrl} preview={newImage} />);
     expect(html).toContain("Aktuelles Bild");

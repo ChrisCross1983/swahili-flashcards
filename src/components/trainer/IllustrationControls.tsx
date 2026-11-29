@@ -15,6 +15,7 @@ type Props = {
   onGenerate: () => void;
   onAccept: () => void;
   onDiscard: () => void;
+  onPreviewImage?: () => void;
 };
 
 const waitLabel = (seconds: number) => seconds >= 3600
@@ -26,7 +27,7 @@ const waitLabel = (seconds: number) => seconds >= 3600
 export default function IllustrationControls({
   canGenerate, loading, preview, error, currentImageUrl = null, selectedImageUrl = null, uploadHint,
   selectedImagePending = false, cooldownSeconds = 0, uploadInputId = "trainer-card-image-upload",
-  onGenerate, onAccept, onDiscard,
+  onGenerate, onAccept, onDiscard, onPreviewImage,
 }: Props) {
   const selectedVisible = selectedImagePending && Boolean(selectedImageUrl);
   const referenceImage = selectedImagePending ? selectedImageUrl : currentImageUrl;
@@ -41,7 +42,7 @@ export default function IllustrationControls({
 
     {referenceImage ? <div className={preview ? "illustration-reference illustration-reference--compact" : "illustration-reference"}>
       <p className="mb-2 text-xs font-semibold text-muted">{referenceLabel}</p>
-      <Image src={referenceImage} alt={referenceLabel} width={1024} height={1024} unoptimized className="illustration-reference-image" />
+      {onPreviewImage ? <button type="button" className="block w-full cursor-zoom-in rounded-[10px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent-primary)]" onClick={onPreviewImage} aria-label={`${referenceLabel} vergrößern`}><Image src={referenceImage} alt={referenceLabel} width={1024} height={1024} unoptimized className="illustration-reference-image" /></button> : <Image src={referenceImage} alt={referenceLabel} width={1024} height={1024} unoptimized className="illustration-reference-image" />}
       {selectedVisible ? <p className="mt-2 text-xs font-medium text-muted">Noch nicht gespeichert. Speichere die Karte, um das neue Bild zu übernehmen.</p> : null}
     </div> : selectedImagePending ? <p className="text-sm font-medium text-muted">Neues Bild ausgewählt · noch nicht gespeichert</p> : null}
 
@@ -64,7 +65,7 @@ export default function IllustrationControls({
     {error ? <div role="alert" className="illustration-error mt-3">
       <p className="font-semibold">{error}</p>
       {cooldownSeconds > 0 ? <p className="mt-1">{waitLabel(cooldownSeconds)}</p> : <p className="mt-1">Versuche es erneut oder verwende alternativ ein eigenes Bild.</p>}
-      {!preview && !referenceImage ? <button type="button" className="btn btn-secondary mt-3 min-h-11" onClick={onGenerate} disabled={!canRequest}>Erneut versuchen</button> : null}
+      {!preview && !referenceImage ? <button type="button" className="btn btn-primary mt-3 min-h-11" onClick={onGenerate} disabled={!canRequest}>Erneut versuchen</button> : null}
     </div> : cooldownSeconds > 0 ? <p className="mt-3 text-xs text-muted" role="status">{waitLabel(cooldownSeconds)}</p> : null}
 
     <div className="illustration-upload mt-4">

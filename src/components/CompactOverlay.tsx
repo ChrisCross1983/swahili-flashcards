@@ -9,6 +9,7 @@ type Props = {
     onClose: () => void;
     children: ReactNode;
     maxWidthClassName?: string;
+    inactive?: boolean;
 };
 
 export default function CompactOverlay({
@@ -17,6 +18,7 @@ export default function CompactOverlay({
     onClose,
     children,
     maxWidthClassName = "max-w-lg",
+    inactive = false,
 }: Props) {
     const titleId = useId();
     const closeRef = useRef<HTMLButtonElement | null>(null);
@@ -71,9 +73,11 @@ export default function CompactOverlay({
     return (
         <div
             className="fixed inset-0 z-[130] flex items-center justify-center bg-[rgba(32,24,16,0.1)] px-4 py-4 backdrop-blur-[2px]"
-            onClick={handleClose}
+            onClick={inactive ? undefined : handleClose}
             role="presentation"
             data-testid="compact-overlay-backdrop"
+            inert={inactive}
+            aria-hidden={inactive}
         >
             <div
                 ref={panelRef}

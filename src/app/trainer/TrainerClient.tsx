@@ -249,7 +249,8 @@ export default function TrainerClient({ ownerKey, userEmail, cardType = "vocab",
         searchQuery: librarySearchQuery,
         sortOrder: librarySortOrder,
     } = cardLibrary;
-    const { resolveCardMediaUrls, getCardMediaUrl, invalidateCardMediaUrl } = useCardMediaUrls();
+    const mediaCache = useCardMediaUrls();
+    const { resolveCardMediaUrls, getCardMediaUrl, invalidateCardMediaUrl } = mediaCache;
     const [openLearn, setOpenLearn] = useState(false);
     const [openCards, setOpenCards] = useState(false);
     const detailOriginRef = useRef<{ card: TrainerLibraryCard; note: string | null } | null>(null);
@@ -2106,6 +2107,7 @@ export default function TrainerClient({ ownerKey, userEmail, cardType = "vocab",
                             />
 
                             <TrainerCardFormSheet
+                                mediaCache={mediaCache}
                                 ref={cardFormRef}
                                 cardType={cardType}
                                 editTitle={editTitle}
@@ -2210,6 +2212,7 @@ export default function TrainerClient({ ownerKey, userEmail, cardType = "vocab",
                             />
 
                             <TrainerCardLibrarySheet
+                                mediaCache={mediaCache}
                                 open={openCards}
                                 title={cardsLabel}
                                 cardsLoadState={cardsLoadState}

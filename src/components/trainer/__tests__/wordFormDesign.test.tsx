@@ -30,7 +30,10 @@ describe("word composer", () => {
     expect(form).toContain('footer={<div className={isSentence ? "sentence-action-bar" : "sentence-action-bar word-action-bar"}>');
     expect(form).toContain('className={isSentence ? "w-full btn btn-ghost py-3 text-accent-cta" : "word-delete-action"}');
     expect(form).toContain('{isSentence ? "Löschen" : "Karte löschen"}');
-    expect(styles).toContain('.word-learning-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }');
+    expect(styles).toContain('@container (min-width: 520px)');
+    expect(styles).toContain('.word-learning-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }');
+    expect(styles).toContain('.word-learning-grid > .word-feature-card:not(.is-open) { grid-column: auto;');
+    expect(styles).not.toContain('.word-learning-grid { grid-template-columns: repeat(3,');
     expect(form).toContain('subtitle="Deutsch ↔ Kiswahili"');
   });
 

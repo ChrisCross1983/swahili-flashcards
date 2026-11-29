@@ -19,6 +19,7 @@ type CardResult = {
     german_example?: string | null;
     swahili_example?: string | null;
     has_note?: boolean;
+    note_preview?: { main_notes?: string | null } | null;
     word_enrichment?: WordEnrichment | null;
     image_path: string | null;
     audio_path: string | null;
@@ -46,7 +47,8 @@ export default function GlobalQuickSearch({ ownerKey, open, onClose, onOpen }: P
     const [mounted, setMounted] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [editStatus, setEditStatus] = useState<string | null>(null);
-    const { getCardMediaUrl, resolveCardMediaUrls } = useCardMediaUrls();
+    const mediaCache = useCardMediaUrls();
+    const { getCardMediaUrl, resolveCardMediaUrls, invalidateCardMediaUrl } = mediaCache;
     const cardFormRef = useRef<TrainerCardFormSheetHandle | null>(null);
     const detailOriginRef = useRef<{ card: CardResult; note: string | null } | null>(null);
 
@@ -384,7 +386,7 @@ export default function GlobalQuickSearch({ ownerKey, open, onClose, onOpen }: P
                 </div>
             ) : null}
 
-             {detailCard ? <CardDetailSheet key={String(detailCard.id)} card={detailCard} initialNote={detailOriginRef.current?.note ?? null} onClose={() => { setDetailCard(null); detailOriginRef.current = null; onOpen(); }} onEdit={(card, note) => void handleEdit(card as CardResult, note)} onWordUnderstandingSaved={(cardId, enrichment) => {
+             {detailCard ? <CardDetailSheet key={String(detailCard.id)} card={detailCard} mediaCache={mediaCache} initialNote={detailOriginRef.current?.note ?? null} onClose={() => { setDetailCard(null); detailOriginRef.current = null; onOpen(); }} onEdit={(card, note) => void handleEdit(card as CardResult, note)} onWordUnderstandingSaved={(cardId, enrichment) => {
                 const apply = (card: CardResult) => String(card.id) === cardId ? { ...card, word_enrichment: enrichment } : card;
                 setResults((prev) => prev.map(apply));
                 setKnownCards((prev) => prev.map(apply));
@@ -398,6 +400,7 @@ export default function GlobalQuickSearch({ ownerKey, open, onClose, onOpen }: P
                 if (detailOriginRef.current && String(detailOriginRef.current.card.id) === cardId) detailOriginRef.current = { ...detailOriginRef.current, card: apply(detailOriginRef.current.card) };
              }} /> : null}
             <TrainerCardFormSheet
+                mediaCache={mediaCache}
                 key={formCardType}
                 ref={cardFormRef}
                 cardType={formCardType}
@@ -413,6 +416,7 @@ export default function GlobalQuickSearch({ ownerKey, open, onClose, onOpen }: P
                 onUpdated={(card, nextGroups) => handleSaved(card, nextGroups)}
                 onDeleted={(cardId) => handleDeleted(cardId)}
                 onAudioUpdated={(cardId, audioPath) => {
+                    invalidateCardMediaUrl(cardId);
                     const applyAudio = (card: CardResult) => String(card.id) === String(cardId) ? { ...card, audio_path: audioPath } : card;
                     setResults((prev) => prev.map(applyAudio));
                     setKnownCards((prev) => prev.map(applyAudio));
@@ -421,7 +425,7 @@ export default function GlobalQuickSearch({ ownerKey, open, onClose, onOpen }: P
                 }}
                 onNoteSaved={(cardId, mainNotes) => {
                     const hasNote = mainNotes.trim().length > 0;
-                    const applyNote = (card: CardResult) => String(card.id) === cardId ? { ...card, has_note: hasNote } : card;
+                    const applyNote = (card: CardResult) => String(card.id) === cardId ? { ...card, has_note: hasNote, note_preview: { ...card.note_preview, main_notes: mainNotes } } : card;
                     setResults((prev) => prev.map(applyNote));
                     setKnownCards((prev) => prev.map(applyNote));
                     setDetailCard((prev) => prev ? applyNote(prev) : prev);

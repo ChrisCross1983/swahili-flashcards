@@ -41,6 +41,13 @@ describe("trainer card layout", () => {
         expect(render(true, null)).not.toContain('data-testid="trainer-inline-image"');
     });
 
+    it("uses the same image lightbox for the active trainer instead of a public media URL", () => {
+        const source = fs.readFileSync(path.join(process.cwd(), "src/components/trainer/TrainerCard.tsx"), "utf8");
+        expect(source).toContain("import CardImageLightbox");
+        expect(source).toContain("<CardImageLightbox");
+        expect(source).not.toContain("storage/v1/object/public");
+    });
+
     it("keeps progress, direction and the vocabulary edit action in the compact session header", () => {
         const html = renderToStaticMarkup(<TrainerStatus currentNumber={1} sessionTotal={100} answeredCount={0} safePct={0}
             direction="DE_TO_SW" directionMode="RANDOM" onToggleDirectionMenu={() => undefined} onEditCard={() => undefined} />);
@@ -50,7 +57,11 @@ describe("trainer card layout", () => {
         expect(html).toContain("100");
         expect(html).toContain("Richtung:");
         expect(html).toContain("Zufällig");
-        expect(html).toContain("Richtung ändern");
+        expect(html).toContain('data-testid="trainer-direction-control"');
+        expect(html).toContain('aria-label="Lernrichtung ändern"');
+        expect(html).toContain('title="Lernrichtung ändern"');
+        expect(html).toContain('data-testid="trainer-direction-control"');
+        expect(html.indexOf('data-card-option-action="edit"')).toBeLessThan(html.indexOf('data-testid="trainer-direction-control"'));
     });
 
     it("uses the compact mobile trainer header without shrinking the close target", () => {
@@ -60,7 +71,7 @@ describe("trainer card layout", () => {
         expect(sheet).toContain("h-11 w-11 p-0");
         expect(status).toContain("px-3 py-1.5");
         expect(status).toContain("Deutsch → Swahili · Zufällig");
-        expect(status).toContain("Richtung ändern");
+        expect(status).toContain('aria-label="Lernrichtung ändern"');
         expect(status).toContain("h-11 w-11");
     });
 

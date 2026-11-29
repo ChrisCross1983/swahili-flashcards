@@ -38,7 +38,8 @@ describe("create a card from global quick search", () => {
         expect(search).toContain("onCreateFlowComplete={resetSearchAfterCreate}");
         expect(cardForm).toContain("onCreateFlowComplete?: () => void;");
         expect(cardForm).toContain("onCreateFlowComplete?.();");
-        expect(cardForm).toContain("if (closeOnCreateSuccess) {");
+        expect(cardForm).toContain("const shouldClose = closeOnCreateSuccess || closeAfterSaveRef.current;");
+        expect(cardForm).toContain("if (shouldClose) {");
         expect(cardForm).toContain("if (editSource === \"create\" && !editingId) {");
     });
 
