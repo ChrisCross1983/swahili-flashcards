@@ -376,14 +376,11 @@ Most API routes call `requireUser()` and then use `src/lib/supabaseServer.ts`.
 This is acceptable only when every query is scoped by `owner_key = user.id` or an
 equivalent ownership check.
 
-Previously high-risk route, now hardened:
+Retired high-risk route:
 
-- `src/app/api/migrate/route.ts`: legacy localStorage owner migration. It uses
-  service role, but now calls `requireUser()`, derives the target owner from
-  `user.id`, and rejects a request-supplied `toKey` that does not match the
-  authenticated user. It still accepts `fromKey` for legacy-data takeover and
-  currently updates `cards` and `card_progress`. Remove this route after the
-  legacy localStorage migration window closes.
+- `src/app/api/migrate/route.ts`: authenticated requests receive HTTP 410.
+  Client-supplied legacy owner keys no longer trigger any card or progress
+  transfer. The old trainer prompt has been removed without changing stored data.
 
 Routes that are service-role based but have explicit user scoping:
 

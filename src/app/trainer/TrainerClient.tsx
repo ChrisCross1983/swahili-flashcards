@@ -54,7 +54,6 @@ import { formatTrainerDueDate, formatTrainerDueStatus } from "@/lib/trainer/trai
 import { useTrainerChatContext } from "@/lib/trainer/useTrainerChatContext";
 import { useCardMediaUrls, type CardMediaReference } from "@/lib/trainer/useCardMediaUrls";
 
-const LEGACY_KEY_NAME = "ramona_owner_key";
 
 type Props = {
     ownerKey: string;
@@ -262,9 +261,6 @@ export default function TrainerClient({ ownerKey, userEmail, cardType = "vocab",
     const [introSoundEnabled, setIntroSoundEnabled] = useState(true);
     const [openDirectionChange, setOpenDirectionChange] = useState(false);
     const [directionMode, setDirectionMode] = useState<"DE_TO_SW" | "SW_TO_DE" | "RANDOM" | null>("RANDOM");
-    const [legacyKey, setLegacyKey] = useState<string | null>(null);
-    const [showMigrate, setShowMigrate] = useState(false);
-    const [migrateStatus, setMigrateStatus] = useState<string | null>(null);
     const [exitConfirmOpen, setExitConfirmOpen] = useState(false);
     const [setupCounts, setSetupCounts] = useState<SetupCounts>(initialSetupCounts ?? {
         todayDue: 0,
@@ -555,14 +551,6 @@ export default function TrainerClient({ ownerKey, userEmail, cardType = "vocab",
 
         targetRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
     }
-
-    useEffect(() => {
-        const k = localStorage.getItem(LEGACY_KEY_NAME);
-        if (k && k !== ownerKey) {
-            setLegacyKey(k);
-            setShowMigrate(true);
-        }
-    }, [ownerKey]);
 
     useEffect(() => {
         initFeedbackSounds();
@@ -1049,33 +1037,6 @@ export default function TrainerClient({ ownerKey, userEmail, cardType = "vocab",
     function showToast(message: string) {
         setStatus(message);
         window.setTimeout(() => setStatus(""), 2500);
-    }
-
-    async function migrateLegacyData() {
-        if (!legacyKey) return;
-
-        setMigrateStatus("Übernehme alte Karten…");
-
-        const res = await fetch("/api/migrate", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ fromKey: legacyKey, toKey: ownerKey }),
-        });
-
-        const json = await res.json();
-
-        if (!res.ok) {
-            setMigrateStatus(json.error ?? "Migration fehlgeschlagen.");
-            return;
-        }
-
-        setMigrateStatus("Fertig ✅ Alte Karten wurden übernommen.");
-
-        localStorage.removeItem(LEGACY_KEY_NAME);
-
-        // neu laden
-        await Promise.all([loadCards(), refreshSetupCounts()]);
-        setShowMigrate(false);
     }
 
     function toggleLearnRecording() {
@@ -1706,30 +1667,6 @@ export default function TrainerClient({ ownerKey, userEmail, cardType = "vocab",
                 {mode === "ai" ? <AiCoachPanel cardType={cardType} />
                     : (
                         <>
-                            {showMigrate ? (
-                                <div className="mt-4 rounded-2xl border p-4 bg-surface shadow-soft">
-                                    <div className="font-semibold text-primary">Alte Karten gefunden</div>
-                                    <div className="mt-1 text-sm text-muted">
-                                        Deine Karten aus der alten App-Version sind noch da, aber unter einem anderen Schlüssel gespeichert.
-                                        Mit einem Klick übernehmen wir sie in deinen Login.
-                                    </div>
-
-                                    {migrateStatus ? (
-                                        <div className="mt-2 text-sm text-muted">{migrateStatus}</div>
-                                    ) : null}
-
-                                    <div className="mt-3 flex gap-3">
-                                        <button className="btn btn-secondary" type="button" onClick={migrateLegacyData}>
-                                            Jetzt übernehmen
-                                        </button>
-
-                                        <button className="btn btn-ghost" type="button" onClick={() => setShowMigrate(false)}>
-                                            Später
-                                        </button>
-                                    </div>
-                                </div>
-                            ) : null}
-
                             <TrainerDashboard
                                 countsState={setupCountsState}
                                 todayDue={setupCounts.todayDue}

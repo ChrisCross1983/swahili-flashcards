@@ -25,14 +25,14 @@ describe("TrainerCardFormSheet save-flow integration", () => {
         expect(formSource).toContain("function handleCreateSuccess()");
     });
 
-    it("refreshes Trainer counts after each successful card creation and in-place migration", () => {
+    it("refreshes Trainer counts after each successful card creation without legacy migration", () => {
         const createdCallback = trainerSource.slice(
             trainerSource.indexOf("onCreated={async () => {"),
             trainerSource.indexOf("onUpdated={async", trainerSource.indexOf("onCreated={async () => {")),
         );
         expect(createdCallback).toContain("loadCards(undefined, { silent: true })");
         expect(createdCallback).toContain("refreshSetupCounts()");
-        expect(trainerSource).toContain("await Promise.all([loadCards(), refreshSetupCounts()])");
+        expect(trainerSource).not.toContain("/api/migrate");
         expect(saveFlowSource).toContain("await onCreated(created)");
     });
 

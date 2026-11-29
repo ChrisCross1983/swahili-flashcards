@@ -1,91 +1,56 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 const requireUserMock = vi.fn();
 const fromMock = vi.fn();
 
-vi.mock("@/lib/api/auth", () => ({
-  requireUser: requireUserMock,
-}));
-
-vi.mock("@/lib/supabaseServer", () => ({
-  supabaseServer: {
-    from: fromMock,
-  },
-}));
-
-function createUpdateQuery(error: { message: string } | null = null) {
-  const query = {
-    update: vi.fn(() => query),
-    eq: vi.fn(() => query),
-    then: (resolve: (value: { error: { message: string } | null }) => void) => resolve({ error }),
-  };
-  return query;
-}
+vi.mock("@/lib/api/auth", () => ({ requireUser: requireUserMock }));
+vi.mock("@/lib/supabaseServer", () => ({ supabaseServer: { from: fromMock } }));
 
 async function post(body: unknown) {
   const { POST } = await import("../route");
-  return POST(new Request("http://localhost/api/migrate", {
-    method: "POST",
-    body: JSON.stringify(body),
-  }));
+  void body;
+  return POST();
 }
 
-describe("/api/migrate", () => {
+describe("retired legacy migration", () => {
   beforeEach(() => {
     vi.resetModules();
     requireUserMock.mockReset();
     fromMock.mockReset();
   });
 
-  it("rejects unauthenticated requests before service-role writes", async () => {
-    requireUserMock.mockResolvedValue({
-      user: null,
-      response: NextResponseJson({ error: "Unauthorized" }, { status: 401 }),
-    });
-
-    const response = await post({ fromKey: "legacy-owner", toKey: "user-1" });
-
-    expect(response.status).toBe(401);
+  it("returns 401 without authentication and never opens a database query", async () => {
+    requireUserMock.mockResolvedValue({ user: null, response: Response.json({ error: "Unauthorized" }, { status: 401 }) });
+    expect((await post({ fromKey: "any" })).status).toBe(401);
     expect(fromMock).not.toHaveBeenCalled();
   });
 
-  it("rejects a request that tries to choose another target owner", async () => {
-    requireUserMock.mockResolvedValue({
-      user: { id: "user-1" },
-      response: null,
-    });
-
-    const response = await post({ fromKey: "legacy-owner", toKey: "user-2" });
-
-    expect(response.status).toBe(403);
+  it.each([
+    ["foreign key", { fromKey: "another-person-key", toKey: "current-user" }],
+    ["unknown key", { fromKey: "does-not-exist" }],
+    ["same-owner key", { fromKey: "current-user", toKey: "current-user" }],
+    ["missing key", {}],
+  ])("rejects %s without changing cards or progress", async (_label, body) => {
+    requireUserMock.mockResolvedValue({ user: { id: "current-user" }, response: null });
+    const response = await post(body);
+    expect(response.status).toBe(410);
+    expect(await response.json()).toEqual({ error: "Legacy-Datenübernahme ist nicht mehr verfügbar." });
     expect(fromMock).not.toHaveBeenCalled();
   });
 
-  it("uses the authenticated user as migration target", async () => {
-    requireUserMock.mockResolvedValue({
-      user: { id: "user-1" },
-      response: null,
-    });
-    const cardQuery = createUpdateQuery();
-    const progressQuery = createUpdateQuery();
-    fromMock
-      .mockReturnValueOnce(cardQuery)
-      .mockReturnValueOnce(progressQuery);
+  it("rejects repeated requests without an ownership transfer", async () => {
+    requireUserMock.mockResolvedValue({ user: { id: "current-user" }, response: null });
+    expect((await post({ fromKey: "foreign-key" })).status).toBe(410);
+    expect((await post({ fromKey: "foreign-key" })).status).toBe(410);
+    expect(fromMock).not.toHaveBeenCalled();
+  });
 
-    const response = await post({ fromKey: "legacy-owner", toKey: "user-1" });
-    const json = await response.json();
-
-    expect(response.status).toBe(200);
-    expect(json).toEqual({ ok: true });
-    expect(fromMock).toHaveBeenNthCalledWith(1, "cards");
-    expect(fromMock).toHaveBeenNthCalledWith(2, "card_progress");
-    expect(cardQuery.update).toHaveBeenCalledWith({ owner_key: "user-1" });
-    expect(progressQuery.update).toHaveBeenCalledWith({ owner_key: "user-1" });
-    expect(cardQuery.eq).toHaveBeenCalledWith("owner_key", "legacy-owner");
-    expect(progressQuery.eq).toHaveBeenCalledWith("owner_key", "legacy-owner");
+  it("does not offer the legacy transfer during trainer startup", () => {
+    const trainer = readFileSync(join(process.cwd(), "src/app/trainer/TrainerClient.tsx"), "utf8");
+    expect(trainer).not.toContain("/api/migrate");
+    expect(trainer).not.toContain("ramona_owner_key");
+    expect(trainer).not.toContain("migrateLegacyData");
   });
 });
-
-function NextResponseJson(body: unknown, init?: ResponseInit) {
-  return Response.json(body, init);
-}

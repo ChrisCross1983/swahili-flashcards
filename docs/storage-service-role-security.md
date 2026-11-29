@@ -81,19 +81,7 @@ For user operations, the request body must never decide the privileged
 `owner_key` target. Server routes must derive the owner from the authenticated
 Supabase user.
 
-The high-risk route identified in the schema audit was hardened:
-
-- `/api/migrate` now requires authentication.
-- `toKey` is derived from `user.id`.
-- A request-supplied `toKey` is accepted only if it matches `user.id`.
-- Service-role writes are not reached for unauthenticated or cross-owner target
-  requests.
-
-The route remains a legacy migration path for `ramona_owner_key` localStorage
-data and currently migrates `cards` and `card_progress`.
-
-Residual risk: `fromKey` still comes from the client because the server cannot
-read historical localStorage. The old key format is not reproducible from the
-current repository, so this step did not add a format restriction that could
-break legitimate legacy migration. Long-term, remove this route after the legacy
-migration window ends.
+The legacy `/api/migrate` endpoint is retired. It checks authentication, then
+returns HTTP 410 for every request. It no longer accepts `fromKey` as proof of
+ownership or performs service-role writes. The trainer no longer offers the
+localStorage-based transfer. Existing cards and progress are left untouched.
