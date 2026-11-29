@@ -34,6 +34,9 @@ import { IMAGE_MIME_TYPES, imageLimitLabel, imageTooLarge } from "@/lib/cards/im
 import { focusNextSentence, languageBlocksSentenceSave, sentenceExplanationErrorCopy, sentencePairKey, shouldCheckSentenceLanguages, shouldShowGrammarTip, swapSentencePair, type SentenceLanguageValidation } from "@/lib/sentence/cardFormUx";
 import { useCardMediaUrls } from "@/lib/trainer/useCardMediaUrls";
 import CardImageLightbox from "@/components/trainer/CardImageLightbox";
+import CardTextFormatToolbar from "@/components/trainer/CardTextFormatToolbar";
+import FormattedCardText from "@/components/ui/FormattedCardText";
+import { parseTextFormatting, remapTextFormatting, type TextFormatting } from "@/lib/cards/textFormatting";
 // A new version gives users who missed the earlier subdued hint one clear introduction.
 const GRAMMAR_TIP_SEEN_KEY = "sentence-grammar-tip-seen-v2";
 
@@ -111,6 +114,8 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
     const [open, setOpen] = useState(false);
     const [german, setGerman] = useState("");
     const [swahili, setSwahili] = useState("");
+    const [germanFormat, setGermanFormat] = useState<TextFormatting>([]);
+    const [swahiliFormat, setSwahiliFormat] = useState<TextFormatting>([]);
     const [germanExample, setGermanExample] = useState("");
     const [swahiliExample, setSwahiliExample] = useState("");
     const [status, setStatus] = useState("");
@@ -204,7 +209,7 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
     const saveFlow = useTrainerCardSaveFlow({
         cardType,
         mode: editingId ? "update" : "create",
-        text: { german, swahili, germanExample, swahiliExample },
+        text: { german, swahili, germanExample, swahiliExample, germanFormat, swahiliFormat },
         editingId,
         editingOriginalGroupIds,
         formGroupIds,
@@ -376,6 +381,8 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
         setEditingOriginalGroupIds([]);
         setGerman("");
         setSwahili("");
+        setGermanFormat([]);
+        setSwahiliFormat([]);
         setGermanExample("");
         setSwahiliExample("");
         resetFormNotes();
@@ -506,6 +513,8 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
         clearDuplicateCheck();
         setGerman("");
         setSwahili("");
+        setGermanFormat([]);
+        setSwahiliFormat([]);
         setGermanExample("");
         setSwahiliExample("");
         media.resetMediaInputs();
@@ -539,6 +548,8 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
         resetExplanation();
         setGerman("");
         setSwahili("");
+        setGermanFormat([]);
+        setSwahiliFormat([]);
         setGermanExample("");
         setSwahiliExample("");
         media.setImageFile(null);
@@ -573,6 +584,8 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
             resetFormNotes();
             setGerman("");
             setSwahili("");
+        setGermanFormat([]);
+        setSwahiliFormat([]);
             setGermanExample("");
             setSwahiliExample("");
                 media.resetImageInputs();
@@ -596,6 +609,8 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
     }
 
     function handlePrimaryFieldChange(setter: (value: string) => void, value: string) {
+        if (setter === setGerman) setGermanFormat((current) => remapTextFormatting(current, german, value));
+        if (setter === setSwahili) setSwahiliFormat((current) => remapTextFormatting(current, swahili, value));
         setter(value);
         setLanguageValidation(null);
         setExplanationFieldError(null);
@@ -615,6 +630,9 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
     function swapSentenceLanguages() {
         if (!isSentence) return;
         const swapped = swapSentencePair({ german, swahili });
+        const previousGermanFormat = germanFormat;
+        setGermanFormat(swahiliFormat);
+        setSwahiliFormat(previousGermanFormat);
         setGerman(swapped.german);
         setSwahili(swapped.swahili);
         setLanguageValidation(null);
@@ -648,6 +666,8 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
         setEditImagePath(resolveExistingImagePath(card));
         setGerman(textState.german);
         setSwahili(textState.swahili);
+        setGermanFormat(parseTextFormatting(card.german_format, textState.german) ?? []);
+        setSwahiliFormat(parseTextFormatting(card.swahili_format, textState.swahili) ?? []);
         setGermanExample(textState.germanExample);
         setSwahiliExample(textState.swahiliExample);
         setActiveSupplement(null);
@@ -688,6 +708,8 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
         media.resetImageInputs();
         setGerman(textState.german);
         setSwahili(textState.swahili);
+        setGermanFormat(parseTextFormatting(item.german_format, textState.german) ?? []);
+        setSwahiliFormat(parseTextFormatting(item.swahili_format, textState.swahili) ?? []);
         setGermanExample(textState.germanExample);
         setSwahiliExample(textState.swahiliExample);
         setActiveSupplement(null);
@@ -724,6 +746,8 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
         setEditImagePath(null);
         setGerman("");
         setSwahili("");
+        setGermanFormat([]);
+        setSwahiliFormat([]);
         setGermanExample("");
         setSwahiliExample("");
         setFormGroupIds([]);
@@ -758,6 +782,8 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
             media.setEditAudioPath(null);
             setGerman(createDraft.german);
             setSwahili(createDraft.swahili);
+            setGermanFormat(createDraft.germanFormat ?? []);
+            setSwahiliFormat(createDraft.swahiliFormat ?? []);
             setGermanExample(createDraft.germanExample);
             setSwahiliExample(createDraft.swahiliExample);
             setActiveSupplement(null);
@@ -777,6 +803,8 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
             setOpen(false);
             setGerman("");
             setSwahili("");
+        setGermanFormat([]);
+        setSwahiliFormat([]);
             setGermanExample("");
             setSwahiliExample("");
                 setFormGroupIds([]);
@@ -886,7 +914,7 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
             : "border-soft bg-surface-elevated";
 
     function openDuplicateCard(card: any) {
-        setCreateDraft(createDraftFromTextState({ german, swahili, germanExample, swahiliExample }, formNoteDraft.mainNotes));
+        setCreateDraft(createDraftFromTextState({ german, swahili, germanExample, swahiliExample, germanFormat, swahiliFormat }, formNoteDraft.mainNotes));
         const full = cards.find((entry) => String(entry.id) === String(card.id)) ?? card;
         startEdit(full, "create");
         clearDuplicateCheck();
@@ -1102,6 +1130,8 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
                         placeholder="z.B. Katze"
                         autoComplete="off"
                     />}
+                    <CardTextFormatToolbar label="Deutsch" inputRef={isSentence ? germanInputRef : germanWordInputRef} ranges={germanFormat} onChange={setGermanFormat} />
+                    {germanFormat.length ? <div className="mt-1 rounded-lg border border-soft bg-surface px-3 py-2 text-sm" aria-label="Formatierte Vorschau Deutsch"><FormattedCardText text={german} formatting={germanFormat} /></div> : null}
                     {explanationFieldError === "german" ? <p className="mt-1 text-sm text-red-700" role="alert">Bitte gib zuerst den deutschen Satz ein.</p> : null}
                     </div>
 
@@ -1126,6 +1156,8 @@ const TrainerCardFormSheet = forwardRef<TrainerCardFormSheetHandle, Props>(funct
                         placeholder="z.B. paka"
                         autoComplete="off"
                     />}
+                    <CardTextFormatToolbar label="Kiswahili" inputRef={isSentence ? swahiliInputRef : swahiliWordInputRef} ranges={swahiliFormat} onChange={setSwahiliFormat} />
+                    {swahiliFormat.length ? <div className="mt-1 rounded-lg border border-soft bg-surface px-3 py-2 text-sm" aria-label="Formatierte Vorschau Kiswahili"><FormattedCardText text={swahili} formatting={swahiliFormat} /></div> : null}
                     {explanationFieldError === "swahili" ? <p className="mt-1 text-sm text-red-700" role="alert">Bitte gib zuerst den Kiswahili-Satz ein.</p> : null}
                     </div>
                     </div>

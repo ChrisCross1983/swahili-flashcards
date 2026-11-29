@@ -1950,6 +1950,8 @@ export default function TrainerClient({ ownerKey, userEmail, cardType = "vocab",
                                                             reveal={reveal}
                                                             prompt={direction === "DE_TO_SW" ? currentGerman : currentSwahili}
                                                             answer={direction === "DE_TO_SW" ? currentSwahili : currentGerman}
+                                                            promptFormatting={direction === "DE_TO_SW" ? currentItem?.german_format : currentItem?.swahili_format}
+                                                            answerFormatting={direction === "DE_TO_SW" ? currentItem?.swahili_format : currentItem?.german_format}
                                                             promptExample={direction === "DE_TO_SW" ? currentGermanExample : currentSwahiliExample}
                                                             answerExample={direction === "DE_TO_SW" ? currentSwahiliExample : currentGermanExample}
                                                             showExamples={cardType === "sentence"}
@@ -2143,6 +2145,8 @@ export default function TrainerClient({ ownerKey, userEmail, cardType = "vocab",
                                                 image_path: updated.image_path ?? null,
                                                 german_text: updated.german_text,
                                                 swahili_text: updated.swahili_text,
+                                                german_format: updated.german_format ?? null,
+                                                swahili_format: updated.swahili_format ?? null,
                                                 german_example: updated.german_example ?? null,
                                                 swahili_example: updated.swahili_example ?? null,
                                                 sentence_explanation: updated.sentence_explanation ?? null,

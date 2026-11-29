@@ -4,11 +4,14 @@ import { requireUser } from "@/lib/api/auth";
 import { withServerDiagnostics } from "@/lib/diagnostics/server";
 import { applyCardTypeFilter, getCardGroups, resolveCardTypeFilter } from "@/lib/server/cardFilters";
 import { requireUserWithPerformance, ServerPerformanceAudit } from "@/lib/server/performanceAudit";
+import type { TextFormatting } from "@/lib/cards/textFormatting";
 
 type CardRecord = {
     id: string;
     german_text: string;
     swahili_text: string;
+    german_format?: TextFormatting | null;
+    swahili_format?: TextFormatting | null;
     german_example?: string | null;
     swahili_example?: string | null;
     image_path?: string | null;
@@ -35,6 +38,8 @@ function toItem(card: CardRecord, groups: Array<{ id: string; name: string; colo
         dueDate: due?.due_date ?? null,
         german: card.german_text,
         swahili: card.swahili_text,
+        german_format: card.german_format ?? null,
+        swahili_format: card.swahili_format ?? null,
         german_example: card.german_example ?? null,
         swahili_example: card.swahili_example ?? null,
         imagePath: card.image_path ?? null,
@@ -57,7 +62,7 @@ export const GET = withServerDiagnostics("/api/learn/quick-start", async (req, d
 
     let dueQuery = supabaseServer
         .from("card_progress")
-        .select("card_id, level, due_date, cards!inner(id, german_text, swahili_text, german_example, swahili_example, image_path, audio_path, sentence_explanation, type)")
+        .select("card_id, level, due_date, cards!inner(id, german_text, swahili_text, german_format, swahili_format, german_example, swahili_example, image_path, audio_path, sentence_explanation, type)")
         .eq("owner_key", user.id)
         .eq("cards.owner_key", user.id)
         .lte("due_date", today)
@@ -87,7 +92,7 @@ export const GET = withServerDiagnostics("/api/learn/quick-start", async (req, d
     if (missedIds.length > 0) {
         let missedCardsQuery = supabaseServer
             .from("cards")
-            .select("id, german_text, swahili_text, german_example, swahili_example, image_path, audio_path, sentence_explanation, type")
+            .select("id, german_text, swahili_text, german_format, swahili_format, german_example, swahili_example, image_path, audio_path, sentence_explanation, type")
             .eq("owner_key", user.id)
             .in("id", missedIds);
         missedCardsQuery = applyCardTypeFilter(missedCardsQuery, resolvedType);
@@ -108,7 +113,7 @@ export const GET = withServerDiagnostics("/api/learn/quick-start", async (req, d
 
     let allCardsQuery = supabaseServer
         .from("cards")
-        .select("id, german_text, swahili_text, german_example, swahili_example, image_path, audio_path, sentence_explanation, type")
+        .select("id, german_text, swahili_text, german_format, swahili_format, german_example, swahili_example, image_path, audio_path, sentence_explanation, type")
         .eq("owner_key", user.id);
     allCardsQuery = applyCardTypeFilter(allCardsQuery, resolvedType);
     const { data: allCards, error: allCardsError } = await audit.measure("all_cards_query", async () => await allCardsQuery);

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef } from "react";
-import CardText from "@/components/ui/CardText";
+import FormattedCardText from "@/components/ui/FormattedCardText";
 import { SentenceFeatureIcon } from "@/components/trainer/SentenceFormDisclosure";
 import FloatingLibraryMenu from "@/components/trainer/FloatingLibraryMenu";
 import { LibraryFeatureStatus } from "@/components/trainer/LibraryFeatureStatus";
@@ -25,8 +25,8 @@ export default function SentenceLibraryCard({ card, selected, selectionMode, act
             {selectionMode ? <label className="sentence-library-select-hit"><input type="checkbox" className="sentence-library-checkbox" checked={selected} onChange={() => onToggleSelected(card.id)} aria-label={`Satz auswählen: ${name}`} /></label> : null}
             <button type="button" className="sentence-library-card-main" onClick={() => selectionMode ? onToggleSelected(card.id) : onViewCard(card)} aria-label={selectionMode ? `Satz auswählen: ${name}` : `Satz ansehen: ${name}`}>
                 <span className="min-w-0 flex-1">
-                    <span className="sentence-library-language">DE</span><CardText as="span" className="sentence-library-german">{card.german_text}</CardText>
-                    <span className="sentence-library-language mt-3">SW</span><CardText as="span" className="sentence-library-swahili">{card.swahili_text}</CardText>
+                    <span className="sentence-library-language">DE</span><FormattedCardText as="span" className="sentence-library-german" text={card.german_text ?? ""} formatting={card.german_format} />
+                    <span className="sentence-library-language mt-3">SW</span><FormattedCardText as="span" className="sentence-library-swahili" text={card.swahili_text ?? ""} formatting={card.swahili_format} />
                 </span>
             </button>
             {!selectionMode ? <button ref={triggerRef} type="button" className="sentence-library-card-more" data-sentence-library-menu aria-label={`Aktionen für ${name}`} aria-expanded={actionOpen} aria-controls={`sentence-library-actions-${id}`} onClick={onToggleActions}>

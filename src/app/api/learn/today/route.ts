@@ -15,6 +15,8 @@ type DueCardRow = {
 type DueCard = {
     german_text: string;
     swahili_text: string;
+    german_format?: import("@/lib/cards/textFormatting").TextFormatting | null;
+    swahili_format?: import("@/lib/cards/textFormatting").TextFormatting | null;
     german_example?: string | null;
     swahili_example?: string | null;
     image_path?: string | null;
@@ -52,7 +54,7 @@ export const GET = withServerDiagnostics("/api/learn/today", async (req, diagnos
       card_id,
       level,
       due_date,
-      cards!inner(id, german_text, swahili_text, german_example, swahili_example, image_path, audio_path, sentence_explanation, type)
+      cards!inner(id, german_text, swahili_text, german_format, swahili_format, german_example, swahili_example, image_path, audio_path, sentence_explanation, type)
     `
     )
     .eq("owner_key", ownerKey)
@@ -90,6 +92,8 @@ export const GET = withServerDiagnostics("/api/learn/today", async (req, diagnos
       dueDate: row.due_date,
       german: card.german_text,
       swahili: card.swahili_text,
+      german_format: card.german_format ?? null,
+      swahili_format: card.swahili_format ?? null,
       german_example: card.german_example ?? null,
       swahili_example: card.swahili_example ?? null,
       imagePath: card.image_path ?? null,

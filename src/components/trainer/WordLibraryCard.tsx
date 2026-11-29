@@ -1,6 +1,6 @@
 import Image from "next/image";
 import { useRef } from "react";
-import CardText from "@/components/ui/CardText";
+import FormattedCardText from "@/components/ui/FormattedCardText";
 import { LibraryFeatureStatus } from "@/components/trainer/LibraryFeatureStatus";
 import FloatingLibraryMenu, { positionLibraryMenu } from "@/components/trainer/FloatingLibraryMenu";
 import { SentenceFeatureIcon } from "@/components/trainer/SentenceFormDisclosure";
@@ -59,8 +59,8 @@ export default function WordLibraryCard({
         <button type="button" className="word-library-main" onClick={() => selectionMode ? onToggleSelected(card.id) : onViewCard(card)} aria-label={selectionMode ? `Wort auswählen: ${word}` : `Wort ansehen: ${word}`}>
             {card.image_path && imageUrl ? <Image src={imageUrl} alt="" width={80} height={80} unoptimized className="word-library-thumb" /> : null}
             <span className="word-library-pair">
-                <span className="word-library-language">DE</span><CardText as="span" className="word-library-german">{card.german_text}</CardText>
-                <span className="word-library-language">SW</span><CardText as="span" className="word-library-swahili">{card.swahili_text}</CardText>
+                <span className="word-library-language">DE</span><FormattedCardText as="span" className="word-library-german" text={card.german_text ?? ""} formatting={card.german_format} />
+                <span className="word-library-language">SW</span><FormattedCardText as="span" className="word-library-swahili" text={card.swahili_text ?? ""} formatting={card.swahili_format} />
             </span>
         </button>
 

@@ -96,7 +96,7 @@ describe("trainer card form extraction", () => {
     it("preserves duplicate review, edit-from-learn, cancel, delete, and audio callbacks", () => {
         expect(saveFlowSource).toContain("const duplicateResult = await checkExistingGerman(text.german.trim(), text.swahili.trim(), excludeId)");
         expect(formSource).toContain("Trotzdem speichern");
-        expect(formSource).toContain("setCreateDraft(createDraftFromTextState({ german, swahili, germanExample, swahiliExample }, formNoteDraft.mainNotes))");
+        expect(formSource).toContain("setCreateDraft(createDraftFromTextState({ german, swahili, germanExample, swahiliExample, germanFormat, swahiliFormat }, formNoteDraft.mainNotes))");
         expect(formSource).toContain("openEditFromLearn(input)");
         expect(formSource).toContain("onReturnToLearn()");
         expect(formSource).toContain("onDeleted(deletedId)");

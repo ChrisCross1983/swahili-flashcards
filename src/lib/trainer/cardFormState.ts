@@ -1,10 +1,13 @@
 import { shouldOpenNotesSection } from "@/lib/trainer/cardFormBehavior";
+import type { TextFormatting } from "@/lib/cards/textFormatting";
 
 export type CardFormTextState = {
     german: string;
     swahili: string;
     germanExample: string;
     swahiliExample: string;
+    germanFormat?: TextFormatting;
+    swahiliFormat?: TextFormatting;
 };
 
 export type CardFormDraft = CardFormTextState & {

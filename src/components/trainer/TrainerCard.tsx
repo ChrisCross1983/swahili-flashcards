@@ -2,7 +2,8 @@
 
 import { useState, type ReactNode } from "react";
 import Image from "next/image";
-import CardText from "@/components/ui/CardText";
+import FormattedCardText from "@/components/ui/FormattedCardText";
+import type { TextFormatting } from "@/lib/cards/textFormatting";
 import FormattedExampleText from "@/components/ui/FormattedExampleText";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import CardImageLightbox from "@/components/trainer/CardImageLightbox";
@@ -13,6 +14,8 @@ type Props = {
     reveal: boolean;
     prompt: string;
     answer: string;
+    promptFormatting?: TextFormatting | null;
+    answerFormatting?: TextFormatting | null;
     promptExample?: string | null;
     answerExample?: string | null;
     showExamples?: boolean;
@@ -71,6 +74,8 @@ export default function TrainerCard({
     reveal,
     prompt,
     answer,
+    promptFormatting,
+    answerFormatting,
     promptExample,
     answerExample,
     showExamples = true,
@@ -116,7 +121,7 @@ export default function TrainerCard({
                 <div className={`min-w-0 rounded-2xl border border-soft bg-surface-elevated ${compactVocabExtras ? "p-3 sm:p-4" : "p-5"}`}>
                     <div className="text-xs font-semibold tracking-wide text-muted uppercase">Übersetze</div>
                     <div className="mt-2 min-w-0 text-3xl font-semibold leading-tight text-primary sm:text-4xl">
-                        <CardText>{prompt}</CardText>
+                        <FormattedCardText text={prompt} formatting={promptFormatting} />
                     </div>
                     {showExamples && promptExample?.trim() ? (
                         <ExampleDisclosure
@@ -133,7 +138,7 @@ export default function TrainerCard({
                         <div className={`min-w-0 rounded-2xl border border-cta bg-surface shadow-soft ${compactVocabExtras ? "p-3 sm:p-4" : "p-4"}`}>
                             <div className="text-xs font-semibold tracking-wide text-accent-cta uppercase">Antwort</div>
                             <div className="mt-2 text-2xl font-semibold leading-tight text-primary sm:text-3xl">
-                                <CardText>{answer}</CardText>
+                                <FormattedCardText text={answer} formatting={answerFormatting} />
                             </div>
                             {showExamples && answerExample?.trim() ? (
                                 <ExampleDisclosure

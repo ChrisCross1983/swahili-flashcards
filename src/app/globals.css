@@ -126,6 +126,20 @@
     box-shadow: none;
   }
 
+  .card-text-petrol { color: #14646b; }
+  .card-text-amber { color: #965200; }
+  .card-text-rose { color: #a53b55; }
+  .card-text-format-toolbar { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.375rem; }
+  .card-text-format-action { min-width: 2.75rem; min-height: 2.75rem; border: 1px solid var(--border); border-radius: 0.75rem; background: var(--surface-elevated); font-weight: 700; }
+  .card-text-format-action:hover { background: var(--accent-cta-soft); }
+  .card-text-format-action:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
+  .card-text-format-action:active { transform: scale(0.97); }
+  .card-text-format-bold { font-weight: 800; }
+  .card-text-format-italic { font-style: italic; }
+  .card-text-format-petrol { color: #14646b; }
+  .card-text-format-amber { color: #965200; }
+  .card-text-format-rose { color: #a53b55; }
+
   .btn-remove-subtle:hover:not(:disabled),
   .btn-remove-subtle:active:not(:disabled) {
     background-color: var(--accent-danger-soft);

@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
-import CardText from "@/components/ui/CardText";
+import FormattedCardText from "@/components/ui/FormattedCardText";
+import type { TextFormatting } from "@/lib/cards/textFormatting";
 import TrainerCardFormSheet, { type TrainerCardFormSheetHandle } from "@/components/trainer/TrainerCardFormSheet";
 import CardDetailSheet from "@/components/trainer/CardDetailSheet";
 import { fetchGroups } from "@/lib/groups/api";
@@ -16,6 +17,8 @@ type CardResult = {
     id: string | number;
     german_text: string;
     swahili_text: string;
+    german_format?: TextFormatting | null;
+    swahili_format?: TextFormatting | null;
     german_example?: string | null;
     swahili_example?: string | null;
     has_note?: boolean;
@@ -361,8 +364,8 @@ export default function GlobalQuickSearch({ ownerKey, open, onClose, onOpen }: P
                                                     </div>
                                                 )}
                                                 <div className="min-w-0">
-                                                    <CardText className="font-medium text-primary">{card.german_text}</CardText>
-                                                    <CardText className="text-muted">{card.swahili_text}</CardText>
+                                                    <FormattedCardText text={card.german_text} formatting={card.german_format} className="font-medium text-primary" />
+                                                    <FormattedCardText text={card.swahili_text} formatting={card.swahili_format} className="text-muted" />
                                                 </div>
                                                 <span className="ml-auto text-lg text-muted" aria-hidden="true">›</span>
                                             </button>

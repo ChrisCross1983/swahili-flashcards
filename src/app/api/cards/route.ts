@@ -12,6 +12,7 @@ import { getWordUnderstandingByCard } from "@/lib/server/wordUnderstandingStatus
 import { deleteOwnedCards } from "@/lib/server/deleteCards";
 import { cardImageBucket, isOwnerStoragePath, removeStoragePaths } from "@/lib/server/cardMediaStorage";
 import { withServerDiagnostics } from "@/lib/diagnostics/server";
+import { parseTextFormatting } from "@/lib/cards/textFormatting";
 import { requireUserWithPerformance, ServerPerformanceAudit } from "@/lib/server/performanceAudit";
 
 type CardMediaFilter = "all" | "with-image" | "with-audio" | "without-image";
@@ -85,6 +86,8 @@ async function findExistingSentencePair(ownerKey: string, german: string, swahil
 type CreateCardBody = {
     german: string;
     swahili: string;
+    germanFormat?: unknown;
+    swahiliFormat?: unknown;
     germanExample?: string | null;
     swahiliExample?: string | null;
     imagePath?: string | null;
@@ -102,6 +105,9 @@ export const POST = withServerDiagnostics("/api/cards", async (req, diagnostics)
     const ownerKey = user.id;
     const german = body.german?.trim();
     const swahili = body.swahili?.trim();
+    const germanFormat = parseTextFormatting(body.germanFormat, german ?? "");
+    const swahiliFormat = parseTextFormatting(body.swahiliFormat, swahili ?? "");
+    if ((body.germanFormat != null && germanFormat === null) || (body.swahiliFormat != null && swahiliFormat === null)) return NextResponse.json({ error: "Ungültige Textformatierung." }, { status: 400 });
     const germanExample = typeof body.germanExample === "string" ? sanitizeExampleMarkup(body.germanExample) : "";
     const swahiliExample = typeof body.swahiliExample === "string" ? sanitizeExampleMarkup(body.swahiliExample) : "";
     const type = body.type === "sentence" ? "sentence" : "vocab";
@@ -151,13 +157,15 @@ export const POST = withServerDiagnostics("/api/cards", async (req, diagnostics)
             owner_key: ownerKey,
             german_text: german,
             swahili_text: swahili,
+            german_format: germanFormat,
+            swahili_format: swahiliFormat,
             german_example: germanExample || null,
             swahili_example: swahiliExample || null,
             image_path: body.imagePath ?? null,
             sentence_explanation: sentenceExplanation,
             type,
         })
-        .select("id, german_text, swahili_text, german_example, swahili_example, image_path, audio_path, sentence_explanation, created_at, type")
+        .select("id, german_text, swahili_text, german_format, swahili_format, german_example, swahili_example, image_path, audio_path, sentence_explanation, created_at, type")
         .single();
 
     if (error) {
@@ -239,7 +247,7 @@ export const GET = withServerDiagnostics("/api/cards", async (req, diagnostics) 
 
     let query = supabaseServer
         .from("cards")
-        .select("id, german_text, swahili_text, german_example, swahili_example, image_path, audio_path, sentence_explanation, created_at, type", usesPagination ? { count: "exact" } : undefined)
+        .select("id, german_text, swahili_text, german_format, swahili_format, german_example, swahili_example, image_path, audio_path, sentence_explanation, created_at, type", usesPagination ? { count: "exact" } : undefined)
         .eq("owner_key", ownerKey);
 
     if (id) query = query.eq("id", id);
@@ -368,6 +376,8 @@ type UpdateCardBody = {
     id: string;
     german?: string;
     swahili?: string;
+    germanFormat?: unknown;
+    swahiliFormat?: unknown;
     germanExample?: string | null;
     swahiliExample?: string | null;
     imagePath?: string | null;
@@ -386,6 +396,10 @@ export const PATCH = withServerDiagnostics("/api/cards", async (req, diagnostics
     if (!body.id) {
         return NextResponse.json({ error: "id is required" }, { status: 400 });
     }
+    if (("germanFormat" in body && typeof body.german !== "string") || ("swahiliFormat" in body && typeof body.swahili !== "string")) return NextResponse.json({ error: "Text und Formatierung müssen zusammen gespeichert werden." }, { status: 400 });
+    const germanFormat = "germanFormat" in body ? parseTextFormatting(body.germanFormat, body.german?.trim() ?? "") : undefined;
+    const swahiliFormat = "swahiliFormat" in body ? parseTextFormatting(body.swahiliFormat, body.swahili?.trim() ?? "") : undefined;
+    if (("germanFormat" in body && body.germanFormat != null && germanFormat === null) || ("swahiliFormat" in body && body.swahiliFormat != null && swahiliFormat === null)) return NextResponse.json({ error: "Ungültige Textformatierung." }, { status: 400 });
 
     if (body.imagePath !== undefined && body.imagePath !== null && !isOwnedCardImagePath(body.imagePath, ownerKey)) {
         return NextResponse.json({ error: "Ungültiger Bildpfad." }, { status: 400 });
@@ -452,6 +466,8 @@ export const PATCH = withServerDiagnostics("/api/cards", async (req, diagnostics
     const updates: Record<string, unknown> = {};
     if (typeof body.german === "string") updates.german_text = body.german.trim();
     if (typeof body.swahili === "string") updates.swahili_text = body.swahili.trim();
+    if ("germanFormat" in body) updates.german_format = germanFormat;
+    if ("swahiliFormat" in body) updates.swahili_format = swahiliFormat;
     if ("germanExample" in body) updates.german_example = sanitizeExampleMarkup(body.germanExample ?? "") || null;
     if ("swahiliExample" in body) updates.swahili_example = sanitizeExampleMarkup(body.swahiliExample ?? "") || null;
     if ("imagePath" in body) updates.image_path = body.imagePath ?? null;

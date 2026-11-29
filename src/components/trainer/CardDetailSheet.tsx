@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import FullScreenSheet from "@/components/FullScreenSheet";
-import CardText from "@/components/ui/CardText";
+import FormattedCardText from "@/components/ui/FormattedCardText";
 import { NotePreview } from "@/components/trainer/NoteEditor";
 import SentenceExplanationContent from "@/components/trainer/SentenceExplanationContent";
 import WordUnderstandingFeature from "@/components/trainer/WordUnderstandingFeature";
@@ -87,9 +87,9 @@ export default function CardDetailSheet({ card, initialNote = null, onClose, onE
                 <EditActionButton onClick={() => onEdit(shown, note)} label={sentence ? "Satz bearbeiten" : "Karte bearbeiten"} className="card-detail-edit-action" />
                 <div className="card-detail-hero">
                     <div className="card-detail-copy">
-                        <div className="card-detail-term"><span className="card-detail-language">DE</span><h2 className="card-detail-german"><CardText as="span">{shown.german_text}</CardText></h2></div>
+                        <div className="card-detail-term"><span className="card-detail-language">DE</span><h2 className="card-detail-german"><FormattedCardText as="span" text={shown.german_text ?? ""} formatting={shown.german_format} /></h2></div>
                         <div className="card-detail-term card-detail-term--sw"><span className="card-detail-language">SW</span><div className="card-detail-swahili-row">
-                            <CardText as="p" className="card-detail-swahili">{shown.swahili_text}</CardText>
+                            <FormattedCardText as="p" className="card-detail-swahili" text={shown.swahili_text ?? ""} formatting={shown.swahili_format} />
                             {shown.audio_path && media?.audioUrl ? <>
                                 <button type="button" className={`card-detail-audio ${playing ? "is-playing" : ""}`} onClick={() => { const audio = audioRef.current; if (audio) { audio.currentTime = 0; void audio.play().catch(() => setPlaying(false)); } }} aria-label="Aussprache abspielen" title="Aussprache abspielen" aria-pressed={playing}><SentenceFeatureIcon name="audio" className="h-5 w-5" /></button>
                                 <audio ref={audioRef} src={media.audioUrl} preload="none" hidden onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} onError={() => setPlaying(false)} />

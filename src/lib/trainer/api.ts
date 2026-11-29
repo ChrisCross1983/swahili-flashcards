@@ -3,6 +3,7 @@ import type { SentenceExplanation } from "@/lib/sentence/explanation";
 import { diagnosedFetch } from "@/lib/diagnostics/fetch";
 import { reportClientError } from "@/lib/diagnostics/client";
 import { isUuid } from "@/lib/diagnostics/validation";
+import type { TextFormatting } from "@/lib/cards/textFormatting";
 
 type CardGroup = NonNullable<TodayItem["groups"]>[number];
 
@@ -10,6 +11,8 @@ type CardListItem = {
     id?: string;
     german_text?: string;
     swahili_text?: string;
+    german_format?: TextFormatting | null;
+    swahili_format?: TextFormatting | null;
     german_example?: string | null;
     swahili_example?: string | null;
     image_path?: string | null;
@@ -99,6 +102,8 @@ export async function fetchAllCardsForDrill(cardType: CardType, groupIds?: strin
             dueDate: null,
             german: c.german_text,
             swahili: c.swahili_text,
+            german_format: c.german_format ?? null,
+            swahili_format: c.swahili_format ?? null,
             german_example: c.german_example ?? null,
             swahili_example: c.swahili_example ?? null,
             imagePath: c.image_path ?? null,
@@ -118,6 +123,8 @@ export async function fetchLastMissedItems(cardType: CardType, groupIds?: string
         dueDate: null,
         german: c.german_text,
         swahili: c.swahili_text,
+        german_format: c.german_format ?? null,
+        swahili_format: c.swahili_format ?? null,
         german_example: c.german_example ?? null,
         swahili_example: c.swahili_example ?? null,
         imagePath: c.image_path ?? null,

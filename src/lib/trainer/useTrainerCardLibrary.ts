@@ -12,11 +12,14 @@ import {
     shouldShowLoadMore,
 } from "@/lib/trainer/cardLibraryBehavior";
 import type { WordEnrichment } from "@/lib/word/understanding";
+import type { TextFormatting } from "@/lib/cards/textFormatting";
 
 export type TrainerLibraryCard = {
     id: string | number;
     german_text?: string | null;
     swahili_text?: string | null;
+    german_format?: TextFormatting | null;
+    swahili_format?: TextFormatting | null;
     image_path?: string | null;
     audio_path?: string | null;
     groups?: Array<{ id: string | number; name: string; color?: string | null }>;

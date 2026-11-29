@@ -12,6 +12,7 @@ import {
 import type { DuplicateCheckResult } from "@/lib/trainer/useTrainerCardDuplicateCheck";
 import type { SentenceExplanation } from "@/lib/sentence/explanation";
 import type { CardType } from "@/lib/trainer/types";
+import type { TextFormatting } from "@/lib/cards/textFormatting";
 
 export type SaveFlowStatus =
     | "idle"
@@ -85,6 +86,8 @@ export function createSaveFlowSubmitGuard() {
 type TextInput = {
     german: string;
     swahili: string;
+    germanFormat: TextFormatting;
+    swahiliFormat: TextFormatting;
     germanExample: string;
     swahiliExample: string;
 };

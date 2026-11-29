@@ -1,5 +1,6 @@
 import type { SentenceExplanation } from "@/lib/sentence/explanation";
 import type { WordEnrichment } from "@/lib/word/understanding";
+import type { TextFormatting } from "@/lib/cards/textFormatting";
 
 export type CardType = "vocab" | "sentence";
 
@@ -21,6 +22,8 @@ export type TodayItem = {
     de?: string;
     swahili?: string;
     swahili_text?: string;
+    german_format?: TextFormatting | null;
+    swahili_format?: TextFormatting | null;
     german_example?: string | null;
     swahili_example?: string | null;
     sw?: string;

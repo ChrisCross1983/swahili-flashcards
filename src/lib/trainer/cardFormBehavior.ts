@@ -1,9 +1,12 @@
 import { sanitizeExampleMarkup } from "@/lib/examples/formatting";
 import type { SentenceExplanation } from "@/lib/sentence/explanation";
+import { remapTextFormatting, type TextFormatting } from "@/lib/cards/textFormatting";
 
 export type CardFormTextInput = {
     german: string;
     swahili: string;
+    germanFormat?: TextFormatting;
+    swahiliFormat?: TextFormatting;
     germanExample: string;
     swahiliExample: string;
 };
@@ -16,6 +19,8 @@ export function buildCreateCardPayload(input: CardFormTextInput & {
     return {
         german: input.german.trim(),
         swahili: input.swahili.trim(),
+        ...(input.germanFormat ? { germanFormat: remapTextFormatting(input.germanFormat, input.german, input.german.trim()) } : {}),
+        ...(input.swahiliFormat ? { swahiliFormat: remapTextFormatting(input.swahiliFormat, input.swahili, input.swahili.trim()) } : {}),
         germanExample: sanitizeExampleMarkup(input.germanExample) || null,
         swahiliExample: sanitizeExampleMarkup(input.swahiliExample) || null,
         imagePath: input.imagePath,
@@ -34,6 +39,8 @@ export function buildUpdateCardPayload(input: CardFormTextInput & {
         id: input.id,
         german: input.german.trim(),
         swahili: input.swahili.trim(),
+        ...(input.germanFormat ? { germanFormat: remapTextFormatting(input.germanFormat, input.german, input.german.trim()) } : {}),
+        ...(input.swahiliFormat ? { swahiliFormat: remapTextFormatting(input.swahiliFormat, input.swahili, input.swahili.trim()) } : {}),
     };
 
     // The vocabulary example columns are an archive after the notes migration.
