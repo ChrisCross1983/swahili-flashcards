@@ -37,7 +37,8 @@ export async function GET(req: Request) {
     const progressQuery = supabaseServer
         .from("card_progress")
         .select("level, cards!inner(type)")
-        .eq("owner_key", ownerKey);
+        .eq("owner_key", ownerKey)
+        .eq("cards.owner_key", ownerKey);
 
     const sessions7dQuery = supabaseServer
         .from("learn_sessions")

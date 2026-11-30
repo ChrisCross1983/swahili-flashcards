@@ -45,7 +45,8 @@ export async function GET(req: Request) {
   let query = supabaseServer
     .from("card_progress")
     .select("level, due_date, cards!inner(type)")
-    .eq("owner_key", ownerKey);
+    .eq("owner_key", ownerKey)
+    .eq("cards.owner_key", ownerKey);
 
   if (resolvedType === "sentence") {
     query = query.eq("cards.type", "sentence");

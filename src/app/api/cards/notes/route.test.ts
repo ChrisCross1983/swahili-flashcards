@@ -11,6 +11,7 @@ const request = (body: unknown) => new Request("http://localhost/api/cards/notes
 
 describe("card notes partial updates", () => {
     let stored: Record<string, unknown> | null;
+    let ownedCards: Set<string>;
     const updatePayloads: Array<Record<string, unknown>> = [];
     const noteSelect = vi.fn();
 
@@ -19,12 +20,22 @@ describe("card notes partial updates", () => {
             owner_key: "owner-1", card_id: "card-1", main_notes: "Existing note",
             memory_hint: "Hint", example_sentence: "Example", confusion_note: "Confusion",
         };
+        ownedCards = new Set(["owner-1:card-1"]);
         updatePayloads.length = 0;
         noteSelect.mockClear();
         requireUser.mockResolvedValue({ user: { id: "owner-1" }, response: null });
         from.mockImplementation((table: string) => {
             if (table === "cards") {
-                const query = { eq: () => query, maybeSingle: async () => ({ data: { id: "card-1" }, error: null }) };
+                let ownerKey = "";
+                let cardId = "";
+                const query = {
+                    eq: (column: string, value: string) => {
+                        if (column === "owner_key") ownerKey = value;
+                        if (column === "id") cardId = value;
+                        return query;
+                    },
+                    maybeSingle: async () => ({ data: ownedCards.has(`${ownerKey}:${cardId}`) ? { id: cardId } : null, error: null }),
+                };
                 return { select: () => query };
             }
             return {
@@ -86,5 +97,16 @@ describe("card notes partial updates", () => {
         expect(responses.map((response) => response.status)).toEqual([200, 200]);
         expect(stored).toMatchObject({ main_notes: "New note", memory_hint: "New hint" });
         expect(updatePayloads).toHaveLength(3);
+    });
+
+    it("does not read or mutate notes when a foreign card id is supplied", async () => {
+        ownedCards.add("owner-2:foreign-card");
+
+        const response = await PATCH(request({ cardId: "foreign-card", mainNotes: "stolen" }));
+
+        expect(response.status).toBe(404);
+        await expect(response.json()).resolves.toEqual({ error: "Karte nicht gefunden." });
+        expect(updatePayloads).toEqual([]);
+        expect(stored).toMatchObject({ main_notes: "Existing note", memory_hint: "Hint" });
     });
 });

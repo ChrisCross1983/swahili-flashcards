@@ -6,6 +6,7 @@ vi.mock("@/lib/supabaseServer", () => ({
 
 let applyCardTypeFilter: typeof import("@/lib/server/cardFilters").applyCardTypeFilter;
 let applyGroupTypeScopeFilter: typeof import("@/lib/server/cardFilters").applyGroupTypeScopeFilter;
+let getAllowedCardIdsByGroups: typeof import("@/lib/server/cardFilters").getAllowedCardIdsByGroups;
 let getCardGroups: typeof import("@/lib/server/cardFilters").getCardGroups;
 let __internal: typeof import("@/lib/server/cardFilters").__internal;
 let supabaseServer: any;
@@ -14,6 +15,7 @@ beforeAll(async () => {
     const mod = await import("@/lib/server/cardFilters");
     applyCardTypeFilter = mod.applyCardTypeFilter;
     applyGroupTypeScopeFilter = mod.applyGroupTypeScopeFilter;
+    getAllowedCardIdsByGroups = mod.getAllowedCardIdsByGroups;
     getCardGroups = mod.getCardGroups;
     __internal = mod.__internal;
     supabaseServer = (await import("@/lib/supabaseServer")).supabaseServer as any;
@@ -69,12 +71,16 @@ describe("getCardGroups", () => {
         const ownerKey = "owner-1";
         const cardIds = Array.from({ length: __internal.CARD_GROUPS_BATCH_SIZE * 2 + 1 }, (_, index) => `card-${index + 1}`);
         const seenChunks: string[][] = [];
+        const equalityFilters: Array<[string, string]> = [];
 
         supabaseServer.from = vi.fn(() => {
             let currentChunk: string[] = [];
             const query = {
                 select: vi.fn(() => query),
-                eq: vi.fn(() => query),
+                eq: vi.fn((column: string, value: string) => {
+                    equalityFilters.push([column, value]);
+                    return query;
+                }),
                 in: vi.fn((_column: string, ids: string[]) => {
                     seenChunks.push(ids);
                     currentChunk = ids;
@@ -99,7 +105,41 @@ describe("getCardGroups", () => {
         expect(seenChunks[0]).toHaveLength(__internal.CARD_GROUPS_BATCH_SIZE);
         expect(seenChunks[1]).toHaveLength(__internal.CARD_GROUPS_BATCH_SIZE);
         expect(seenChunks[2]).toHaveLength(1);
+        expect(equalityFilters).toEqual([
+            ["owner_key", ownerKey], ["groups.owner_key", ownerKey],
+            ["owner_key", ownerKey], ["groups.owner_key", ownerKey],
+            ["owner_key", ownerKey], ["groups.owner_key", ownerKey],
+        ]);
         expect(groupsByCard.size).toBe(cardIds.length);
         expect(groupsByCard.get("card-1")?.[0]).toEqual({ id: "group-card-1", name: "Group card-1", color: null });
+    });
+});
+
+describe("group relation ownership", () => {
+    it("requires both the join row and embedded group to belong to the authenticated owner", async () => {
+        const filters: Array<[string, string]> = [];
+        supabaseServer.from = vi.fn(() => {
+            const query = {
+                select: vi.fn(() => query),
+                eq: vi.fn((column: string, value: string) => {
+                    filters.push([column, value]);
+                    return query;
+                }),
+                in: vi.fn(() => query),
+                or: vi.fn(() => query),
+                then: (resolve: (value: { data: Array<{ card_id: string }>; error: null }) => void) => resolve({
+                    data: [{ card_id: "card-a" }],
+                    error: null,
+                }),
+            };
+            return query;
+        });
+
+        await expect(getAllowedCardIdsByGroups("user-a", ["group-a", "group-b"], "vocab"))
+            .resolves.toEqual(["card-a"]);
+        expect(filters).toEqual([
+            ["owner_key", "user-a"],
+            ["groups.owner_key", "user-a"],
+        ]);
     });
 });

@@ -100,7 +100,7 @@ export const GET = withServerDiagnostics("/api/learn/setup-counts", async (req, 
             audit.measure("due", () => safeCount(
                 "card_progress",
                 (q) => {
-                    let query = q.eq("owner_key", ownerKey).lte("due_date", today);
+                    let query = q.eq("owner_key", ownerKey).eq("cards.owner_key", ownerKey).lte("due_date", today);
                     query = applyCardTypeFilter(query, resolvedType, { foreignTable: "cards" });
                     if (allowedCardIds) query = query.in("card_id", allowedCardIds);
                     return query;
@@ -116,7 +116,7 @@ export const GET = withServerDiagnostics("/api/learn/setup-counts", async (req, 
             audit.measure("last_missed", () => safeCount(
                 "learn_last_missed",
                 (q) => {
-                    let query = q.eq("owner_key", ownerKey);
+                    let query = q.eq("owner_key", ownerKey).eq("cards.owner_key", ownerKey);
                     query = applyCardTypeFilter(query, resolvedType, { foreignTable: "cards" });
                     if (allowedCardIds) query = query.in("card_id", allowedCardIds);
                     return query;

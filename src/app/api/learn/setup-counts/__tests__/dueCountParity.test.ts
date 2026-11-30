@@ -146,13 +146,19 @@ describe("shared Home/Trainer due-count source", () => {
         ]);
     });
 
-    it("does not expose a foreign card through an inconsistent own progress row", async () => {
+    it("does not expose or count a foreign card through an inconsistent own progress row", async () => {
         fixture.cards.push({ id: "foreign-card", owner_key: "user-b", type: "vocab" });
         fixture.progress.push({ card_id: "foreign-card", owner_key: "user-a", due_date: "2026-10-08", level: 1 });
 
-        const response = await getTodayItems(todayRequest());
-        expect(response.status).toBe(200);
-        await expect(response.json()).resolves.toMatchObject({ items: [] });
+        const [todayResponse, setupResponse, statsResponse] = await Promise.all([
+            getTodayItems(todayRequest()),
+            getSetupCounts(setupRequest()),
+            getLegacyStats(new Request("http://localhost/api/learn/stats?type=vocab")),
+        ]);
+        expect(todayResponse.status).toBe(200);
+        await expect(todayResponse.json()).resolves.toMatchObject({ items: [] });
+        await expect(setupResponse.json()).resolves.toMatchObject({ todayDue: 0, totalCards: 0 });
+        await expect(statsResponse.json()).resolves.toMatchObject({ total: 0, dueTodayCount: 0 });
     });
 
     it("exposes safe per-query timings without user or card identifiers", async () => {

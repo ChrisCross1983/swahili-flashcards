@@ -1,27 +1,40 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { requireUser, createClient, upload, remove, selectResult, referenceResult, updateResult } = vi.hoisted(() => {
+const { requireUser, createClient, upload, remove, selectResult, referenceResult, updateResult, eqCalls } = vi.hoisted(() => {
     const requireUser = vi.fn();
     const upload = vi.fn();
     const remove = vi.fn();
     const selectResult = vi.fn();
     const referenceResult = vi.fn();
     const updateResult = vi.fn();
+    const eqCalls: Array<[string, unknown]> = [];
     const supabase = {
         from: () => ({
             select: () => {
                 const query = {
-                    eq: () => query,
+                    eq: (column: string, value: unknown) => {
+                        eqCalls.push([column, value]);
+                        return query;
+                    },
                     single: selectResult,
                     limit: referenceResult,
                 };
                 return query;
             },
-            update: () => ({ eq: () => ({ eq: () => ({ select: () => ({ maybeSingle: updateResult }) }) }) }),
+            update: () => {
+                const query = {
+                    eq: (column: string, value: unknown) => {
+                        eqCalls.push([column, value]);
+                        return query;
+                    },
+                    select: () => ({ maybeSingle: updateResult }),
+                };
+                return query;
+            },
         }),
         storage: { from: () => ({ upload, remove }) },
     };
-    return { requireUser, createClient: vi.fn(() => supabase), upload, remove, selectResult, referenceResult, updateResult };
+    return { requireUser, createClient: vi.fn(() => supabase), upload, remove, selectResult, referenceResult, updateResult, eqCalls };
 });
 
 vi.mock("@/lib/api/auth", () => ({ requireUser }));
@@ -50,6 +63,7 @@ describe("audio replacement lifecycle", () => {
         updateResult.mockReset().mockResolvedValue({ data: { id: "card-1" }, error: null });
         upload.mockReset().mockResolvedValue({ error: null });
         remove.mockReset().mockResolvedValue({ error: null });
+        eqCalls.length = 0;
     });
 
     it("removes the old audio after a successful DB update", async () => {
@@ -97,5 +111,19 @@ describe("audio replacement lifecycle", () => {
         const response = await DELETE(deleteRequest());
         expect(response.status).toBe(500);
         expect(remove).not.toHaveBeenCalled();
+    });
+
+    it("does not upload or mutate when the requested card is foreign or missing", async () => {
+        selectResult.mockResolvedValue({ data: null, error: null });
+
+        const response = await POST(request());
+
+        expect(response.status).toBe(404);
+        expect(upload).not.toHaveBeenCalled();
+        expect(updateResult).not.toHaveBeenCalled();
+        expect(eqCalls).toEqual([
+            ["id", "card-1"],
+            ["owner_key", "user-1"],
+        ]);
     });
 });

@@ -85,6 +85,7 @@ export async function getAllowedCardIdsByGroups(ownerKey: string, groupIds: stri
         .from("card_groups")
         .select("card_id, groups!inner(type_scope)")
         .eq("owner_key", ownerKey)
+        .eq("groups.owner_key", ownerKey)
         .in("group_id", groupIds);
 
     query = applyGroupTypeScopeFilter(query, resolvedType, { foreignTable: "groups" });
@@ -110,6 +111,7 @@ export async function getCardGroups(ownerKey: string, cardIds: string[], resolve
             .from("card_groups")
             .select("card_id, groups!inner(id, name, color, type_scope)")
             .eq("owner_key", ownerKey)
+            .eq("groups.owner_key", ownerKey)
             .in("card_id", chunk);
 
         query = applyGroupTypeScopeFilter(query, resolvedType, { foreignTable: "groups" });
