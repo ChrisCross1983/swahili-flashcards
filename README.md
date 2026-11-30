@@ -23,6 +23,7 @@ You can start editing the app by modifying files under `src/app`. The page auto-
 Supabase schema documentation lives in:
 
 - `docs/supabase-schema.md`
+- `docs/OPEN-SECURITY-FINDINGS.md` – offene Security- und Datenintegritätsbefunde
 - `supabase/migrations/`
 
 The migration folder currently contains only repository-backed baseline SQL. The
