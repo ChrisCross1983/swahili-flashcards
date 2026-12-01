@@ -4,6 +4,28 @@ import { requireUser } from "@/lib/api/auth";
 import { countLevels, last7UtcDays, summarizeSessions, type SessionRow } from "@/lib/stats/overview";
 
 type CardTypeFilter = "all" | "vocab" | "sentence";
+const PAGE_SIZE = 500;
+type Page<T> = { data: T[] | null; count: number | null; error: { message: string } | null };
+type CardRow = { id: string; type: string | null };
+type ProgressRow = { card_id: string; level: number | null };
+
+async function allPages<T>(fetchPage: (from: number, to: number) => PromiseLike<Page<T>>): Promise<T[]> {
+    const rows: T[] = [];
+    let expectedCount: number | null = null;
+    for (;;) {
+        const result = await fetchPage(rows.length, rows.length + PAGE_SIZE - 1);
+        if (result.error) throw new Error(result.error.message);
+        if (result.count === null || !Number.isSafeInteger(result.count) || result.count < 0 || !result.data) {
+            throw new Error("Statistikdaten konnten nicht vollständig geladen werden.");
+        }
+        if (expectedCount !== null && result.count !== expectedCount) throw new Error("Statistikdaten haben sich während des Ladens geändert. Bitte erneut laden.");
+        expectedCount = result.count;
+        if (result.data.length === 0 && rows.length < expectedCount) throw new Error("Statistikdaten konnten nicht vollständig geladen werden.");
+        rows.push(...result.data);
+        if (rows.length > expectedCount) throw new Error("Statistikdaten enthalten mehr Zeilen als erwartet.");
+        if (rows.length === expectedCount) return rows;
+    }
+}
 
 function getTypeFilter(typeParam: string | null): CardTypeFilter {
     if (typeParam === "vocab") return "vocab";
@@ -29,16 +51,20 @@ export async function GET(req: Request) {
     const startDate = last7d[0];
     const endDate = last7d[last7d.length - 1];
 
-    const cardsQuery = supabaseServer
+    const cardsQuery = allPages<CardRow>((from, to) => supabaseServer
         .from("cards")
-        .select("id, type")
-        .eq("owner_key", ownerKey);
-
-    const progressQuery = supabaseServer
-        .from("card_progress")
-        .select("level, cards!inner(type)")
+        .select("id, type", { count: "exact" })
         .eq("owner_key", ownerKey)
-        .eq("cards.owner_key", ownerKey);
+        .order("id", { ascending: true })
+        .range(from, to));
+
+    const progressQuery = allPages<ProgressRow>((from, to) => supabaseServer
+        .from("card_progress")
+        .select("card_id, level, cards!inner(id)", { count: "exact" })
+        .eq("owner_key", ownerKey)
+        .eq("cards.owner_key", ownerKey)
+        .order("card_id", { ascending: true })
+        .range(from, to));
 
     const sessions7dQuery = supabaseServer
         .from("learn_sessions")
@@ -48,27 +74,27 @@ export async function GET(req: Request) {
         .lt("created_at", new Date(Date.parse(`${endDate}T00:00:00.000Z`) + 86_400_000).toISOString())
         .order("created_at", { ascending: true });
 
-    const [cardsResult, progressResult, sessions7dResult] = await Promise.all([
+    const [cardsResult, progressResult, sessions7dResult] = await Promise.allSettled([
         cardsQuery,
         progressQuery,
         sessions7dQuery,
     ]);
-
-    if (cardsResult.error) {
-        return NextResponse.json({ error: cardsResult.error.message }, { status: 500 });
+    if (cardsResult.status === "rejected" || progressResult.status === "rejected") {
+        return NextResponse.json({ error: "Kartenstatistik konnte nicht vollständig geladen werden. Bitte erneut versuchen." }, { status: 500 });
+    }
+    if (sessions7dResult.status === "rejected" || sessions7dResult.value.error) {
+        return NextResponse.json({ error: "Lernsessions konnten nicht geladen werden." }, { status: 500 });
     }
 
-    if (progressResult.error) {
-        return NextResponse.json({ error: progressResult.error.message }, { status: 500 });
+    const cardRows = cardsResult.value;
+    const progressRows = progressResult.value;
+    const sessionRows = sessions7dResult.value.data ?? [];
+    const cardsById = new Map(cardRows.map((card) => [card.id, card]));
+    if (cardsById.size !== cardRows.length || progressRows.length !== cardRows.length ||
+        new Set(progressRows.map((row) => row.card_id)).size !== progressRows.length ||
+        progressRows.some((row) => !cardsById.has(row.card_id))) {
+        return NextResponse.json({ error: "Karten und Lernstände sind nicht vollständig konsistent. Bitte erneut laden." }, { status: 500 });
     }
-
-    if (sessions7dResult.error) {
-        return NextResponse.json({ error: sessions7dResult.error.message }, { status: 500 });
-    }
-
-    const cardRows = cardsResult.data ?? [];
-    const progressRows = progressResult.data ?? [];
-    const sessionRows = sessions7dResult.data ?? [];
 
     const totals = {
         all: 0,
@@ -89,9 +115,8 @@ export async function GET(req: Request) {
     }
 
     const levels: number[] = [];
-    for (const row of progressRows as Array<{ level: number | null; cards: Array<{ type: string | null }> }>) {
-        const cardType = Array.isArray(row.cards) ? row.cards[0]?.type : (row.cards as unknown as { type: string | null } | null)?.type;
-        if (!matchesType(cardType, typeFilter)) continue;
+    for (const row of progressRows) {
+        if (!matchesType(cardsById.get(row.card_id)?.type, typeFilter)) continue;
         levels.push(Number(row.level ?? 0));
     }
     const byLevel = countLevels(levels);

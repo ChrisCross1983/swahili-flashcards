@@ -10,11 +10,15 @@ const fixture = vi.hoisted(() => ({
     cards: [] as Card[],
     progress: [] as Progress[],
     sessions: [] as Session[],
+    limit: 1000,
+    failPage: -1,
 }));
 
 class Query {
     private filters: Array<(row: Row) => boolean> = [];
     private selection = "*";
+    private from = 0;
+    private to = Number.MAX_SAFE_INTEGER;
 
     constructor(private readonly table: string) {}
 
@@ -43,17 +47,22 @@ class Query {
 
     order() { return this; }
 
-    then(resolve: (result: { data: Row[]; error: null }) => unknown) {
+    range(from: number, to: number) { this.from = from; this.to = to; return this; }
+
+    then(resolve: (result: { data: Row[] | null; count: number | null; error: { message: string } | null }) => unknown) {
         let rows: Row[];
         if (this.table === "cards") rows = [...fixture.cards];
         else if (this.table === "learn_sessions") rows = [...fixture.sessions];
         else if (this.table === "card_progress") {
+            const cards = new Map(fixture.cards.map((card) => [card.id, card]));
             rows = fixture.progress.flatMap((progress) => {
-                const card = fixture.cards.find((candidate) => candidate.id === progress.card_id);
+                const card = cards.get(progress.card_id);
                 return this.selection.includes("cards!inner") && card ? [{ ...progress, cards: card }] : [];
             });
         } else rows = [];
-        return Promise.resolve(resolve({ data: rows.filter((row) => this.filters.every((filter) => filter(row))), error: null }));
+        const filtered = rows.filter((row) => this.filters.every((filter) => filter(row)));
+        if (this.from === fixture.failPage) return Promise.resolve(resolve({ data: null, count: null, error: { message: "page failed" } }));
+        return Promise.resolve(resolve({ data: filtered.slice(this.from, Math.min(this.to + 1, this.from + fixture.limit)), count: filtered.length, error: null }));
     }
 }
 
@@ -68,6 +77,8 @@ import { GET } from "./route";
 
 describe("stats overview cross-user isolation", () => {
     beforeEach(() => {
+        fixture.limit = 1000;
+        fixture.failPage = -1;
         vi.useFakeTimers();
         vi.setSystemTime(new Date("2026-11-29T12:00:00.000Z"));
         fixture.cards.splice(0, fixture.cards.length,
@@ -98,5 +109,74 @@ describe("stats overview cross-user isolation", () => {
         expect(result.today).toEqual({ reviewed: 1, correct: 1, wrong: 0 });
         expect(JSON.stringify(result)).not.toContain("card-b");
         expect(JSON.stringify(result)).not.toContain("99");
+    });
+
+    it("loads 1,115 cards across capped pages with the production vocabulary levels", async () => {
+        fixture.cards.length = 0;
+        fixture.progress.length = 0;
+        const distribution = [4, 2, 40, 168, 76, 734];
+        const levels = distribution.flatMap((count, level) => Array(count).fill(level) as number[]);
+        for (let i = 0; i < 1115; i += 1) {
+            const id = `card-${String(i).padStart(5, "0")}`;
+            fixture.cards.push({ id, owner_key: "user-a", type: i < 1024 ? "vocab" : "sentence" });
+            fixture.progress.push({ card_id: id, owner_key: "user-a", level: i < 1024 ? levels[i] : 0 });
+        }
+        const response = await GET(new Request("http://localhost/api/stats/overview?type=vocab"));
+        const result = await response.json();
+        expect(response.status).toBe(200);
+        expect(result.totals).toEqual({ all: 1024, vocab: 1024, sentence: 0 });
+        expect(Object.values(result.byLevel).reduce((sum: number, value) => sum + Number(value), 0)).toBe(1024);
+        expect(Math.round(100 * (result.byLevel["4"] + result.byLevel["5"] + result.byLevel["6"]) / 1024)).toBe(96);
+        const all = await (await GET(new Request("http://localhost/api/stats/overview?type=all"))).json();
+        expect(all.totals).toEqual({ all: 1115, vocab: 1024, sentence: 91 });
+        const sentences = await (await GET(new Request("http://localhost/api/stats/overview?type=sentence"))).json();
+        expect(sentences.totals).toEqual({ all: 91, vocab: 0, sentence: 91 });
+    });
+
+    it("handles more than 10,000 cards and a smaller API cap", async () => {
+        fixture.limit = 300;
+        fixture.cards.length = 0;
+        fixture.progress.length = 0;
+        for (let i = 0; i < 10025; i += 1) {
+            const id = `card-${String(i).padStart(5, "0")}`;
+            fixture.cards.push({ id, owner_key: "user-a", type: "vocab" });
+            fixture.progress.push({ card_id: id, owner_key: "user-a", level: 5 });
+        }
+        const response = await GET(new Request("http://localhost/api/stats/overview?type=vocab"));
+        const result = await response.json();
+        expect(response.status).toBe(200);
+        expect(result.totals.all).toBe(10025);
+        expect(result.byLevel["6"]).toBe(10025);
+    });
+
+    it("returns empty totals for an empty owner", async () => {
+        fixture.cards.length = 0;
+        fixture.progress.length = 0;
+        const response = await GET(new Request("http://localhost/api/stats/overview"));
+        expect((await response.json()).totals).toEqual({ all: 0, vocab: 0, sentence: 0 });
+    });
+
+    it("fails visibly when a page fails or progress is missing", async () => {
+        fixture.failPage = 0;
+        expect((await GET(new Request("http://localhost/api/stats/overview"))).status).toBe(500);
+        fixture.failPage = -1;
+        fixture.progress.length = 0;
+        const response = await GET(new Request("http://localhost/api/stats/overview"));
+        expect(response.status).toBe(500);
+        expect((await response.json()).error).toMatch(/nicht vollständig konsistent/);
+    });
+
+    it("rejects a failed later page rather than returning a partial statistic", async () => {
+        fixture.cards.length = 0;
+        fixture.progress.length = 0;
+        for (let i = 0; i < 501; i += 1) {
+            const id = `card-${i}`;
+            fixture.cards.push({ id, owner_key: "user-a", type: "vocab" });
+            fixture.progress.push({ card_id: id, owner_key: "user-a", level: 5 });
+        }
+        fixture.failPage = 500;
+        const response = await GET(new Request("http://localhost/api/stats/overview?type=vocab"));
+        expect(response.status).toBe(500);
+        expect((await response.json()).error).toMatch(/nicht vollständig/);
     });
 });
