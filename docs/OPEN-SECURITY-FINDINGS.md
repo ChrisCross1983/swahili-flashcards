@@ -12,6 +12,9 @@ Stand: 30.11.2026
 | FINDING-002 | Karten ohne gültigen Auth-Besitzer | **OFFEN** | Mittel | 30.11.2026 |
 | FINDING-003 | Storage-Objekte ohne gültigen Owner-Pfad | **IN PRÜFUNG** | Niedrig | 30.11.2026 |
 | FINDING-004 | Abweichende Karten-Bildpfade | **WEITGEHEND GEKLÄRT** | Mittel | 30.11.2026 |
+| FINDING-005 | Übermäßige EXECUTE-Berechtigungen für `trainer_setup_counts` | **BEHOBEN (Datenbankebene)** | Niedrig | 30.11.2026 |
+| FINDING-006 | Übermäßige Default-Privileges im Schema `public` | **TEILWEISE BEHOBEN** | Mittel | 30.11.2026 |
+| MIGRATION-HISTORY | Kartenformat- und Security-Migration registriert | **ABGESCHLOSSEN** | Hinweis | 30.11.2026 |
 | RESOLVED-001 | Zu weitreichende Rechte auf Translator-Diagnosetabellen | **BEHOBEN** | Hoch vor Behebung; keine bestätigte Ausnutzung | 30.11.2026 |
 
 Statusdefinitionen:
@@ -19,9 +22,10 @@ Statusdefinitionen:
 - **OFFEN:** Analyse oder Folgemaßnahme steht aus.
 - **IN PRÜFUNG:** Untersuchung läuft; Ursache oder sichere Maßnahme ist noch nicht abschließend bestätigt.
 - **WEITGEHEND GEKLÄRT:** Die Datenabweichung ist überwiegend erklärt; eine klar benannte Verifikation steht noch aus.
+- **TEILWEISE BEHOBEN:** Der bestätigte produktive Teilbefund wurde nur teilweise korrigiert; klar abgegrenzte Restprüfungen oder Härtungen stehen aus.
 - **BEHOBEN:** Produktiver Risikozustand wurde beseitigt und verifiziert. Offene Dokumentations- oder Migrationsnacharbeiten bleiben ausdrücklich aufgeführt.
 
-Schweregrade bewerten das bestätigte Risiko, nicht allein die Anzahl betroffener Datensätze. Keiner der vier offenen Befunde belegt derzeit einen Cross-User-Zugriff oder eine öffentliche Datenoffenlegung.
+Schweregrade bewerten das bestätigte Risiko, nicht allein die Anzahl betroffener Datensätze. Keiner der Befunde belegt derzeit einen Cross-User-Zugriff oder eine öffentliche Datenoffenlegung.
 
 ## FINDING-001 – Verwaiste AI-Datensätze
 
@@ -139,6 +143,93 @@ Die statische Legacy-Kompatibilität und bestehende Owner-Prüfungen sprechen f�
 
 - [`sql/audit-production-security.sql`](../sql/audit-production-security.sql), Abschnitt 09 „Media-path and storage-object owner-prefix integrity“.
 
+## FINDING-005 – Übermäßige EXECUTE-Berechtigungen für `trainer_setup_counts`
+
+**Status:** BEHOBEN auf Datenbankebene – Funktionstest offen
+**Schweregrad:** Niedrig – unnötig breite Funktionsberechtigung, aber RLS blieb wirksam und ein Cross-User-Datenabfluss wurde nicht nachgewiesen
+**Entdeckt:** 30.11.2026
+**Produktiv behoben und verifiziert:** 30.11.2026
+
+### Bestätigte Fakten
+
+- `public.trainer_setup_counts(text,text,date)` war für `anon` und `authenticated` ausführbar.
+- Die Funktion verwendet `SECURITY INVOKER`; die zugrunde liegenden Tabellen sind RLS-geschützt.
+- Ein tatsächlicher Cross-User-Datenabfluss wurde nicht nachgewiesen.
+- In Supabase wurden die `EXECUTE`-Rechte für `PUBLIC`, `anon` und `authenticated` entzogen.
+- Die anschließende Live-Verifikation ergab `anon=false`, `authenticated=false` und `service_role=true`.
+
+### Repository-Abgleich
+
+- Die bestehende Migration `20261123000000_trainer_setup_counts_rpc.sql` entzieht `PUBLIC` die Ausführung und gewährt sie der `service_role`.
+- Direkte `EXECUTE`-Grants an `anon` und `authenticated` werden dort nicht ausdrücklich entzogen.
+- Die sechs Anweisungen der Migration `20261130000000_restrict_production_privileges.sql` wurden produktiv abgeglichen; die Migration wurde als angewendet registriert, ohne ihre SQL-Anweisungen erneut auszuführen.
+
+### Offene Maßnahmen
+
+- Den Trainer-Funktionspfad gezielt testen, damit der alleinige Zugriff über die `service_role` nachweislich weiterhin funktioniert.
+
+### Audit-Referenz
+
+- [`sql/audit-production-security.sql`](../sql/audit-production-security.sql), Abschnitt 03C „All public routines and effective EXECUTE access“.
+
+## FINDING-006 – Übermäßige Default-Privileges im Schema `public`
+
+**Status:** TEILWEISE BEHOBEN
+**Schweregrad:** Mittel – unnötig breite Standardrechte konnten neue Tabellen betreffen; für bestehende Tabellen wurde kein entsprechender Clientzugriff festgestellt
+**Entdeckt:** 30.11.2026
+
+### Bestätigte Fakten
+
+- Die Rollen `postgres` und `supabase_admin` vergaben ursprünglich weitreichende Standardrechte auf neu erstellte Tabellen im Schema `public`.
+- Für durch `postgres` erstellte Tabellen wurden `TRUNCATE`, `TRIGGER`, `REFERENCES` und `MAINTAIN` aus den Default-Privileges für `anon` und `authenticated` entzogen.
+- Für durch `postgres` erstellte Sequenzen wurden `SELECT`, `UPDATE` und `USAGE` aus den Default-Privileges für `anon` und `authenticated` entzogen; bestehende Sequenzen im Schema `public` wurden nicht gefunden.
+- `EXECUTE` auf `public.set_updated_at()` wurde `PUBLIC`, `anon` und `authenticated` entzogen; der bestehende Trigger bleibt erhalten.
+- Neue Funktionen erhalten weiterhin offene Default-`EXECUTE`-Rechte. Diese werden mit dieser Migration nicht geändert.
+- Die produktive Verifikation zeigt dort nur noch explizite Tabellen-Default-Grants für `SELECT`, `INSERT`, `UPDATE` und `DELETE`.
+- Auf bestehenden Tabellen wurden keine `TRUNCATE`-, `TRIGGER`- oder `MAINTAIN`-Berechtigungen für `anon` oder `authenticated` gefunden.
+- `CREATE` auf dem Schema `public` ist für `anon=false`, `authenticated=false` und `service_role=false`; für `postgres=true` und `supabase_admin=true`.
+- Für die geprüften Rollen wurden keine expliziten globalen Default-ACL-Einträge gefunden.
+- `supabase_admin` blieb als Supabase-verwaltete Rolle unverändert.
+- Default-`EXECUTE`-Grants für Funktionen bleiben offen und sind noch nicht abschließend bewertet.
+
+### Einordnung
+
+- Die konkret bestätigten übermäßigen Tabellen-Default-Rechte von `postgres` sind produktiv korrigiert.
+- Für bestehende Tabellen wurde kein entsprechender gefährlicher Client-Grant festgestellt.
+- Ob und wie Default-Privileges der verwalteten Rolle `supabase_admin` sowie offene Default-`EXECUTE`-Rechte neuer Funktionen angepasst werden dürfen, ist noch nicht abschließend geklärt.
+
+### Offene Maßnahmen
+
+- Offene Default-`EXECUTE`-Grants für neue Funktionen separat inventarisieren und risikobasiert bewerten.
+- Änderungen an `supabase_admin` nur nach Abgleich mit den Supabase-Vorgaben erwägen.
+- Die bestätigten produktiven Korrekturen sind in der registrierten Migration `20261130000000_restrict_production_privileges.sql` versioniert.
+
+### Audit-Referenz
+
+- [`sql/audit-production-security.sql`](../sql/audit-production-security.sql), Abschnitte 03B „Effective public-sequence privileges“, 03C „All public routines“ und 03D „Default privileges“.
+
+## MIGRATION-HISTORY – Kartenformat- und Security-Migration registriert
+
+**Status:** ABGESCHLOSSEN – Registrierung und History abgeglichen am 30.11.2026
+**Schweregrad:** Hinweis – frühere Lücke in der Migration History
+**Entdeckt:** 30.11.2026
+
+### Bestätigte Fakten
+
+- Zum Zeitpunkt des produktiven Audits waren 13 von 14 geprüften Repository-Migrationen in der Supabase Migration History registriert.
+- Die Spalten `german_format` und `swahili_format` wurden einschließlich Datentyp, Nullbarkeit, Defaults und Kommentaren vollständig mit `20261129000000_card_text_formatting.sql` abgeglichen.
+- Die sechs Berechtigungsanweisungen aus `20261130000000_restrict_production_privileges.sql` wurden mit den produktiven Prüfungen abgeglichen.
+- Beide Versionen wurden mit Supabase CLI 2.117.0 per `migration repair --status applied --linked` registriert. Keine der beiden SQL-Dateien wurde dabei erneut ausgeführt.
+- `supabase migration list --linked` bestätigte anschließend 15 von 15 Migrationen lokal und remote.
+
+### Einordnung
+
+- Die Registrierung dokumentiert den abgeglichenen produktiven Zustand; sie belegt nicht, auf welchem Weg die Änderungen ursprünglich ausgeführt wurden.
+
+### Audit-Referenz
+
+- [`sql/audit-production-security.sql`](../sql/audit-production-security.sql), Abschnitt 05 „Migration history and security-relevant schema drift“.
+
 ## RESOLVED-001 – Zu weitreichende Rechte auf Translator-Diagnosetabellen
 
 **Status:** BEHOBEN
@@ -152,10 +243,11 @@ Die statische Legacy-Kompatibilität und bestehende Owner-Prüfungen sprechen f�
 - `TRUNCATE`, `TRIGGER`, `REFERENCES` und `MAINTAIN` wurden in Supabase entzogen.
 - Die Verifikation ergab für beide Rollen, alle drei Tabellen und alle vier Rechte jeweils `false`.
 
-### Offene Nacharbeit
+### Repository-Abgleich
 
-- Die produktive Änderung als versionierte Migration dokumentieren.
-- Die Migration vor einer Anwendung gegen den Live-Zustand prüfen und nicht ungeprüft erneut ausführen.
+- Die allgemeine Migration `20261113000000_public_owner_rls_hardening.sql` entzieht den betroffenen Owner-Tabellen bereits sämtliche Clientrechte, bevor sie nur CRUD für `authenticated` neu gewährt.
+- Die konkrete produktive Korrektur bleibt in `20261130000000_restrict_production_privileges.sql` als explizite, idempotente Migration dokumentiert.
+- Die sechs Berechtigungsanweisungen wurden mit dem produktiven Zustand abgeglichen und die Migration anschließend ohne erneute SQL-Ausführung als angewendet registriert.
 
 ### Audit-Referenz
 

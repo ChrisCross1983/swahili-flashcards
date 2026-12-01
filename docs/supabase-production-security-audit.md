@@ -33,7 +33,7 @@ Bei Policy-Ergebnissen sind drei Ebenen auseinanderzuhalten:
 ## Manuell zu verifizieren
 
 - Das Repository enthält kein vollständiges historisches Baseline-Schema. Fehlende oder abweichende Legacy-Spaltentypen müssen anhand der Katalogausgabe bewertet werden.
-- Einige Migrationen wurden möglicherweise im SQL Editor ausgeführt, ohne in `supabase_migrations.schema_migrations` erfasst zu sein. Eine fehlende History-Zeile ist deshalb eine Warnung; entscheidend sind die Live-Artefakte.
+- Stand 30.11.2026: Supabase CLI 2.117.0 bestätigte mit `supabase migration list --linked` 15 von 15 Migrationen lokal und remote. Die zuvor fehlenden Versionen `20261129000000` und `20261130000000` wurden nach vollständigem Abgleich ihrer Wirkungen per `migration repair --status applied --linked` registriert; ihre SQL-Dateien wurden dabei nicht erneut ausgeführt. Künftige fehlende History-Zeilen weiterhin mit den Live-Artefakten abgleichen.
 - `docs/supabase-schema.md` und `docs/storage-service-role-security.md` beschreiben für `card-images` und `card-audio` noch öffentliche URLs. Der aktuelle Anwendungscode verwendet private Buckets und kurzlebige Signed URLs. Maßgeblich für Produktion sind Bucket-Flag, Storage-Policies und Laufzeittests.
 - Policy-Text-Heuristiken erkennen offensichtliche offene Bedingungen, ersetzen aber keine semantische Prüfung komplexer SQL-Ausdrücke.
 - FORCE RLS schützt Tabellenbesitzer, verhindert aber keinen beabsichtigten `BYPASSRLS`-Zugriff der Supabase Service Role. Jeder serverseitige Service-Role-Pfad muss deshalb zusätzlich explizite Owner-Constraints besitzen.
