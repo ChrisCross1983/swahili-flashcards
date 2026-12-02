@@ -71,3 +71,7 @@ describe("wrong Today grade", () => {
         }
     });
 });
+vi.mock("@/lib/stats/timeZone", async (importOriginal) => ({
+    ...await importOriginal<typeof import("@/lib/stats/timeZone")>(),
+    resolveUserTimeZone: async () => ({ timeZone: "UTC", source: "utc_fallback", warning: "UTC" }),
+}));

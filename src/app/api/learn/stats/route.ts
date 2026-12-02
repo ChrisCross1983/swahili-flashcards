@@ -3,6 +3,8 @@ import { supabaseServer } from "@/lib/supabaseServer";
 import { getIntervalDays } from "@/lib/leitner";
 import { requireUser } from "@/lib/api/auth";
 import { requireUserWithPerformance, ServerPerformanceAudit } from "@/lib/server/performanceAudit";
+import { addCalendarDays, localDate, resolveUserTimeZone } from "@/lib/stats/timeZone";
+import { allPages } from "@/lib/server/allPages";
 
 type ProgressStatsRow = {
   level?: number | null;
@@ -13,18 +15,6 @@ function labelForLevel(level: number) {
   const days = getIntervalDays(level);
   if (days === 1) return "Morgen (1 Tag)";
   return `In ${days} Tagen`;
-}
-
-function daysUntil(dateStr: string) {
-  const today = new Date().toISOString().slice(0, 10);
-  return Math.round((Date.parse(`${dateStr}T00:00:00.000Z`) - Date.parse(`${today}T00:00:00.000Z`)) / 86_400_000);
-}
-
-function addDaysYmd(base: Date, days: number) {
-  const d = new Date(base);
-  d.setUTCHours(0, 0, 0, 0);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
 }
 
 export async function GET(req: Request) {
@@ -38,13 +28,15 @@ export async function GET(req: Request) {
   const resolvedType =
     typeParam === "sentence" ? "sentence" : typeParam === "vocab" ? "vocab" : null;
 
-  const todayDate = new Date();
-  const today = todayDate.toISOString().slice(0, 10); // YYYY-MM-DD
-  const tomorrow = addDaysYmd(todayDate, 1);
+  let today: string;
+  try { today = localDate(new Date(), (await resolveUserTimeZone(ownerKey)).timeZone); }
+  catch { return audit.response(NextResponse.json({ error: "Zeitzonenpräferenz konnte nicht geladen werden." }, { status: 500 })); }
+  const tomorrow = addCalendarDays(today, 1);
 
+  const buildQuery = (from: number, to: number) => {
   let query = supabaseServer
     .from("card_progress")
-    .select("level, due_date, cards!inner(type)")
+    .select("card_id, level, due_date, cards!inner(type)", { count: "exact" })
     .eq("owner_key", ownerKey)
     .eq("cards.owner_key", ownerKey);
 
@@ -56,14 +48,16 @@ export async function GET(req: Request) {
     query = query.or("type.is.null,type.eq.vocab", { foreignTable: "cards" });
   }
 
-  const { data, error } = await audit.measure("progress_query", async () => await query);
-
-  if (error) {
-    return audit.response(NextResponse.json({ error: error.message }, { status: 500 }));
+  return query.order("card_id", { ascending: true }).range(from, to);
+  };
+  let rows: ProgressStatsRow[];
+  try { rows = await audit.measure("progress_query", () => allPages<ProgressStatsRow>(buildQuery)); }
+  catch { return audit.response(NextResponse.json({ error: "Statistikdaten konnten nicht vollständig geladen werden." }, { status: 500 })); }
+  if (rows.some((row) => !Number.isInteger(row.level) || row.level! < 0 || row.level! > 5)) {
+    return audit.response(NextResponse.json({ error: "Ungültige Lernlevel in den Statistikdaten." }, { status: 500 }));
   }
 
   const transformStartedAt = performance.now();
-  const rows = data ?? [];
   const total = rows.length;
 
   let dueTodayCount = 0;
@@ -73,7 +67,7 @@ export async function GET(req: Request) {
   // counts by level
   const map = new Map<number, number>();
   for (const r of rows) {
-    const lvl = Number(r.level ?? 0);
+    const lvl = r.level as number;
     map.set(lvl, (map.get(lvl) ?? 0) + 1);
 
 
@@ -114,7 +108,7 @@ export async function GET(req: Request) {
     dueTomorrowCount,
     dueLaterCount,
     nextDueDate: futureDue,
-    nextDueInDays: futureDue ? daysUntil(futureDue) : null,
+    nextDueInDays: futureDue ? Math.round((Date.parse(`${futureDue}T00:00:00.000Z`) - Date.parse(`${today}T00:00:00.000Z`)) / 86_400_000) : null,
   });
   audit.mark("transform", transformStartedAt);
   return audit.response(result, { progressRowCount: rows.length });

@@ -7,6 +7,7 @@ import { DISPLAY_LEVELS } from "@/lib/leitner";
 type FilterType = "all" | "vocab" | "sentence";
 
 type StatsPayload = {
+    timeZone: { timeZone: string; source: "preference" | "utc_fallback"; warning: string | null };
     sessionStatsAvailable: boolean;
     totals: { all: number; vocab: number; sentence: number };
     byLevel: Record<string, number>;
@@ -37,6 +38,23 @@ export default function StatsClient({ ownerKey }: { ownerKey: string }) {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [stats, setStats] = useState<StatsPayload | null>(null);
+    const [zoneInput, setZoneInput] = useState("");
+    const [zoneError, setZoneError] = useState<string | null>(null);
+
+    useEffect(() => {
+        const guessed = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        if (guessed) setZoneInput(guessed);
+    }, []);
+
+    async function saveZone() {
+        setZoneError(null);
+        try {
+            const response = await fetch("/api/stats/time-zone", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ timeZone: zoneInput }) });
+            const result = await response.json();
+            if (!response.ok) { setZoneError(result.error ?? "Zeitzone konnte nicht gespeichert werden."); return; }
+            window.location.reload();
+        } catch { setZoneError("Zeitzone konnte nicht gespeichert werden."); }
+    }
 
     useEffect(() => {
         const controller = new AbortController();
@@ -50,6 +68,7 @@ export default function StatsClient({ ownerKey }: { ownerKey: string }) {
                 { cache: "no-store", signal: controller.signal }
             );
             const json = await res.json();
+            if (controller.signal.aborted) return;
 
             if (!res.ok) {
                 setStats(null);
@@ -59,6 +78,7 @@ export default function StatsClient({ ownerKey }: { ownerKey: string }) {
             }
 
             setStats(json as StatsPayload);
+            if (json.timeZone?.source === "preference") setZoneInput(json.timeZone.timeZone);
             setLoading(false);
         }
 
@@ -116,6 +136,17 @@ export default function StatsClient({ ownerKey }: { ownerKey: string }) {
                     </select>
                 </div>
 
+                <div className="rounded-2xl border bg-surface p-4 text-sm">
+                    <label htmlFor="stats-time-zone" className="font-medium">Kalenderzeitzone</label>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                        <input id="stats-time-zone" value={zoneInput} onChange={(event) => setZoneInput(event.target.value)} className="min-w-60 flex-1 rounded-xl border bg-base px-3 py-2" placeholder="Europe/Berlin" />
+                        <button className="btn btn-primary" onClick={saveZone} type="button">Speichern</button>
+                    </div>
+                    <p className="mt-2 text-muted">Gerätezeitzone als Vorschlag. Gespeicherte Zeitzone gilt auch auf anderen Geräten und für vergangene Diagramme.</p>
+                    {stats?.timeZone?.warning && <p className="mt-2" role="status">{stats.timeZone.warning}</p>}
+                    {zoneError && <p className="mt-2" role="alert">{zoneError}</p>}
+                </div>
+
                 {loading && (
                     <div className="space-y-4 animate-pulse">
                         {[1, 2, 3].map((item) => (
@@ -167,6 +198,7 @@ export default function StatsClient({ ownerKey }: { ownerKey: string }) {
                                 <h2 className="text-lg font-semibold">Level-Verteilung</h2>
                                 <span className="text-sm text-muted">Mastery {formatPercent(masteryPercent)}</span>
                             </div>
+                            <p className="mt-2 text-xs text-muted">Mastery: Karten auf Level 4–6 geteilt durch alle Karten dieses Filters. Jede Karte benötigt einen Lernstand.</p>
                             <div className="mt-4 space-y-3">
                                 {DISPLAY_LEVELS.map((level) => {
                                     const count = stats.byLevel[String(level)] ?? 0;

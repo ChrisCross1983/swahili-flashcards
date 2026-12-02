@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { requireUser } from "@/lib/api/auth";
-import { countLevels, last7UtcDays, summarizeSessions, type SessionRow } from "@/lib/stats/overview";
+import { countLevels, summarizeSessions, type SessionRow } from "@/lib/stats/overview";
+import { addCalendarDays, last7LocalDays, resolveUserTimeZone, startOfLocalDay } from "@/lib/stats/timeZone";
 
 type CardTypeFilter = "all" | "vocab" | "sentence";
 const PAGE_SIZE = 500;
@@ -47,7 +48,10 @@ export async function GET(req: Request) {
     const ownerKey = user.id;
     const typeFilter = getTypeFilter(searchParams.get("type"));
 
-    const last7d = last7UtcDays(new Date());
+    let zone;
+    try { zone = await resolveUserTimeZone(ownerKey); }
+    catch { return NextResponse.json({ error: "Zeitzonenpräferenz konnte nicht geladen werden." }, { status: 500 }); }
+    const last7d = last7LocalDays(new Date(), zone.timeZone);
     const startDate = last7d[0];
     const endDate = last7d[last7d.length - 1];
 
@@ -66,13 +70,14 @@ export async function GET(req: Request) {
         .order("card_id", { ascending: true })
         .range(from, to));
 
-    const sessions7dQuery = supabaseServer
+    const sessions7dQuery = allPages<SessionRow>((from, to) => supabaseServer
         .from("learn_sessions")
-        .select("total_count, correct_count, wrong_card_ids, created_at")
+        .select("total_count, correct_count, wrong_card_ids, created_at, id", { count: "exact" })
         .eq("owner_key", ownerKey)
-        .gte("created_at", `${startDate}T00:00:00.000Z`)
-        .lt("created_at", new Date(Date.parse(`${endDate}T00:00:00.000Z`) + 86_400_000).toISOString())
-        .order("created_at", { ascending: true });
+        .gte("created_at", startOfLocalDay(startDate, zone.timeZone))
+        .lt("created_at", startOfLocalDay(addCalendarDays(endDate, 1), zone.timeZone))
+        .order("id", { ascending: true })
+        .range(from, to));
 
     const [cardsResult, progressResult, sessions7dResult] = await Promise.allSettled([
         cardsQuery,
@@ -82,13 +87,13 @@ export async function GET(req: Request) {
     if (cardsResult.status === "rejected" || progressResult.status === "rejected") {
         return NextResponse.json({ error: "Kartenstatistik konnte nicht vollständig geladen werden. Bitte erneut versuchen." }, { status: 500 });
     }
-    if (sessions7dResult.status === "rejected" || sessions7dResult.value.error) {
+    if (sessions7dResult.status === "rejected") {
         return NextResponse.json({ error: "Lernsessions konnten nicht geladen werden." }, { status: 500 });
     }
 
     const cardRows = cardsResult.value;
     const progressRows = progressResult.value;
-    const sessionRows = sessions7dResult.value.data ?? [];
+    const sessionRows = sessions7dResult.value;
     const cardsById = new Map(cardRows.map((card) => [card.id, card]));
     if (cardsById.size !== cardRows.length || progressRows.length !== cardRows.length ||
         new Set(progressRows.map((row) => row.card_id)).size !== progressRows.length ||
@@ -117,9 +122,11 @@ export async function GET(req: Request) {
     const levels: number[] = [];
     for (const row of progressRows) {
         if (!matchesType(cardsById.get(row.card_id)?.type, typeFilter)) continue;
-        levels.push(Number(row.level ?? 0));
+        levels.push(row.level as number);
     }
-    const byLevel = countLevels(levels);
+    let byLevel;
+    try { byLevel = countLevels(levels); }
+    catch { return NextResponse.json({ error: "Ungültige Lernlevel in den Statistikdaten." }, { status: 500 }); }
 
     const filteredTotals =
         typeFilter === "sentence"
@@ -130,12 +137,15 @@ export async function GET(req: Request) {
 
     // Aggregate sessions have no card type or reviewed card IDs. Typed session metrics cannot be recovered.
     const sessionStatsAvailable = typeFilter === "all";
-    const summary = summarizeSessions(sessionStatsAvailable ? sessionRows as SessionRow[] : [], last7d);
+    let summary;
+    try { summary = summarizeSessions(sessionStatsAvailable ? sessionRows : [], last7d, zone.timeZone); }
+    catch { return NextResponse.json({ error: "Ungültige Sessiondaten. Statistik kann nicht zuverlässig angezeigt werden." }, { status: 500 }); }
 
     return NextResponse.json({
         totals: filteredTotals,
         byLevel,
         sessionStatsAvailable,
+        timeZone: zone,
         ...summary,
     });
 }

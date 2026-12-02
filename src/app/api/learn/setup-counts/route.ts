@@ -5,6 +5,7 @@ import { withServerDiagnostics } from "@/lib/diagnostics/server";
 import { applyCardTypeFilter, getAllowedCardIdsByGroups, parseGroupIds, resolveCardTypeFilter } from "@/lib/server/cardFilters";
 import { requireUserWithPerformance, ServerPerformanceAudit } from "@/lib/server/performanceAudit";
 import { getTrainerSetupCountsForUser, TrainerSetupCountsRpcError } from "@/lib/server/trainerSetupCounts";
+import { localDate, resolveUserTimeZone } from "@/lib/stats/timeZone";
 
 const MISSING_TABLE_CODES = new Set(["42P01"]);
 
@@ -69,7 +70,9 @@ export const GET = withServerDiagnostics("/api/learn/setup-counts", async (req, 
     const { searchParams } = new URL(req.url);
     const ownerKey = user.id;
     const resolvedType = resolveCardTypeFilter(searchParams.get("type"));
-    const today = new Date().toISOString().slice(0, 10);
+    let today: string;
+    try { today = localDate(new Date(), (await resolveUserTimeZone(ownerKey)).timeZone); }
+    catch { return audit.response(NextResponse.json({ error: "Zeitzonenpräferenz konnte nicht geladen werden." }, { status: 500 })); }
     const groupIds = parseGroupIds(searchParams);
     let rpcFallback = false;
 

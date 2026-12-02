@@ -29,4 +29,10 @@ describe("learning session idempotency", () => {
         expect(await retry.json()).toMatchObject({ alreadySaved: true });
         expect(fixture.inserted[0]).toMatchObject({ owner_key: userId, diagnostic_run_id: runId, total_count: 12 });
     });
+
+    it("rejects impossible counters before writing", async () => {
+        const invalid = new Request("https://app.test/api/learn/sessions", { method: "POST", body: JSON.stringify({ mode: "LEITNER", totalCount: 1, correctCount: 2, wrongCardIds: [] }) });
+        expect((await POST(invalid)).status).toBe(400);
+        expect(fixture.inserted).toHaveLength(0);
+    });
 });

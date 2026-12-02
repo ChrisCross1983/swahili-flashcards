@@ -1,4 +1,5 @@
 import { DISPLAY_LEVELS, getDisplayLevel } from "@/lib/leitner";
+import { localDate } from "@/lib/stats/timeZone";
 
 export type SessionRow = {
     total_count: number | null;
@@ -14,18 +15,26 @@ export function last7UtcDays(now: Date): string[] {
 
 export function countLevels(levels: number[]): Record<string, number> {
     const counts = Object.fromEntries(DISPLAY_LEVELS.map((level) => [String(level), 0])) as Record<string, number>;
-    for (const level of levels) counts[String(getDisplayLevel(level))] += 1;
+    for (const level of levels) {
+        if (!Number.isInteger(level) || level < 0 || level > 5) throw new Error("Ungültiger Lernlevel");
+        counts[String(getDisplayLevel(level))] += 1;
+    }
     return counts;
 }
 
-export function summarizeSessions(rows: SessionRow[], days: string[]) {
+export function summarizeSessions(rows: SessionRow[], days: string[], timeZone = "UTC") {
     const buckets = new Map(days.map((date) => [date, { date, sessions: 0, reviewed: 0, correct: 0, wrong: 0 }]));
     for (const row of rows) {
-        const bucket = buckets.get(row.created_at.slice(0, 10));
+        const instant = new Date(row.created_at);
+        if (!Number.isFinite(instant.getTime()) || !Number.isSafeInteger(row.total_count) || !Number.isSafeInteger(row.correct_count) ||
+            row.total_count! < 0 || row.correct_count! < 0 || row.correct_count! > row.total_count!) {
+            throw new Error("Ungültige Sessiondaten");
+        }
+        const bucket = buckets.get(localDate(instant, timeZone));
         if (!bucket) continue;
-        const reviewed = Math.max(0, Number(row.total_count) || 0);
+        const reviewed = row.total_count!;
         if (reviewed === 0) continue;
-        const correct = Math.min(reviewed, Math.max(0, Number(row.correct_count) || 0));
+        const correct = row.correct_count!;
         bucket.sessions += 1;
         bucket.reviewed += reviewed;
         bucket.correct += correct;

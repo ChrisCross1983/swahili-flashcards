@@ -4,6 +4,8 @@ import { requireUser } from "@/lib/api/auth";
 import { withServerDiagnostics } from "@/lib/diagnostics/server";
 import { applyCardTypeFilter, getAllowedCardIdsByGroups, getCardGroups, parseGroupIds, resolveCardTypeFilter } from "@/lib/server/cardFilters";
 import { requireUserWithPerformance, ServerPerformanceAudit } from "@/lib/server/performanceAudit";
+import { localDate, resolveUserTimeZone } from "@/lib/stats/timeZone";
+import { allPages } from "@/lib/server/allPages";
 
 type DueCardRow = {
   card_id: string;
@@ -45,8 +47,11 @@ export const GET = withServerDiagnostics("/api/learn/today", async (req, diagnos
     return audit.response(NextResponse.json({ items: [] }), { groupFilterIds: 0 });
   }
 
-  const today = new Date().toISOString().slice(0, 10);
+  let today: string;
+  try { today = localDate(new Date(), (await resolveUserTimeZone(ownerKey)).timeZone); }
+  catch { return audit.response(NextResponse.json({ error: "Zeitzonenpräferenz konnte nicht geladen werden." }, { status: 500 })); }
 
+  const buildQuery = (from: number, to: number) => {
   let query = supabaseServer
     .from("card_progress")
     .select(
@@ -55,7 +60,7 @@ export const GET = withServerDiagnostics("/api/learn/today", async (req, diagnos
       level,
       due_date,
       cards!inner(id, german_text, swahili_text, german_format, swahili_format, german_example, swahili_example, image_path, audio_path, sentence_explanation, type)
-    `
+    `, { count: "exact" }
     )
     .eq("owner_key", ownerKey)
     // A service-role query must not trust a pre-existing progress row to
@@ -63,7 +68,7 @@ export const GET = withServerDiagnostics("/api/learn/today", async (req, diagnos
     // references instead of returning another user's card content.
     .eq("cards.owner_key", ownerKey)
     .lte("due_date", today)
-    .order("due_date", { ascending: true });
+    .order("card_id", { ascending: true });
 
   query = applyCardTypeFilter(query, resolvedType, { foreignTable: "cards" });
 
@@ -71,14 +76,12 @@ export const GET = withServerDiagnostics("/api/learn/today", async (req, diagnos
     query = query.in("card_id", allowedCardIds);
   }
 
-  const { data, error } = await audit.measure("due_cards_query", async () => await query);
-
-  if (error) {
-    diagnostics.supabaseFailure("card_progress", "select", error.code);
-    return audit.response(NextResponse.json({ error: error.message }, { status: 500 }));
-  }
-
-  const rows = (data ?? []) as DueCardRow[];
+  return query.range(from, to);
+  };
+  let rows: DueCardRow[];
+  try { rows = await audit.measure("due_cards_query", () => allPages<DueCardRow>(buildQuery)); }
+  catch { return audit.response(NextResponse.json({ error: "Fällige Karten konnten nicht vollständig geladen werden." }, { status: 500 })); }
+  rows.sort((a, b) => (a.due_date ?? "").localeCompare(b.due_date ?? "") || a.card_id.localeCompare(b.card_id));
   const groupsByCard = await audit.measure("groups_enrichment", () => getCardGroups(ownerKey, rows.map((row) => String(row.card_id)), resolvedType));
 
   const transformStartedAt = performance.now();

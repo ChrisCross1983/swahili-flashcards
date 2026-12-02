@@ -7,6 +7,7 @@ type ProgressRow = { card_id: string; owner_key: string; level: number; due_date
 type QueryRow = CardRow | ProgressRow | (ProgressRow & { cards: CardRow });
 
 const fixture = vi.hoisted(() => ({
+    zone: "UTC",
     cards: [] as CardRow[],
     progress: [] as ProgressRow[],
     rpc: vi.fn(),
@@ -14,6 +15,8 @@ const fixture = vi.hoisted(() => ({
 }));
 
 class FakeQuery {
+    private fromIndex = 0;
+    private toIndex = Number.MAX_SAFE_INTEGER;
     private selection = "*";
     private options: { count?: string; head?: boolean } = {};
     private filters: Array<(row: QueryRow) => boolean> = [];
@@ -59,6 +62,7 @@ class FakeQuery {
     order() {
         return this;
     }
+    range(from: number, to: number) { this.fromIndex = from; this.toIndex = to; return this; }
 
     then(onFulfilled: (result: { data: QueryRow[] | null; count: number | null; error: null }) => unknown) {
         let rows: QueryRow[];
@@ -85,7 +89,7 @@ class FakeQuery {
         });
         const count = this.options.count === "exact" ? rows.length : null;
         // PostgREST's configured maximum is 1,000 rows for a normal list response.
-        const data = this.options.head ? null : rows.slice(0, 1_000);
+        const data = this.options.head ? null : rows.slice(this.fromIndex, Math.min(this.toIndex + 1, this.fromIndex + 1_000));
         return Promise.resolve(onFulfilled({ data, count, error: null }));
     }
 }
@@ -115,6 +119,7 @@ function addCard(id: string, dueDate: string | null, level: number, type: CardRo
 
 describe("shared Home/Trainer due-count source", () => {
     beforeEach(() => {
+        fixture.zone = "UTC";
         fixture.cards.length = 0;
         fixture.progress.length = 0;
         fixture.rpc.mockReset();
@@ -142,7 +147,7 @@ describe("shared Home/Trainer due-count source", () => {
         const queue = await (await getTodayItems(todayRequest())).json();
         expect(setup.todayDue).toBe(5);
         expect(queue.items.map((item: { cardId: string }) => item.cardId)).toEqual([
-            "overdue", "today", "new", "learning", "review",
+            "overdue", "learning", "new", "review", "today",
         ]);
     });
 
@@ -256,6 +261,19 @@ describe("shared Home/Trainer due-count source", () => {
         expect((await (await getSetupCounts(setupRequest())).json()).todayDue).toBe(1);
     });
 
+    it("uses a stored user zone consistently for setup, queue and trainer statistics", async () => {
+        addCard("due-seventh", "2026-10-07", 0);
+        addCard("due-eighth", "2026-10-08", 0);
+        vi.setSystemTime(new Date("2026-10-08T02:30:00Z"));
+        fixture.zone = "America/New_York";
+        expect((await (await getSetupCounts(setupRequest())).json()).todayDue).toBe(1);
+        expect((await (await getTodayItems(todayRequest())).json()).items).toHaveLength(1);
+        expect((await (await getLegacyStats(new Request("http://localhost/api/learn/stats?type=vocab"))).json()).dueTodayCount).toBe(1);
+        fixture.zone = "Africa/Dar_es_Salaam";
+        expect((await (await getSetupCounts(setupRequest())).json()).todayDue).toBe(2);
+        expect((await (await getTodayItems(todayRequest())).json()).items).toHaveLength(2);
+    });
+
     it("updates the count after a card is graded out of today's queue", async () => {
         addCard("graded", "2026-10-08", 1);
         expect((await (await getSetupCounts(setupRequest())).json()).todayDue).toBe(1);
@@ -273,7 +291,7 @@ describe("shared Home/Trainer due-count source", () => {
         const oldStats = await (await getLegacyStats(new Request("http://localhost/api/learn/stats?type=vocab"))).json();
         const setup = await (await getSetupCounts(setupRequest())).json();
         const queue = await (await getTodayItems(todayRequest())).json();
-        expect(oldStats.dueTodayCount).toBe(63); // Documents the former Home bug.
+        expect(oldStats.dueTodayCount).toBe(66);
         expect(setup.todayDue).toBe(66);
         expect(queue.items).toHaveLength(66);
 
@@ -285,3 +303,7 @@ describe("shared Home/Trainer due-count source", () => {
         expect(homeSource).toContain('document.addEventListener("visibilitychange", refreshWhenActive)');
     });
 });
+vi.mock("@/lib/stats/timeZone", async (importOriginal) => ({
+    ...await importOriginal<typeof import("@/lib/stats/timeZone")>(),
+    resolveUserTimeZone: async () => ({ timeZone: fixture.zone, source: "preference", warning: null }),
+}));

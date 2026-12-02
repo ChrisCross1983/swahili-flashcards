@@ -105,3 +105,7 @@ describe("grade card ownership", () => {
         expect(fixture.writes).toEqual([]);
     });
 });
+vi.mock("@/lib/stats/timeZone", async (importOriginal) => ({
+    ...await importOriginal<typeof import("@/lib/stats/timeZone")>(),
+    resolveUserTimeZone: async () => ({ timeZone: "UTC", source: "utc_fallback", warning: "UTC" }),
+}));

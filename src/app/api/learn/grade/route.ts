@@ -4,29 +4,13 @@ import { requireUser } from "@/lib/api/auth";
 import { withServerDiagnostics } from "@/lib/diagnostics/server";
 import { requireUserWithPerformance, ServerPerformanceAudit } from "@/lib/server/performanceAudit";
 import { hasOwnedCard, parseCardId } from "@/lib/server/cardOwnership";
+import { addCalendarDays, localDate, resolveUserTimeZone } from "@/lib/stats/timeZone";
 
 import {
   getIntervalDays,
   getNextLevelOnWrong,
   MAX_LEVEL,
 } from "@/lib/leitner";
-
-function toYmdUtc(d: Date) {
-  const y = d.getUTCFullYear();
-  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
-  const day = String(d.getUTCDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
-function addDaysYmdUtc(base: Date, days: number) {
-  const safeDays = Number.isFinite(days) ? days : 1;
-  const safeBase =
-    base instanceof Date && !Number.isNaN(base.getTime()) ? base : new Date();
-
-  const d = new Date(safeBase);
-  d.setUTCDate(d.getUTCDate() + safeDays);
-  return toYmdUtc(d);
-}
 
 type Body = {
   cardId: string;
@@ -87,9 +71,9 @@ export const POST = withServerDiagnostics("/api/learn/grade", async (req, diagno
     nextIntervalDays = 1;
   }
 
-  const today = new Date();
-  today.setUTCHours(0, 0, 0, 0);
-  const dueDate = addDaysYmdUtc(today, nextIntervalDays);
+  let dueDate: string;
+  try { dueDate = addCalendarDays(localDate(new Date(), (await resolveUserTimeZone(ownerKey)).timeZone), nextIntervalDays); }
+  catch { return audit.response(NextResponse.json({ error: "Zeitzonenpräferenz konnte nicht geladen werden." }, { status: 500 })); }
 
   const nowIso = new Date().toISOString();
 

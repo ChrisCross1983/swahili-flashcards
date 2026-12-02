@@ -35,9 +35,11 @@ export const POST = withServerDiagnostics("/api/learn/sessions", async (req, dia
     const runId = req.headers.get("x-diagnostics-run-id");
     const diagnosticRunId = isUuid(runId) ? runId : null;
 
-    if (!mode) {
+    if (!["LEITNER", "DRILL", "ai"].includes(mode) || !Number.isSafeInteger(totalCount) || !Number.isSafeInteger(correctCount) ||
+        totalCount < 0 || correctCount < 0 || correctCount > totalCount || !Array.isArray(body.wrongCardIds) ||
+        body.wrongCardIds.some((id) => typeof id !== "string" || !id.trim())) {
         return NextResponse.json(
-            { error: "mode is required" },
+            { error: "Ungültige Sessionzähler oder Karten-IDs." },
             { status: 400 }
         );
     }
@@ -49,15 +51,10 @@ export const POST = withServerDiagnostics("/api/learn/sessions", async (req, dia
         correct_count: correctCount,
         wrong_card_ids: wrongCardIds,
     };
-    let { error } = await supabaseServer.from("learn_sessions").insert({
+    const { error } = await supabaseServer.from("learn_sessions").insert({
         ...row,
         diagnostic_run_id: diagnosticRunId,
     });
-    // Local development may still point at a database before the optional
-    // idempotency migration; preserve the existing session-save path there.
-    if (error && ["42703", "PGRST204"].includes(error.code ?? "")) {
-        ({ error } = await supabaseServer.from("learn_sessions").insert(row));
-    }
 
     if (error) {
         if (error.code === "23505" && diagnosticRunId) {
@@ -66,7 +63,7 @@ export const POST = withServerDiagnostics("/api/learn/sessions", async (req, dia
             if (!lookupError && data) return NextResponse.json({ ok: true, alreadySaved: true });
         }
         diagnostics.supabaseFailure("learn_sessions", "insert", error.code);
-        return NextResponse.json({ error: error.message }, { status: 500 });
+        return NextResponse.json({ error: "Session konnte nicht gespeichert werden." }, { status: 500 });
     }
 
     return NextResponse.json({ ok: true });

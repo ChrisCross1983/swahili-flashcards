@@ -5,6 +5,8 @@ import { withServerDiagnostics } from "@/lib/diagnostics/server";
 import { applyCardTypeFilter, getCardGroups, resolveCardTypeFilter } from "@/lib/server/cardFilters";
 import { requireUserWithPerformance, ServerPerformanceAudit } from "@/lib/server/performanceAudit";
 import type { TextFormatting } from "@/lib/cards/textFormatting";
+import { localDate, resolveUserTimeZone } from "@/lib/stats/timeZone";
+import { allPages } from "@/lib/server/allPages";
 
 type CardRecord = {
     id: string;
@@ -58,20 +60,26 @@ export const GET = withServerDiagnostics("/api/learn/quick-start", async (req, d
 
     const { searchParams } = new URL(req.url);
     const resolvedType = resolveCardTypeFilter(searchParams.get("type"));
-    const today = new Date().toISOString().slice(0, 10);
+    let today: string;
+    try { today = localDate(new Date(), (await resolveUserTimeZone(user.id)).timeZone); }
+    catch { return audit.response(NextResponse.json({ error: "Zeitzonenpräferenz konnte nicht geladen werden." }, { status: 500 })); }
 
+    const buildDueQuery = (from: number, to: number) => {
     let dueQuery = supabaseServer
         .from("card_progress")
-        .select("card_id, level, due_date, cards!inner(id, german_text, swahili_text, german_format, swahili_format, german_example, swahili_example, image_path, audio_path, sentence_explanation, type)")
+        .select("card_id, level, due_date, cards!inner(id, german_text, swahili_text, german_format, swahili_format, german_example, swahili_example, image_path, audio_path, sentence_explanation, type)", { count: "exact" })
         .eq("owner_key", user.id)
         .eq("cards.owner_key", user.id)
         .lte("due_date", today)
-        .order("due_date", { ascending: true });
+        .order("card_id", { ascending: true });
     dueQuery = applyCardTypeFilter(dueQuery, resolvedType, { foreignTable: "cards" });
-    const { data: dueRows, error: dueError } = await audit.measure("due_cards_query", async () => await dueQuery);
-    if (dueError) return audit.response(NextResponse.json({ error: dueError.message }, { status: 500 }));
+    return dueQuery.range(from, to);
+    };
+    let due: DueRow[];
+    try { due = await audit.measure("due_cards_query", () => allPages<DueRow>(buildDueQuery)); }
+    catch { return audit.response(NextResponse.json({ error: "Fällige Karten konnten nicht vollständig geladen werden." }, { status: 500 })); }
 
-    const due = (dueRows ?? []) as DueRow[];
+    due.sort((a, b) => (a.due_date ?? "").localeCompare(b.due_date ?? "") || a.card_id.localeCompare(b.card_id));
     if (due.length > 0) {
         const groupsByCard = await audit.measure("groups_enrichment", () => getCardGroups(user.id, due.map((row) => String(row.card_id)), resolvedType));
         const items = due.flatMap((row) => {

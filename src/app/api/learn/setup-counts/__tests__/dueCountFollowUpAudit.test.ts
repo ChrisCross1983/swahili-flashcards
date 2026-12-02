@@ -12,6 +12,8 @@ const fixture = vi.hoisted(() => ({
 }));
 
 class FakeQuery {
+  private fromIndex = 0;
+  private toIndex = Number.MAX_SAFE_INTEGER;
   private selection = "*";
   private options: { count?: string; head?: boolean } = {};
   private filters: Array<(row: Row) => boolean> = [];
@@ -55,6 +57,7 @@ class FakeQuery {
   }
 
   order() { return this; }
+  range(from: number, to: number) { this.fromIndex = from; this.toIndex = to; return this; }
 
   then(onFulfilled: (result: { data: Row[] | null; count: number | null; error: null }) => unknown) {
     let rows: Row[];
@@ -82,7 +85,7 @@ class FakeQuery {
 
     const count = this.options.count === "exact" ? rows.length : null;
     // Model the configured PostgREST row cap on ordinary list responses.
-    const data = this.options.head ? null : rows.slice(0, 1_000);
+    const data = this.options.head ? null : rows.slice(this.fromIndex, Math.min(this.toIndex + 1, this.fromIndex + 1_000));
     return Promise.resolve(onFulfilled({ data, count, error: null }));
   }
 }
@@ -137,7 +140,7 @@ describe("due-count follow-up and Home integration", () => {
   it("reproduces the old >1,000-row undercount, never a 23-to-22 overcount at one snapshot", async () => {
     for (let i = 0; i < 1_000; i++) add(`card-${i}`, i < 63 ? "2026-10-09" : "2026-10-10");
     for (let i = 0; i < 3; i++) add(`tail-${i}`, "2026-10-09");
-    expect((await stats()).dueTodayCount).toBe(63);
+    expect((await stats()).dueTodayCount).toBe(66);
     expect((await setup()).todayDue).toBe(66);
     expect((await today()).items).toHaveLength(66);
   });
@@ -198,3 +201,7 @@ describe("due-count follow-up and Home integration", () => {
     expect(trainer).toContain("requestId !== setupCountsRequestIdRef.current");
   });
 });
+vi.mock("@/lib/stats/timeZone", async (importOriginal) => ({
+    ...await importOriginal<typeof import("@/lib/stats/timeZone")>(),
+    resolveUserTimeZone: async () => ({ timeZone: "UTC", source: "utc_fallback", warning: "UTC" }),
+}));

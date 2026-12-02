@@ -7,6 +7,7 @@ type JoinedProgress = Progress & { cards: Card };
 type Row = Card | Session | JoinedProgress;
 
 const fixture = vi.hoisted(() => ({
+    zone: "UTC",
     cards: [] as Card[],
     progress: [] as Progress[],
     sessions: [] as Session[],
@@ -72,11 +73,16 @@ vi.mock("@/lib/api/auth", () => ({
 vi.mock("@/lib/supabaseServer", () => ({
     supabaseServer: { from: (table: string) => new Query(table) },
 }));
+vi.mock("@/lib/stats/timeZone", async (importOriginal) => ({
+    ...await importOriginal<typeof import("@/lib/stats/timeZone")>(),
+    resolveUserTimeZone: async () => ({ timeZone: fixture.zone, source: "preference", warning: null }),
+}));
 
 import { GET } from "./route";
 
 describe("stats overview cross-user isolation", () => {
     beforeEach(() => {
+        fixture.zone = "UTC";
         fixture.limit = 1000;
         fixture.failPage = -1;
         vi.useFakeTimers();
@@ -178,5 +184,42 @@ describe("stats overview cross-user isolation", () => {
         const response = await GET(new Request("http://localhost/api/stats/overview?type=vocab"));
         expect(response.status).toBe(500);
         expect((await response.json()).error).toMatch(/nicht vollständig/);
+    });
+
+    it("loads session totals beyond a capped first page", async () => {
+        fixture.limit = 300;
+        fixture.sessions.length = 0;
+        for (let i = 0; i < 1005; i += 1) fixture.sessions.push({ owner_key: "user-a", total_count: 1, correct_count: 1, wrong_card_ids: [], created_at: "2026-11-29T10:00:00.000Z" });
+        const response = await GET(new Request("http://localhost/api/stats/overview"));
+        expect(response.status).toBe(200);
+        expect((await response.json()).today).toEqual({ reviewed: 1005, correct: 1005, wrong: 0 });
+    });
+
+    it("uses the stored zone to assign an event to today's local bucket", async () => {
+        vi.setSystemTime(new Date("2026-11-29T02:00:00.000Z"));
+        fixture.sessions[0].created_at = "2026-11-29T01:30:00.000Z";
+        fixture.zone = "America/New_York";
+        const newYork = await (await GET(new Request("http://localhost/api/stats/overview"))).json();
+        expect(newYork.today.reviewed).toBe(1);
+        expect(newYork.last7d.at(-1).date).toBe("2026-11-28");
+        fixture.zone = "Africa/Dar_es_Salaam";
+        const dar = await (await GET(new Request("http://localhost/api/stats/overview"))).json();
+        expect(dar.today.reviewed).toBe(1);
+        expect(dar.last7d.at(-1).date).toBe("2026-11-29");
+    });
+
+    it("rejects invalid levels and session counters instead of clamping them", async () => {
+        fixture.progress[0].level = 7;
+        expect((await GET(new Request("http://localhost/api/stats/overview"))).status).toBe(500);
+        fixture.progress[0].level = 0;
+        fixture.sessions[0].correct_count = 2;
+        const response = await GET(new Request("http://localhost/api/stats/overview"));
+        expect(response.status).toBe(500);
+        expect((await response.json()).error).toMatch(/Ungültige Sessiondaten/);
+    });
+
+    it("rejects a null level instead of silently treating it as level one", async () => {
+        fixture.progress[0].level = null as unknown as number;
+        expect((await GET(new Request("http://localhost/api/stats/overview"))).status).toBe(500);
     });
 });

@@ -58,3 +58,7 @@ describe("grade server diagnostics", () => {
         } finally { log.mockRestore(); info.mockRestore(); }
     });
 });
+vi.mock("@/lib/stats/timeZone", async (importOriginal) => ({
+    ...await importOriginal<typeof import("@/lib/stats/timeZone")>(),
+    resolveUserTimeZone: async () => ({ timeZone: "UTC", source: "utc_fallback", warning: "UTC" }),
+}));
