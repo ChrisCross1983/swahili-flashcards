@@ -305,6 +305,39 @@ describe("RealtimeTranscriptionClientV2", () => {
     expect(peers[0].close).toHaveBeenCalledOnce();
   });
 
+  it("closes an in-flight 5xx attempt once when stop wins the response race", async () => {
+    vi.useFakeTimers();
+    let enteredText!: () => void;
+    const textStarted = new Promise<void>((resolve) => { enteredText = resolve; });
+    let releaseText!: (value: string) => void;
+    const textResult = new Promise<string>((resolve) => { releaseText = resolve; });
+    const response = sdpResponse(500, "req_stop_during_response");
+    vi.spyOn(response, "text").mockImplementation(() => {
+      enteredText();
+      return textResult;
+    });
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(credentialResponse())
+      .mockResolvedValueOnce(response)
+      .mockResolvedValueOnce(sdpResponse(201, "req_stale"));
+    vi.stubGlobal("fetch", fetchMock);
+    const { client } = makeClient();
+
+    const connection = client.connect(new FakeStream() as unknown as MediaStream);
+    const rejection = expect(connection).rejects.toMatchObject({ name: "AbortError" });
+    await textStarted;
+    const channelClose = vi.spyOn(peers[0].channel, "close");
+    client.disconnect("stop");
+    releaseText("upstream failure");
+    await rejection;
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(peers).toHaveLength(1);
+    expect(peers[0].close).toHaveBeenCalledOnce();
+    expect(channelClose).toHaveBeenCalledOnce();
+  });
+
   it("does not let a retry from an unmounted client affect a remounted client", async () => {
     vi.useFakeTimers();
     let sdpCall = 0;

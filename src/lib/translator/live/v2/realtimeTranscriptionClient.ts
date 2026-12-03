@@ -153,6 +153,8 @@ export class RealtimeTranscriptionClientV2 {
   static readonly DISCONNECT_GRACE_PERIOD_MS = 2_000;
   static readonly TRACK_REBIND_TIMEOUT_MS = 1_500;
   private peer: RTCPeerConnection | null = null;
+  private readonly closedPeers = new WeakSet<RTCPeerConnection>();
+  private readonly closedChannels = new WeakSet<RTCDataChannel>();
   private events: RTCDataChannel | null = null;
   private abortController: AbortController | null = null;
   private connectionAttemptId: string | null = null;
@@ -604,11 +606,11 @@ export class RealtimeTranscriptionClientV2 {
       events.onmessage = null;
       events.onerror = null;
       events.onclose = null;
-      events.close();
+      this.closeChannel(events);
     }
     if (peer) {
       peer.onconnectionstatechange = null;
-      peer.close();
+      this.closePeer(peer);
     }
     liveV2DevelopmentLog("lifecycle", {
       event: "connection_sequence_stopped",
@@ -627,7 +629,7 @@ export class RealtimeTranscriptionClientV2 {
     const peer = new RTCPeerConnection();
     const audioTracks = stream.getAudioTracks();
     if (audioTracks.length !== 1) {
-      peer.close();
+      this.closePeer(peer);
       throw new Error("single_audio_track_required");
     }
     this.inputTrack = audioTracks[0];
@@ -732,12 +734,24 @@ export class RealtimeTranscriptionClientV2 {
     resources.events.onmessage = null;
     resources.events.onerror = null;
     resources.events.onclose = null;
-    resources.events.close();
+    this.closeChannel(resources.events);
     resources.peer.onconnectionstatechange = null;
-    resources.peer.close();
+    this.closePeer(resources.peer);
     if (this.events === resources.events) this.events = null;
     if (this.peer === resources.peer) this.peer = null;
     if (this.sender === resources.sender) this.sender = null;
+  }
+
+  private closeChannel(channel: RTCDataChannel) {
+    if (this.closedChannels.has(channel)) return;
+    this.closedChannels.add(channel);
+    channel.close();
+  }
+
+  private closePeer(peer: RTCPeerConnection) {
+    if (this.closedPeers.has(peer)) return;
+    this.closedPeers.add(peer);
+    peer.close();
   }
 
   private waitForRetry(
