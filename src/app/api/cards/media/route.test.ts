@@ -43,7 +43,7 @@ describe("POST /api/cards/media", () => {
         expect(response.status).toBe(200);
         expect(mocks.eq).toHaveBeenCalledWith("owner_key", "owner-1");
         expect(mocks.inQuery).toHaveBeenCalledWith("id", ["own-card"]);
-        expect(mocks.sign).toHaveBeenCalledWith([{ id: "own-card", image_path: "legacy-image.webp", audio_path: null }]);
+        expect(mocks.sign).toHaveBeenCalledWith([{ id: "own-card", image_path: "legacy-image.webp", audio_path: null }], { ownerKey: "owner-1" });
         await expect(response.json()).resolves.toMatchObject({ media: { "own-card": { imageUrl: "https://storage.test/signed-image" } } });
         expect(response.headers.get("Cache-Control")).toBe("private, no-store, max-age=0");
         expect(response.headers.get("Vary")).toBe("Cookie");

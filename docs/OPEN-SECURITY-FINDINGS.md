@@ -2,12 +2,13 @@
 
 Dieses Dokument ist das dauerhafte Backlog für noch nicht abgeschlossene Sicherheits- und Datenintegritätsbefunde. Es enthält ausschließlich aggregierte Ergebnisse und keine Benutzer-IDs, Kartentexte, Tokens oder privaten Storage-Pfade.
 
-Stand: 30.11.2026
+Stand: 03.12.2026
 
 ## Statusübersicht
 
 | ID | Kurzbeschreibung | Status | Schweregrad | Entdeckt |
 |---|---|---|---|---|
+| SEC-01 | Fremde Medienpfade in eigenen Karten können den Service-Role-Signer erreichen | **CODEFIX VORBEREITET; ISOLIERTE ZWEI-BENUTZER-TESTS BESTANDEN; PRODUKTIVER ROLLOUT OFFEN** | Hoch | 03.12.2026 |
 | FINDING-001 | Verwaiste AI-Datensätze | **OFFEN** | Niedrig | 30.11.2026 |
 | FINDING-002 | Karten ohne gültigen Auth-Besitzer | **OFFEN** | Mittel | 30.11.2026 |
 | FINDING-003 | Storage-Objekte ohne gültigen Owner-Pfad | **IN PRÜFUNG** | Niedrig | 30.11.2026 |
@@ -25,7 +26,7 @@ Statusdefinitionen:
 - **TEILWEISE BEHOBEN:** Der bestätigte produktive Teilbefund wurde nur teilweise korrigiert; klar abgegrenzte Restprüfungen oder Härtungen stehen aus.
 - **BEHOBEN:** Produktiver Risikozustand wurde beseitigt und verifiziert. Offene Dokumentations- oder Migrationsnacharbeiten bleiben ausdrücklich aufgeführt.
 
-Schweregrade bewerten das bestätigte Risiko, nicht allein die Anzahl betroffener Datensätze. Keiner der Befunde belegt derzeit einen Cross-User-Zugriff oder eine öffentliche Datenoffenlegung.
+Schweregrade bewerten das bestätigte Risiko, nicht allein die Anzahl betroffener Datensätze. Keiner der Befunde belegt derzeit einen tatsächlich ausgeführten Cross-User-Zugriff oder eine öffentliche Datenoffenlegung. SEC-01 weist einen ausnutzbaren Codepfad für einen bekannten fremden Medienpfad nach; isolierte Zwei-Benutzer-Laufzeittests sind bestanden; der produktive Rollout und die Legacy-Freigaben stehen aus. Korrektur und Freigabevoraussetzungen: [SEC-01-MEDIA-ROLLOUT.md](SEC-01-MEDIA-ROLLOUT.md).
 
 ## FINDING-001 – Verwaiste AI-Datensätze
 
