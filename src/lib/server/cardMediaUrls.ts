@@ -16,6 +16,8 @@ export type CardMediaUrls = {
 };
 
 type SignedUrlRow = { path?: string | null; signedUrl?: string | null };
+type LegacyImageAuthorization = { card_id: string; owner_key: string; image_path: string };
+type LegacyImageLookup = (ownerKey: string, cardIds: string[]) => Promise<LegacyImageAuthorization[]>;
 
 type StorageSigner = {
     storage: {
@@ -34,11 +36,7 @@ export class CardMediaSigningError extends Error {
     }
 }
 
-/**
- * Storage keys originate in an already owner-scoped card row. Root-level image
- * keys are intentionally accepted for the six historic records; a key itself
- * is never used as the authorization decision.
- */
+/** Reject malformed object keys before authorization or signing. */
 export function isSafeCardMediaStoragePath(value: unknown): value is string {
     if (typeof value !== "string" || value.length === 0 || value.length > 1024) return false;
     if (value.startsWith("/") || value.includes("\\") || value.includes("\0") || /^https?:\/\//i.test(value)) return false;
@@ -49,6 +47,13 @@ function uniquePaths(rows: CardMediaRow[], key: "image_path" | "audio_path") {
     const paths = rows.map((row) => row[key]).filter((path): path is string => path != null);
     if (!paths.every(isSafeCardMediaStoragePath)) throw new CardMediaSigningError();
     return Array.from(new Set(paths));
+}
+
+async function lookupLegacyImages(ownerKey: string, cardIds: string[]): Promise<LegacyImageAuthorization[]> {
+    const { data, error } = await supabaseServer.from("legacy_card_image_authorizations")
+        .select("card_id,owner_key,image_path").eq("owner_key", ownerKey).in("card_id", cardIds);
+    if (error || !data) throw new CardMediaSigningError();
+    return data;
 }
 
 async function signBucketPaths(
@@ -72,29 +77,59 @@ async function signBucketPaths(
 }
 
 /**
- * Signs only paths selected from card rows which the caller has already scoped
- * to an authenticated owner. Do not call this with client-provided paths.
+ * The caller supplies owner-scoped card rows. Every object path is authorized
+ * independently: modern keys must start with that owner, while historical
+ * root-level images need a separate server-only authorization record.
  */
 export async function signAuthorizedCardMediaUrls(
     rows: CardMediaRow[],
-    { signer = supabaseServer as unknown as StorageSigner, expiresIn = CARD_MEDIA_SIGNED_URL_TTL_SECONDS }: {
+    { ownerKey, signer = supabaseServer as unknown as StorageSigner, legacyImageLookup = lookupLegacyImages, expiresIn = CARD_MEDIA_SIGNED_URL_TTL_SECONDS }: {
+        ownerKey: string;
         signer?: StorageSigner;
+        legacyImageLookup?: LegacyImageLookup;
         expiresIn?: number;
-    } = {},
+    },
 ): Promise<Record<string, CardMediaUrls>> {
-    const imagePaths = uniquePaths(rows, "image_path");
+    uniquePaths(rows, "image_path");
     const audioPaths = uniquePaths(rows, "audio_path");
-    const imageBucket = imagePaths.length > 0 ? cardImageBucket() : null;
-    if (imagePaths.length > 0 && !imageBucket) throw new CardMediaSigningError();
+    if (!ownerKey) throw new CardMediaSigningError();
+    const legacyRows = rows.filter((row) => row.image_path && !row.image_path.includes("/"));
+    const legacy = legacyRows.length > 0
+        ? await legacyImageLookup(ownerKey, legacyRows.map((row) => String(row.id)))
+        : [];
+    const authorizedLegacy = new Map(legacy.map((row) => [row.card_id, row]));
+    const authorizedImages = new Set<CardMediaRow>();
+    const imagePaths = new Set<string>();
+    for (const row of rows) {
+        if (row.image_path) {
+            if (row.image_path.startsWith(`${ownerKey}/`)) {
+                authorizedImages.add(row);
+                imagePaths.add(row.image_path);
+            } else if (row.image_path.includes("/")) {
+                // A foreign owner path is an integrity failure, not a legacy image.
+                throw new CardMediaSigningError();
+            } else {
+                const authorization = authorizedLegacy.get(String(row.id));
+                if (authorization?.owner_key === ownerKey && authorization.image_path === row.image_path) {
+                    authorizedImages.add(row);
+                    imagePaths.add(row.image_path);
+                }
+                // Unreviewed legacy images remain quarantined. Other media may proceed.
+            }
+        }
+        if (row.audio_path && !row.audio_path.startsWith(`${ownerKey}/`)) throw new CardMediaSigningError();
+    }
+    const imageBucket = imagePaths.size > 0 ? cardImageBucket() : null;
+    if (imagePaths.size > 0 && !imageBucket) throw new CardMediaSigningError();
 
     const [images, audio] = await Promise.all([
-        imageBucket ? signBucketPaths(signer, imageBucket, imagePaths, expiresIn) : Promise.resolve(new Map<string, string>()),
+        imageBucket ? signBucketPaths(signer, imageBucket, [...imagePaths], expiresIn) : Promise.resolve(new Map<string, string>()),
         signBucketPaths(signer, CARD_AUDIO_BUCKET, audioPaths, expiresIn),
     ]);
     const expiresAt = new Date(Date.now() + expiresIn * 1000).toISOString();
 
     return Object.fromEntries(rows.map((row) => [String(row.id), {
-        imageUrl: row.image_path ? images.get(row.image_path) ?? null : null,
+        imageUrl: row.image_path && authorizedImages.has(row) ? images.get(row.image_path) ?? null : null,
         audioUrl: row.audio_path ? audio.get(row.audio_path) ?? null : null,
         expiresAt,
     }]));

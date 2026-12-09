@@ -1,0 +1,64 @@
+name: SEC-01 integration
+
+on:
+  pull_request:
+    paths:
+      - 'src/app/api/cards/**'
+      - 'src/lib/api/auth.ts'
+      - 'src/lib/server/cardMedia*'
+      - 'src/lib/server/sec01Health.test.ts'
+      - 'src/lib/supabaseServer.ts'
+      - 'src/lib/supabase/**'
+      - 'supabase/**'
+      - 'scripts/test-sec01.mjs'
+      - 'scripts/sec01-health.mjs'
+      - 'next.config.ts'
+      - 'postcss.config.mjs'
+      - 'tsconfig.json'
+      - 'vitest.config.ts'
+      - 'package*.json'
+      - '.github/workflows/sec01.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'src/app/api/cards/**'
+      - 'src/lib/api/auth.ts'
+      - 'src/lib/server/cardMedia*'
+      - 'src/lib/server/sec01Health.test.ts'
+      - 'src/lib/supabaseServer.ts'
+      - 'src/lib/supabase/**'
+      - 'supabase/**'
+      - 'scripts/test-sec01.mjs'
+      - 'scripts/sec01-health.mjs'
+      - 'next.config.ts'
+      - 'postcss.config.mjs'
+      - 'tsconfig.json'
+      - 'vitest.config.ts'
+      - 'package*.json'
+      - '.github/workflows/sec01.yml'
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sec01:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.117.0
+      - name: Check Docker availability and disk
+        run: |
+          docker info --format 'Docker server {{.ServerVersion}}'
+          df -h /
+      - run: npm ci
+      - run: npm run test:sec01

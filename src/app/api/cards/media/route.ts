@@ -13,8 +13,8 @@ function parseCardIds(input: unknown): string[] | null {
 }
 
 /**
- * The client submits card identifiers only. Object paths are read from rows
- * constrained by owner_key before any signed URL is created.
+ * The client submits card identifiers only. The signer also checks object
+ * ownership; an owner-scoped card row alone does not authorize its media paths.
  */
 export async function POST(request: Request) {
     const { user, response } = await requireUser();
@@ -32,7 +32,7 @@ export async function POST(request: Request) {
     if (error) return NextResponse.json({ error: "media_unavailable" }, { status: 503 });
 
     try {
-        const media = await signAuthorizedCardMediaUrls(cards ?? []);
+        const media = await signAuthorizedCardMediaUrls(cards ?? [], { ownerKey: user.id });
         return NextResponse.json(
             { media },
             { headers: { "Cache-Control": "private, no-store, max-age=0", Pragma: "no-cache", Vary: "Cookie" } },
