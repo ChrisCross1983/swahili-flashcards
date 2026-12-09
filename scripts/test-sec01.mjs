@@ -94,13 +94,17 @@ try {
     const upload = await admin.storage.from(bucket).upload(path, new Uint8Array([0, 1, 2, 3]), { contentType: bucket === 'card-images' ? 'image/png' : 'audio/wav' });
     assert.ifError(upload.error);
   }
+  const legacyUpload = await admin.storage.from('card-images').upload('legacy-fixture.png', new Uint8Array([0, 1, 2, 3]), { contentType: 'image/png' });
+  assert.ifError(legacyUpload.error);
   const cardA = '00000000-0000-4000-8000-0000000000c1';
   const cardBad = '00000000-0000-4000-8000-0000000000c2';
   const cardForeign = '00000000-0000-4000-8000-0000000000c3';
+  const cardLegacy = '00000000-0000-4000-8000-0000000000c4';
   const { error: cardsError } = await admin.from('cards').insert([
     { id: cardA, owner_key: ownerA, german_text: 'Test A', swahili_text: 'Test A', image_path: `${ownerA}/fixture.png`, audio_path: `${ownerA}/fixture.wav` },
     { id: cardBad, owner_key: ownerA, german_text: 'Test B', swahili_text: 'Test B', image_path: `${ownerA}/../escape.png` },
     { id: cardForeign, owner_key: ownerB, german_text: 'Test C', swahili_text: 'Test C', image_path: `${ownerA}/fixture.png` },
+    { id: cardLegacy, owner_key: ownerA, german_text: 'Test D', swahili_text: 'Test D', image_path: 'legacy-fixture.png', audio_path: `${ownerA}/fixture.wav` },
   ]); assert.ifError(cardsError);
 
   const appDir = join(work, 'app');
@@ -132,6 +136,18 @@ try {
   await check('anonymous 401', async () => { const [r] = await post([cardA]); assert.equal(r.status, 401); });
   await check('owner A signed image/audio and private no-store', async () => { const [r, body] = await post([cardA], cookieA); assert.equal(r.status, 200); assert.match(r.headers.get('cache-control') || '', /private.*no-store/); for (const key of ['imageUrl', 'audioUrl']) { const url = body.media[cardA][key]; if (typeof url !== 'string' || new URL(url, api).origin !== api || !url.includes('token=')) throw new Error(`${key} is missing or is not a local signed URL`); } });
   await check('owner B cannot view A card', async () => { const [r, body] = await post([cardA], cookieB); assert.equal(r.status, 200); if (!body.media || Object.keys(body.media).length !== 0) throw new Error('B received media for A card'); });
+  await check('mixed batch keeps owned media and quarantines unreviewed legacy image', async () => {
+    const [r, body] = await post([cardA, cardLegacy, cardForeign], cookieA);
+    assert.equal(r.status, 200);
+    assert.match(r.headers.get('cache-control') || '', /private.*no-store/);
+    if (!body.media?.[cardA]?.imageUrl || !body.media?.[cardA]?.audioUrl || !body.media?.[cardLegacy]?.audioUrl
+      || body.media?.[cardLegacy]?.imageUrl !== null || body.media?.[cardForeign] !== undefined) {
+      throw new Error('mixed batch authorization result is incorrect');
+    }
+    for (const card of [cardA, cardLegacy]) for (const url of [body.media[card].imageUrl, body.media[card].audioUrl]) {
+      if (url && (!url.includes('token=') || new URL(url, api).origin !== api)) throw new Error('mixed batch returned a nonlocal or unsigned URL');
+    }
+  });
   await check('foreign path rejected', async () => { const [r, body] = await post([cardForeign], cookieB); assert.equal(r.status, 503); if (body.error !== 'media_unavailable') throw new Error('foreign path returned unexpected body'); });
   await check('invalid path rejected', async () => { const [r, body] = await post([cardBad], cookieA); assert.equal(r.status, 503); if (body.error !== 'media_unavailable') throw new Error('invalid path returned unexpected body'); });
   await check('B cannot write foreign media path via PostgREST', async () => {

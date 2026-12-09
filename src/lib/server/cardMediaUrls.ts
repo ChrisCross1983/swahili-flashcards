@@ -90,7 +90,7 @@ export async function signAuthorizedCardMediaUrls(
         expiresIn?: number;
     },
 ): Promise<Record<string, CardMediaUrls>> {
-    const imagePaths = uniquePaths(rows, "image_path");
+    uniquePaths(rows, "image_path");
     const audioPaths = uniquePaths(rows, "audio_path");
     if (!ownerKey) throw new CardMediaSigningError();
     const legacyRows = rows.filter((row) => row.image_path && !row.image_path.includes("/"));
@@ -98,25 +98,38 @@ export async function signAuthorizedCardMediaUrls(
         ? await legacyImageLookup(ownerKey, legacyRows.map((row) => String(row.id)))
         : [];
     const authorizedLegacy = new Map(legacy.map((row) => [row.card_id, row]));
+    const authorizedImages = new Set<CardMediaRow>();
+    const imagePaths = new Set<string>();
     for (const row of rows) {
-        if (row.image_path && !row.image_path.startsWith(`${ownerKey}/`)) {
-            const authorization = authorizedLegacy.get(String(row.id));
-            if (row.image_path.includes("/") || authorization?.owner_key !== ownerKey
-                || authorization.image_path !== row.image_path) throw new CardMediaSigningError();
+        if (row.image_path) {
+            if (row.image_path.startsWith(`${ownerKey}/`)) {
+                authorizedImages.add(row);
+                imagePaths.add(row.image_path);
+            } else if (row.image_path.includes("/")) {
+                // A foreign owner path is an integrity failure, not a legacy image.
+                throw new CardMediaSigningError();
+            } else {
+                const authorization = authorizedLegacy.get(String(row.id));
+                if (authorization?.owner_key === ownerKey && authorization.image_path === row.image_path) {
+                    authorizedImages.add(row);
+                    imagePaths.add(row.image_path);
+                }
+                // Unreviewed legacy images remain quarantined. Other media may proceed.
+            }
         }
         if (row.audio_path && !row.audio_path.startsWith(`${ownerKey}/`)) throw new CardMediaSigningError();
     }
-    const imageBucket = imagePaths.length > 0 ? cardImageBucket() : null;
-    if (imagePaths.length > 0 && !imageBucket) throw new CardMediaSigningError();
+    const imageBucket = imagePaths.size > 0 ? cardImageBucket() : null;
+    if (imagePaths.size > 0 && !imageBucket) throw new CardMediaSigningError();
 
     const [images, audio] = await Promise.all([
-        imageBucket ? signBucketPaths(signer, imageBucket, imagePaths, expiresIn) : Promise.resolve(new Map<string, string>()),
+        imageBucket ? signBucketPaths(signer, imageBucket, [...imagePaths], expiresIn) : Promise.resolve(new Map<string, string>()),
         signBucketPaths(signer, CARD_AUDIO_BUCKET, audioPaths, expiresIn),
     ]);
     const expiresAt = new Date(Date.now() + expiresIn * 1000).toISOString();
 
     return Object.fromEntries(rows.map((row) => [String(row.id), {
-        imageUrl: row.image_path ? images.get(row.image_path) ?? null : null,
+        imageUrl: row.image_path && authorizedImages.has(row) ? images.get(row.image_path) ?? null : null,
         audioUrl: row.audio_path ? audio.get(row.audio_path) ?? null : null,
         expiresAt,
     }]));
