@@ -1,5 +1,7 @@
 # SEC-01: Medienautorisierung und sichere Freigabe
 
+**Status: REMEDIATED – Production verified, negative live API tests pending.** Am 09.12.2026 von Christian bestätigt: SEC-01-Migration installiert; SQL-Postflight 15/15, lokale HTTP-Tests 9/9, vier GitHub-Checks und neun manuelle Produktions-Funktionstests erfolgreich. Vercel Production `f9ae75a` auf `main` ist Ready / Current. Sechs historische Root-Bilder bleiben ohne Legacy-Autorisierung in Quarantäne. Zusätzliche negative Live-API-Tests wurden mangels geeigneter autorisierter Testsitzungen nicht durchgeführt; dies bleibt ein offener Verifikationspunkt. Die nachfolgenden Abschnitte dokumentieren den ursprünglichen Rollout und sind keine Aufforderung zu einem weiteren Migrationslauf.
+
 ## Ursache und Schutz
 
 `authenticated` konnte `cards.image_path` und `cards.audio_path` über PostgREST direkt setzen. Die API-Prüfung beim Speichern griff dort nicht. Eine eigene Karte mit einem fremden Objektpfad konnte anschließend den Service-Role-Signer erreichen.
@@ -8,14 +10,14 @@
 
 Der Signer verlangt für Bilder und Audio mit modernem Pfad ein gültiges `<owner_key>/...`-Präfix. Ein Bild im historischen Bucket-Hauptverzeichnis wird nur signiert, wenn eine exakte Zuordnung aus `legacy_card_image_authorizations` für Karte, Besitzer und Pfad vorliegt. Ohne diese Zuordnung bleibt `imageUrl` für die betreffende Karte `null`; andere autorisierte Medien derselben Sammelanfrage bleiben verfügbar. Historisches Audio ohne Owner-Präfix und fremde Owner-Pfade werden nicht freigegeben. Fehler beim Lesen der Zuordnung oder beim Signieren sind dagegen Infrastrukturfehler: Die gesamte Anfrage schlägt ohne Signed URL fehl.
 
-## Auswirkungen vor dem produktiven Rollout
+## Auswirkungen beim produktiven Rollout (historische Prüfung)
 
 - Normale Karten- und Medienspeicherung über die Serverrouten nutzt die Service Role und bleibt nach Anwendung der Migration möglich.
 - Direkte PostgREST-Schreibvorgänge für *andere* Kartenspalten bleiben möglich. Direkte Inserts oder Updates, die `image_path` oder `audio_path` setzen, werden verweigert. Vor dem Rollout prüfen, ob unbekannte Clients solche Schreibvorgänge verwenden.
 - Für die sechs bekannten Legacy-Bilder ist eine Einzelentscheidung nötig. Es dürfen **0 bis 6** Freigaben entstehen; ohne Eintrag bleibt das jeweilige Bild in Quarantäne. Es werden weder Karten noch Storage-Objekte automatisch verändert, gelöscht oder verschoben.
-- Die Zeitzonenmigration `20261201000000_user_time_preferences.sql` steht chronologisch vor SEC-01 und muss in der gewählten Testumgebung erfolgreich ausführbar sein. Keine Migration dieses Dokuments wurde produktiv ausgeführt.
+- Die Zeitzonenmigration `20261201000000_user_time_preferences.sql` stand chronologisch vor SEC-01 und war vor dessen produktivem Lauf bereits installiert.
 
-## Sicherer Ablauf in isolierter Umgebung und später in Produktion
+## Historischer Freigabeablauf in isolierter Umgebung und Produktion
 
 1. Vor dem Rollout mit dem bestehenden lesenden Security-Audit die sechs Legacy-Referenzen erneut zählen. Jede Zuordnung aus `cards.id`, `cards.owner_key` und `cards.image_path` einzeln gegen die historischen Auditnachweise und das private Storage-Objekt prüfen. Keine Pfade oder Kartendaten in Logs oder Tickets übernehmen.
 2. Migration in einer isolierten Instanz anwenden. Effektive Rechte mit `has_column_privilege` für `authenticated` auf `cards.image_path` und `cards.audio_path` prüfen: `INSERT=false`, `UPDATE=false`; für `german_text` weiterhin `INSERT=true`, `UPDATE=true`. Für `legacy_card_image_authorizations` müssen `anon` und `authenticated` sämtliche Tabellenrechte verlieren und RLS aktiviert sein.
@@ -23,7 +25,7 @@ Der Signer verlangt für Bilder und Audio mit modernem Pfad ein gültiges `<owne
 4. Nur fachlich bestätigte Legacy-Referenzen **einzeln und ausdrücklich** in `legacy_card_image_authorizations` eintragen. Ohne unabhängige Bestätigung bleiben Bilder in Quarantäne; 0 bis 6 Freigaben sind zulässig. Keine pauschale `INSERT ... SELECT`-Übernahme aus `cards` verwenden. Vor App-Deployment die Anzahl und den exakten Abgleich erneut prüfen; nur aggregierte Ergebnisse dokumentieren.
 5. Erst danach den neuen App-Code freigeben. Eine erneute Sicherheitsprüfung muss sicherstellen, dass keine weiteren Root-Pfade, fremden Owner-Präfixe oder öffentlichen Buckets vorhanden sind. Bei unerwarteten Werten den Rollout stoppen und die Ursache untersuchen.
 
-Der bisherige SEC-01-HTTP-Test mit echten GoTrue-Sitzungen bestand lokal und in GitHub Actions vor dieser Quarantäneänderung. Die gemischte Sammelanfrage ist jetzt im Harness ergänzt; ihre vollständige Docker-Ausführung steht nach dieser Änderung noch aus. Die Tests verwenden künstliche Nutzer und private Test-Buckets. Sie belegen weder individuelle Freigaben der sechs historischen Bilder noch den Zustand produktiver Storage-Policies.
+Der SEC-01-HTTP-Test mit echten GoTrue-Sitzungen bestand nach der Quarantäneänderung lokal mit 9/9; vier GitHub-Checks waren vor dem Merge erfolgreich. Die Tests verwenden künstliche Nutzer und private Test-Buckets. Sie belegen keine individuelle Freigabe der sechs historischen Bilder. Die produktiven Bucket- und Rechtebefunde stammen aus dem separat bestätigten SQL-Postflight.
 
 Die folgende Abfrage liefert nur Berechtigungs- und Bestands-Flags. Sie eignet sich als lesender Preflight nach Anwendung der Migration:
 
