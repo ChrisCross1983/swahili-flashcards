@@ -1,3 +1,4 @@
+import { logTextUsage, textModel, structuredResponseText } from "@/lib/openai/textModel";
 import { aiTeachingResponseSchema } from "./aiSchemas";
 import { type AiTeachingResponse, validateAiTeachingResponse } from "./aiValidators";
 import { buildDeterministicExplanation, shouldUseExplanation } from "./hintQuality";
@@ -27,7 +28,8 @@ async function fetchTeachingResponse(input: AiTeachingInput, timeoutMs = 1000): 
             signal: controller.signal,
             headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
             body: JSON.stringify({
-                model: process.env.OPENAI_MODEL ?? "gpt-4o-mini",
+                model: textModel("coach"),
+                reasoning: { effort: "low" },
                 input: [
                     { role: "system", content: [{ type: "input_text", text: "You are a Swahili teacher giving corrective pedagogical feedback. Return JSON only." }] },
                     {
@@ -50,10 +52,13 @@ async function fetchTeachingResponse(input: AiTeachingInput, timeoutMs = 1000): 
         });
 
         if (!response.ok) return null;
-        const data = (await response.json()) as { output_text?: string };
-        if (!data.output_text) return null;
-        return JSON.parse(data.output_text) as AiTeachingResponse;
+        const data = await response.json();
+        logTextUsage("coach", data);
+        const rawText = structuredResponseText(data);
+        if (!rawText) return null;
+        return JSON.parse(rawText) as AiTeachingResponse;
     } catch {
+        if (controller.signal.aborted) console.info("[openai] coach timeout", { operation: "aiTeachingResponse", timeoutMs });
         return null;
     } finally {
         clearTimeout(timeout);

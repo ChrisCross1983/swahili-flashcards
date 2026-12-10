@@ -1,3 +1,4 @@
+import { logTextUsage, textModel } from "@/lib/openai/textModel";
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/api/auth";
 import type { ExplainedConcept } from "@/lib/cards/proposals";
@@ -200,6 +201,7 @@ async function callOpenAI(apiKey: string, payload: any) {
     });
 
     const data = await r.json().catch(() => null);
+    logTextUsage("chat", data);
     return { ok: r.ok, data };
 }
 
@@ -235,7 +237,7 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: "AI request failed" }, { status: 500 });
     }
 
-    const model = process.env.OPENAI_MODEL ?? "gpt-5-mini";
+    const model = textModel("chat");
 
     const basePayload = {
         model,

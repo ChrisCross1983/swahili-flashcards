@@ -52,3 +52,21 @@ describe("buildTeachingResponse", () => {
         expect(result).toEqual(fallback);
     });
 });
+
+it("keeps heuristic feedback when the selected model is unavailable, with one request", async () => {
+    process.env.OPENAI_API_KEY = "test";
+    vi.stubEnv("OPENAI_COACH_MODEL", "unavailable-test-model");
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 404 }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+        expect(await buildTeachingResponse({ task, expectedAnswer: "kitabu", learnerAnswer: "vitabu",
+            hintLevel: 0, wrongAttemptsOnCard: 1, fallback })).toEqual(fallback);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        const [endpoint, request] = fetchMock.mock.calls[0];
+        expect(endpoint).toBe("https://api.openai.com/v1/responses");
+        expect(JSON.parse(String(request?.body))).toMatchObject({ model: "unavailable-test-model",
+            reasoning: { effort: "low" }, text: { format: { strict: true, type: "json_schema" } } });
+    } finally {
+        vi.unstubAllEnvs();
+    }
+});

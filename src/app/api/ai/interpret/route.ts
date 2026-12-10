@@ -1,3 +1,4 @@
+import { logTextUsage, textModel } from "@/lib/openai/textModel";
 import { NextResponse } from "next/server";
 import { detectSaveIntent } from "@/lib/cards/proposals";
 import { requireUser } from "@/lib/api/auth";
@@ -79,6 +80,7 @@ async function callOpenAI(apiKey: string, payload: any) {
     });
 
     const data = await r.json().catch(() => null);
+    logTextUsage("interpret", data);
     return { ok: r.ok, status: r.status, data };
 }
 
@@ -453,7 +455,7 @@ export async function POST(req: Request) {
     }
 
     // reasoning-capable model (no temperature / top_p allowed)
-    const model = process.env.OPENAI_MODEL ?? "gpt-4o-mini";
+    const model = textModel("interpret");
     const recentHistory = chatHistory.slice(-3);
     const userPayload: Record<string, unknown> = {
         userMessage,

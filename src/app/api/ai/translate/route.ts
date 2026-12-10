@@ -1,3 +1,4 @@
+import { logTextUsage, textModel } from "@/lib/openai/textModel";
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/api/auth";
 
@@ -53,6 +54,7 @@ async function callOpenAI(apiKey: string, payload: any) {
     });
 
     const data = await r.json().catch(() => null);
+    logTextUsage("translate", data);
     return { ok: r.ok, status: r.status, data };
 }
 
@@ -126,7 +128,7 @@ export async function POST(req: Request) {
     }
 
     // safer default (override via env)
-    const model = process.env.OPENAI_MODEL ?? "gpt-4o-mini";
+    const model = textModel("translate");
 
     const payload = {
         model,

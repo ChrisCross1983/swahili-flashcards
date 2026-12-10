@@ -1,3 +1,4 @@
+import { logTextUsage, textModel, structuredResponseText } from "@/lib/openai/textModel";
 import { isHighQualityExample } from "./contentQuality";
 import { classifyAnswerIntent } from "./eval/classify";
 import { computeSimilarityScore, normalizeText } from "./eval/similarity";
@@ -136,7 +137,8 @@ async function evaluateWithOpenAi(task: AiCoachTask, answer: string, timeoutMs =
                 Authorization: `Bearer ${apiKey}`,
             },
             body: JSON.stringify({
-                model: process.env.OPENAI_MODEL ?? "gpt-4o-mini",
+                model: textModel("coach"),
+                reasoning: { effort: "low" },
                 input: [
                     {
                         role: "system",
@@ -183,8 +185,10 @@ async function evaluateWithOpenAi(task: AiCoachTask, answer: string, timeoutMs =
         });
         const response = await Promise.race([fetchPromise, timeoutPromise]);
         if (!response || !("ok" in response) || !response.ok) return null;
-        const data = (await response.json()) as { output_text?: string };
-        return data.output_text ? JSON.parse(data.output_text) as AiEvalPayload : null;
+        const data = await response.json();
+        logTextUsage("coach", data);
+        const rawText = structuredResponseText(data);
+        return rawText ? JSON.parse(rawText) as AiEvalPayload : null;
     } catch {
         return null;
     }

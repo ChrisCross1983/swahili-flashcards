@@ -137,3 +137,29 @@ from current-parity WER and win-rate decisions.
 ### AI illustrations
 
 The server uses `POST /v1/images/generations` with `gpt-image-2.5-flare` by default. Set `OPENAI_IMAGE_MODEL` to another model supported by the Images API for the account when needed. `OPENAI_API_KEY` is required. The endpoint returns a temporary WebP data URL; only accepting the preview and then saving the card uploads it to card storage. Provider failures are logged server-side with status, error code/type, model, and request ID, without the prompt or API key. A per-user in-memory guard allows 12 dispatched image requests per hour; local and OpenAI rate limits have distinct error codes and `Retry-After` headers.
+
+### Modellwahl für Chat und Lernaufgaben
+
+Im privaten Betrieb gilt `OPENAI_MODEL=gpt-6-luna`. Optional überschreibt ein
+nichtleerer Wert in `OPENAI_CHAT_MODEL`, `OPENAI_INTERPRET_MODEL`,
+`OPENAI_SHORT_TRANSLATION_MODEL`, `OPENAI_COACH_MODEL` oder
+`OPENAI_ENRICHMENT_MODEL` den globalen Wert für genau diesen Bereich.
+Ohne beide Werte gilt Luna. Für ein späteres Qualitätsprofil könnte nach
+Sprachprüfung beispielsweise nur der Coach auf `gpt-6.1-terra`
+wechseln. Das erfordert eine ausdrückliche Konfigurationsentscheidung.
+Die Spezialmodelle haben eigene Einstellungen.
+
+`node scripts/compare-text-models.mjs gpt-6-luna gpt-5-mini` zeigt den Umfang
+und die Kostenschätzung ohne Netzwerkzugriff. Erst nach Freigabe mit
+`--live` und lokal gesetztem `OPENAI_API_KEY` ausführen. Nach Abschaltung von
+GPT-5 Mini dessen Argument entfernen. Terra nur nach Freigabe ergänzen.
+Der Vergleich nutzt drei synthetische Aufgaben je Modell, Standardpreise ohne
+Rabatte und keinen Datenbankzugang. Antworten auf korrekte Formen, natürliche
+Sprache und vollständige deutsche Erklärungen prüfen. Die Latenzen auch mit
+den knappen Zeitlimits von Task Designer und Coach vergleichen.
+
+Der Live-Vergleich prüft zuerst den Modellzugriff, dann höchstens drei Aufgaben
+mit je 500 Ausgabetokens. Unbekannte Preise erscheinen als unbekannt.
+PASS im Feld task bestätigt die angeforderte Wortform. FULL_PHRASE kennzeichnet
+die vollständige Phrase anstelle des Lückenworts. REVIEW benötigt Sichtprüfung.
+Für die fachliche Bewertung auch bei PASS die Erklärung lesen.
