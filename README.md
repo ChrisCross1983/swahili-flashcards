@@ -1,5 +1,12 @@
 This is a [Next.js](https://nextjs.org) app for a Swahili flashcard trainer.
 
+## Entwicklungsgrundsätze
+
+- Ursachen beheben und Auswirkungen auf die gesamte App prüfen; abgeschlossene Arbeiten und bestehende Abläufe respektieren.
+- Die einfachste nachhaltige Lösung wählen und Änderungen klar voneinander abgrenzen. Sprachqualität, Funktionen und UX erhalten.
+- Security, Datenschutz und Datenintegrität bei jeder Änderung wahren; realitätsnahe automatisierte Regressionstests ergänzen.
+- Bedienung für Christian verständlich halten und unnötige manuelle Schritte vermeiden.
+
 ## Getting Started
 
 First, run the development server:
@@ -23,7 +30,8 @@ You can start editing the app by modifying files under `src/app`. The page auto-
 Supabase schema documentation lives in:
 
 - `docs/supabase-schema.md`
-- `docs/OPEN-SECURITY-FINDINGS.md` – offene Security- und Datenintegritätsbefunde
+- `docs/OPEN-SECURITY-FINDINGS.md` – Security- und Datenintegritätsbefunde samt Abschlussstatus
+- `docs/QA-01-PRODUCTION-SMOKE.md` – lesende Produktions-Smoketests
 - `supabase/migrations/`
 
 The migration folder currently contains only repository-backed baseline SQL. The
@@ -40,8 +48,10 @@ Required Supabase-related environment variables:
 
 Never commit secret values. API routes currently authenticate users with the
 cookie/anon client and then use a service-role client for most database work.
-Tenant isolation therefore depends on explicit `owner_key = user.id` filters in
-server routes; planned RLS policies are documented but not automatically applied.
+Tenant isolation in service-role server routes depends on explicit
+`owner_key = user.id` filters; the service role bypasses RLS. Owner-scoped RLS
+for client access and the SEC-01 media restrictions are versioned in migrations.
+Production verification is recorded in `docs/SEC-01-MEDIA-ROLLOUT.md`.
 
 ## Learn More
 

@@ -2,17 +2,17 @@
 
 Dieses Dokument ist das dauerhafte Backlog für noch nicht abgeschlossene Sicherheits- und Datenintegritätsbefunde. Es enthält ausschließlich aggregierte Ergebnisse und keine Benutzer-IDs, Kartentexte, Tokens oder privaten Storage-Pfade.
 
-Stand: 03.12.2026
+Stand: 10.12.2026
 
 ## Statusübersicht
 
 | ID | Kurzbeschreibung | Status | Schweregrad | Entdeckt |
 |---|---|---|---|---|
-| SEC-01 | Fremde Medienpfade in eigenen Karten können den Service-Role-Signer erreichen | **CODEFIX VORBEREITET; ISOLIERTE ZWEI-BENUTZER-TESTS BESTANDEN; PRODUKTIVER ROLLOUT OFFEN** | Hoch | 03.12.2026 |
+| SEC-01 | Fremde Medienpfade in eigenen Karten können den Service-Role-Signer erreichen | **CLOSED – produktiv verifiziert** | Hoch | 03.12.2026 |
 | FINDING-001 | Verwaiste AI-Datensätze | **OFFEN** | Niedrig | 30.11.2026 |
 | FINDING-002 | Karten ohne gültigen Auth-Besitzer | **OFFEN** | Mittel | 30.11.2026 |
 | FINDING-003 | Storage-Objekte ohne gültigen Owner-Pfad | **IN PRÜFUNG** | Niedrig | 30.11.2026 |
-| FINDING-004 | Abweichende Karten-Bildpfade | **WEITGEHEND GEKLÄRT** | Mittel | 30.11.2026 |
+| FINDING-004 | Abweichende Karten-Bildpfade | **SECHS BILDER IN QUARANTÄNE; EIGENTÜMERSCHAFT UNGEKLÄRT** | Mittel | 30.11.2026 |
 | FINDING-005 | Übermäßige EXECUTE-Berechtigungen für `trainer_setup_counts` | **BEHOBEN (Datenbankebene)** | Niedrig | 30.11.2026 |
 | FINDING-006 | Übermäßige Default-Privileges im Schema `public` | **TEILWEISE BEHOBEN** | Mittel | 30.11.2026 |
 | MIGRATION-HISTORY | Kartenformat- und Security-Migration registriert | **ABGESCHLOSSEN** | Hinweis | 30.11.2026 |
@@ -20,13 +20,14 @@ Stand: 03.12.2026
 
 Statusdefinitionen:
 
+- **CLOSED:** Produktive Behebung und die vorgesehenen positiven und negativen Sicherheitsprüfungen sind bestätigt.
 - **OFFEN:** Analyse oder Folgemaßnahme steht aus.
 - **IN PRÜFUNG:** Untersuchung läuft; Ursache oder sichere Maßnahme ist noch nicht abschließend bestätigt.
 - **WEITGEHEND GEKLÄRT:** Die Datenabweichung ist überwiegend erklärt; eine klar benannte Verifikation steht noch aus.
 - **TEILWEISE BEHOBEN:** Der bestätigte produktive Teilbefund wurde nur teilweise korrigiert; klar abgegrenzte Restprüfungen oder Härtungen stehen aus.
 - **BEHOBEN:** Produktiver Risikozustand wurde beseitigt und verifiziert. Offene Dokumentations- oder Migrationsnacharbeiten bleiben ausdrücklich aufgeführt.
 
-Schweregrade bewerten das bestätigte Risiko, nicht allein die Anzahl betroffener Datensätze. Keiner der Befunde belegt derzeit einen tatsächlich ausgeführten Cross-User-Zugriff oder eine öffentliche Datenoffenlegung. SEC-01 weist einen ausnutzbaren Codepfad für einen bekannten fremden Medienpfad nach; isolierte Zwei-Benutzer-Laufzeittests sind bestanden; der produktive Rollout und die Legacy-Freigaben stehen aus. Korrektur und Freigabevoraussetzungen: [SEC-01-MEDIA-ROLLOUT.md](SEC-01-MEDIA-ROLLOUT.md).
+Schweregrade bewerten das bestätigte Risiko, nicht allein die Anzahl betroffener Datensätze. Keiner der Befunde belegt derzeit einen tatsächlich ausgeführten Cross-User-Zugriff oder eine öffentliche Datenoffenlegung. SEC-01 wurde am 09.12.2026 laut Christians Abschlussbefund mit Migration und App-Code produktiv ausgerollt: SQL-Postflight 15/15, lokale HTTP-Tests 9/9, vier GitHub-Checks und neun manuelle Produktions-Funktionstests bestanden. Am 10.12.2026 bestätigte Christian zusätzlich QA-01 gegen die produktive Medienroute mit **PASS 5/5**, ohne FAIL, BLOCKED oder SKIP: anonym 401, eigene signierte Medien, Cross-Owner-Sperre, Legacy-Quarantäne und gemischte Anfrage. Die Zuordnung der Domain zu Commit `f9ae75a` wurde vom Runner nicht unabhängig verifiziert. Sechs Legacy-Bilder bleiben ohne Freigabe in Quarantäne. Details: [SEC-01-MEDIA-ROLLOUT.md](SEC-01-MEDIA-ROLLOUT.md) und [QA-01-PRODUCTION-SMOKE.md](QA-01-PRODUCTION-SMOKE.md).
 
 ## FINDING-001 – Verwaiste AI-Datensätze
 
@@ -118,7 +119,7 @@ Historische Test- oder Legacy-Daten sind möglich. Diese Ursache ist nicht bewie
 
 ## FINDING-004 – Abweichende Karten-Bildpfade
 
-**Status:** WEITGEHEND GEKLÄRT – gezielter Laufzeittest offen
+**Status:** Sechs Bilder in Quarantäne; ursprüngliche Eigentümerschaft ungeklärt
 **Schweregrad:** Mittel – Abweichung von der aktuellen Owner-Pfad-Invariante; keine unautorisierte Medienausgabe nachgewiesen
 **Entdeckt:** 30.11.2026
 
@@ -127,18 +128,17 @@ Historische Test- oder Legacy-Daten sind möglich. Diese Ursache ist nicht bewie
 - Sechs `cards.image_path`-Einträge entsprechen nicht dem erwarteten `owner_key`-Präfix.
 - Alle sechs Einträge verwenden das Legacy-Hauptverzeichnisformat.
 - Die sechs zugehörigen Storage-Objekte existieren.
-- Der bestehende Anwendungscode unterstützt bekannte Legacy-Bilder.
+- Der aktuelle SEC-01-Signer gibt Root-Bilder nur nach exakter Einzelautorisierung frei; produktiv sind 0 von 6 autorisiert.
 - Die sechs Einträge entsprechen den sechs noch durch `cards.image_path` referenzierten Objekten aus FINDING-003.
 
-### Noch zu verifizierende Annahme
+### Sicherheitsentscheidung
 
-Die statische Legacy-Kompatibilität und bestehende Owner-Prüfungen sprechen für eine weiterhin autorisierte Medienanzeige. Das tatsächliche Laufzeitverhalten wurde für diese sechs Objekte noch nicht gezielt verifiziert.
+Die damalige Uploadroute verwendete die Service Role ohne Nutzerprüfung; der Kartenpfad war im damaligen API-Request manipulierbar. Storage-`owner_id = NULL` und heutiger `cards.owner_key` beweisen die ursprüngliche Bild-Eigentümerschaft nicht. Deshalb bleiben alle sechs Bilder ohne Einzelautorisierung in Quarantäne.
 
 ### Nächste Aktionen
 
-- Mit einem gezielten Laufzeittest die Owner-Prüfungen und tatsächliche Medienanzeige der Legacy-Bilder verifizieren.
-- Dabei insbesondere Lesen, Signieren, Ersetzen und Löschen unter autorisiertem und fremdem Benutzerkontext prüfen.
-- Keine Medienpfade automatisch ändern.
+- Nur bei unabhängiger fachlicher Bestätigung eine exakte Karte-Owner-Pfad-Zuordnung einzeln freigeben; andernfalls Quarantäne beibehalten.
+- Keine Medienpfade oder Storage-Objekte automatisch ändern.
 
 ### Audit-Referenz
 
