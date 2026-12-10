@@ -2,13 +2,13 @@
 
 Dieses Dokument ist das dauerhafte Backlog für noch nicht abgeschlossene Sicherheits- und Datenintegritätsbefunde. Es enthält ausschließlich aggregierte Ergebnisse und keine Benutzer-IDs, Kartentexte, Tokens oder privaten Storage-Pfade.
 
-Stand: 09.12.2026
+Stand: 10.12.2026
 
 ## Statusübersicht
 
 | ID | Kurzbeschreibung | Status | Schweregrad | Entdeckt |
 |---|---|---|---|---|
-| SEC-01 | Fremde Medienpfade in eigenen Karten können den Service-Role-Signer erreichen | **REMEDIATED – Production verified, negative live API tests pending** | Hoch | 03.12.2026 |
+| SEC-01 | Fremde Medienpfade in eigenen Karten können den Service-Role-Signer erreichen | **CLOSED – produktiv verifiziert** | Hoch | 03.12.2026 |
 | FINDING-001 | Verwaiste AI-Datensätze | **OFFEN** | Niedrig | 30.11.2026 |
 | FINDING-002 | Karten ohne gültigen Auth-Besitzer | **OFFEN** | Mittel | 30.11.2026 |
 | FINDING-003 | Storage-Objekte ohne gültigen Owner-Pfad | **IN PRÜFUNG** | Niedrig | 30.11.2026 |
@@ -20,14 +20,14 @@ Stand: 09.12.2026
 
 Statusdefinitionen:
 
-- **REMEDIATED – Production verified, negative live API tests pending:** Produktive Behebung und positive Verifikation bestätigt; zusätzliche negative Live-API-Tests stehen als eigener Nachweis noch aus.
+- **CLOSED:** Produktive Behebung und die vorgesehenen positiven und negativen Sicherheitsprüfungen sind bestätigt.
 - **OFFEN:** Analyse oder Folgemaßnahme steht aus.
 - **IN PRÜFUNG:** Untersuchung läuft; Ursache oder sichere Maßnahme ist noch nicht abschließend bestätigt.
 - **WEITGEHEND GEKLÄRT:** Die Datenabweichung ist überwiegend erklärt; eine klar benannte Verifikation steht noch aus.
 - **TEILWEISE BEHOBEN:** Der bestätigte produktive Teilbefund wurde nur teilweise korrigiert; klar abgegrenzte Restprüfungen oder Härtungen stehen aus.
 - **BEHOBEN:** Produktiver Risikozustand wurde beseitigt und verifiziert. Offene Dokumentations- oder Migrationsnacharbeiten bleiben ausdrücklich aufgeführt.
 
-Schweregrade bewerten das bestätigte Risiko, nicht allein die Anzahl betroffener Datensätze. Keiner der Befunde belegt derzeit einen tatsächlich ausgeführten Cross-User-Zugriff oder eine öffentliche Datenoffenlegung. SEC-01 wurde am 09.12.2026 laut Christians Abschlussbefund mit Migration und App-Code produktiv ausgerollt: SQL-Postflight 15/15, lokale HTTP-Tests 9/9, vier GitHub-Checks und neun manuelle Produktions-Funktionstests bestanden. Zusätzliche negative Live-API-Tests wurden mangels geeigneter autorisierter Testsitzungen nicht durchgeführt und bleiben ein offener Verifikationspunkt. Sechs Legacy-Bilder bleiben ohne Freigabe in Quarantäne. Details: [SEC-01-MEDIA-ROLLOUT.md](SEC-01-MEDIA-ROLLOUT.md).
+Schweregrade bewerten das bestätigte Risiko, nicht allein die Anzahl betroffener Datensätze. Keiner der Befunde belegt derzeit einen tatsächlich ausgeführten Cross-User-Zugriff oder eine öffentliche Datenoffenlegung. SEC-01 wurde am 09.12.2026 laut Christians Abschlussbefund mit Migration und App-Code produktiv ausgerollt: SQL-Postflight 15/15, lokale HTTP-Tests 9/9, vier GitHub-Checks und neun manuelle Produktions-Funktionstests bestanden. Am 10.12.2026 bestätigte Christian zusätzlich QA-01 gegen die produktive Medienroute mit **PASS 5/5**, ohne FAIL, BLOCKED oder SKIP: anonym 401, eigene signierte Medien, Cross-Owner-Sperre, Legacy-Quarantäne und gemischte Anfrage. Die Zuordnung der Domain zu Commit `f9ae75a` wurde vom Runner nicht unabhängig verifiziert. Sechs Legacy-Bilder bleiben ohne Freigabe in Quarantäne. Details: [SEC-01-MEDIA-ROLLOUT.md](SEC-01-MEDIA-ROLLOUT.md) und [QA-01-PRODUCTION-SMOKE.md](QA-01-PRODUCTION-SMOKE.md).
 
 ## FINDING-001 – Verwaiste AI-Datensätze
 

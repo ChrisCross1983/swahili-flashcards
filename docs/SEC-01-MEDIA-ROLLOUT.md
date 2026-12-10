@@ -1,6 +1,6 @@
 # SEC-01: Medienautorisierung und sichere Freigabe
 
-**Status: REMEDIATED – Production verified, negative live API tests pending.** Am 09.12.2026 von Christian bestätigt: SEC-01-Migration installiert; SQL-Postflight 15/15, lokale HTTP-Tests 9/9, vier GitHub-Checks und neun manuelle Produktions-Funktionstests erfolgreich. Vercel Production `f9ae75a` auf `main` ist Ready / Current. Sechs historische Root-Bilder bleiben ohne Legacy-Autorisierung in Quarantäne. Zusätzliche negative Live-API-Tests wurden mangels geeigneter autorisierter Testsitzungen nicht durchgeführt; dies bleibt ein offener Verifikationspunkt. Die nachfolgenden Abschnitte dokumentieren den ursprünglichen Rollout und sind keine Aufforderung zu einem weiteren Migrationslauf.
+**Status: CLOSED – produktiv verifiziert am 10.12.2026 (von Christian bestätigt).** SEC-01-Migration installiert; SQL-Postflight 15/15, lokale HTTP-Tests 9/9, vier GitHub-Checks und neun manuelle Produktions-Funktionstests erfolgreich. QA-01 bestand anschließend gegen `https://swahili-flashcards.vercel.app` mit **PASS 5/5** einschließlich anonymer, Cross-Owner-, Legacy- und gemischter Medienanfrage. Vercel Production meldete `f9ae75a` auf `main` als Ready / Current; die Commit-Zuordnung wurde vom QA-Runner nicht unabhängig verifiziert. Sechs historische Root-Bilder bleiben ohne Legacy-Autorisierung in Quarantäne. Die nachfolgenden Abschnitte dokumentieren den ursprünglichen Rollout und sind keine Aufforderung zu einem weiteren Migrationslauf.
 
 ## Ursache und Schutz
 

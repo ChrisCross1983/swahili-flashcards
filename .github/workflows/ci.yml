@@ -38,4 +38,5 @@ jobs:
       - run: node scripts/check-migrations.mjs
       - run: npx tsc --noEmit
       - run: npm test
+      - run: npm run test:production:unit
       - run: npm run build
