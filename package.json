@@ -13,7 +13,7 @@
     "test": "vitest run",
     "test:sec01": "node scripts/test-sec01.mjs",
     "test:production": "node scripts/production-smoke.mjs",
-    "test:production:unit": "node --test scripts/production-smoke.test.mjs",
+    "test:production:unit": "node --test scripts/production-smoke.test.mjs scripts/grade-text-lesson.test.mjs",
     "test:watch": "vitest"
   },
   "dependencies": {

@@ -1,3 +1,4 @@
+import { logTextUsage, textModel, structuredResponseText } from "@/lib/openai/textModel";
 import type { CardPedagogicalProfile } from "./cardInterpreter";
 import type { LearnerCardState } from "./learnerModel";
 import { aiTaskDesignerSchema } from "./aiSchemas";
@@ -27,7 +28,8 @@ async function fetchAiTaskDesign(input: AiTaskDesignerInput, timeoutMs = 1000): 
             signal: controller.signal,
             headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
             body: JSON.stringify({
-                model: process.env.OPENAI_MODEL ?? "gpt-4o-mini",
+                model: textModel("coach"),
+                reasoning: { effort: "low" },
                 input: [
                     { role: "system", content: [{ type: "input_text", text: "You are a Swahili teaching strategist. Return only valid JSON. Pick a pedagogically suitable task now, not a fixed template." }] },
                     {
@@ -51,10 +53,13 @@ async function fetchAiTaskDesign(input: AiTaskDesignerInput, timeoutMs = 1000): 
         });
 
         if (!response.ok) return null;
-        const data = (await response.json()) as { output_text?: string };
-        if (!data.output_text) return null;
-        return JSON.parse(data.output_text) as AiTaskDesign;
+        const data = await response.json();
+        logTextUsage("coach", data);
+        const rawText = structuredResponseText(data);
+        if (!rawText) return null;
+        return JSON.parse(rawText) as AiTaskDesign;
     } catch {
+        if (controller.signal.aborted) console.info("[openai] coach timeout", { operation: "aiTaskDesigner", timeoutMs });
         return null;
     } finally {
         clearTimeout(timeout);

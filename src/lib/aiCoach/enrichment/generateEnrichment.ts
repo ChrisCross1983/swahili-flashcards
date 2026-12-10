@@ -1,3 +1,4 @@
+import { logTextUsage, textModel, structuredResponseText } from "@/lib/openai/textModel";
 import { isHighQualityExample } from "../contentQuality";
 
 export type EnrichmentCardInput = {
@@ -91,7 +92,8 @@ async function generateWithAi(card: EnrichmentCardInput): Promise<Partial<CardEn
     if (!apiKey) return null;
 
     const payload = {
-        model: process.env.OPENAI_MODEL ?? "gpt-4o-mini",
+        model: textModel("enrichment"),
+        reasoning: { effort: "low" },
         input: [
             {
                 role: "system",
@@ -137,7 +139,7 @@ async function generateWithAi(card: EnrichmentCardInput): Promise<Partial<CardEn
                                     de: { type: "string" },
                                     tags: { type: "array", items: { type: "string" } },
                                 },
-                                required: ["sw", "de"],
+                                required: ["sw", "de", "tags"],
                             },
                         },
                         mnemonic: { type: ["string", "null"] },
@@ -160,8 +162,10 @@ async function generateWithAi(card: EnrichmentCardInput): Promise<Partial<CardEn
 
     if (!response.ok) return null;
 
-    const data = (await response.json()) as { output_text?: string };
-    const raw = data.output_text?.trim();
+    const data = await response.json();
+    logTextUsage("enrichment", data);
+    const rawText = structuredResponseText(data);
+    const raw = rawText.trim();
     if (!raw) return null;
 
     try {
