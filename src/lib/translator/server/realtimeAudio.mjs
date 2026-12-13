@@ -1,7 +1,17 @@
 import WebSocket from "ws";
 
 export const byteLimit = 48000 * 45;
-export class ComparisonError extends Error {}
+export class ComparisonError extends Error {
+    constructor(category, diagnostics = {}) {
+        super(category);
+        this.category = category;
+        this.diagnostics = diagnostics;
+    }
+}
+
+function safeEventId(value) {
+    return typeof value === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(value) ? value : null;
+}
 
 export function wav(pcm, limit = byteLimit) {
     if (!pcm.length || pcm.length % 2 || pcm.length > limit) throw new ComparisonError("invalid_pcm");
@@ -35,22 +45,33 @@ export function realtime({ model, key, text, instructions, speed, maxBytes = byt
         let reportedModel = null, firstAudioMs = null, transcript = null, bytes = 0, phase = "created", audioDone = false;
         const chunks = [];
         const send = event => ws.send(JSON.stringify(event));
+        let lastEventType = null, lastEventId = null;
         const finish = (error, result) => {
             if (phase === "closed") return;
             phase = "closed";
             signal.removeEventListener("abort", abort);
             ws.off("message", message);
             ws.terminate();
-            if (error) reject(new ComparisonError(error)); else resolve(result);
+            if (error) reject(new ComparisonError(error, result)); else resolve(result);
         };
         const abort = () => finish("timeout_or_abort");
         const message = raw => {
+            let e;
             try {
-                const e = JSON.parse(raw);
+                e = JSON.parse(raw);
+            } catch {
+                return finish("invalid_json_event", { phase, eventType: null, eventId: null });
+            }
+            lastEventType = typeof e?.type === "string" ? e.type : null;
+            lastEventId = safeEventId(e?.event_id);
+            try {
                 if (e.type === "error") {
-                    const code = e.error?.code;
-                    const known = ["model_not_found", "invalid_value", "unknown_parameter", "rate_limit_exceeded", "insufficient_quota"];
-                    return finish(known.includes(code) ? "realtime_" + code : "realtime_api_error");
+                    return finish("provider_error", {
+                        phase, eventType: lastEventType, eventId: lastEventId,
+                        providerCode: typeof e.error?.code === "string" ? e.error.code.slice(0, 80) : null,
+                        providerType: typeof e.error?.type === "string" ? e.error.type.slice(0, 80) : null,
+                        parameter: typeof e.error?.param === "string" ? e.error.param.slice(0, 80) : null,
+                    });
                 }
                 if (phase === "created" && e.type === "session.created") {
                     reportedModel = e.session.model ?? null;
@@ -77,11 +98,20 @@ export function realtime({ model, key, text, instructions, speed, maxBytes = byt
                         finish(null, { pcm: Buffer.concat(chunks), reportedModel, firstAudioMs, transcript, usage: checkedUsage(e.response.usage) });
                     }
                 }
-            } catch { finish("invalid_event"); }
+            } catch (error) {
+                finish("event_handler_error", {
+                    phase, eventType: lastEventType, eventId: lastEventId,
+                    errorType: error instanceof Error ? error.name : "UnknownError",
+                });
+            }
         };
         ws.on("message", message);
-        ws.on("error", () => finish("websocket_error"));
-        ws.once("close", () => finish("connection_closed"));
+        ws.on("error", error => finish("websocket_error", {
+            phase, eventType: lastEventType, eventId: lastEventId,
+            errorType: error instanceof Error ? error.name : "UnknownError",
+            handshakeStatus: Number.isInteger(ws._req?.res?.statusCode) ? ws._req.res.statusCode : null,
+        }));
+        ws.once("close", (code) => finish("connection_closed", { phase, closeCode: code }));
         signal.addEventListener("abort", abort, { once: true });
     });
 }

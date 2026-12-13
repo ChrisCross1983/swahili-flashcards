@@ -18,8 +18,21 @@ export async function synthesizeRealtime(key: string, text: string, instructions
             ttsOpenAiTimeToFirstByteMs: audio.firstAudioMs };
         return new Response(bytes, { headers: { "Content-Type": "audio/wav", "X-Synthesis-Metadata": JSON.stringify(metadata) } });
     } catch (error) {
-        console.warn("[translator] realtime speech failed", { category: signal?.aborted ? "user_abort" : timeout.aborted ? "timeout" :
-            error instanceof ComparisonError ? error.message : "transport" });
+        const upstream = error instanceof ComparisonError ? error.diagnostics : {};
+        console.warn("[translator] realtime speech failed", {
+            phase: upstream.phase ?? "websocket",
+            category: signal?.aborted ? "user_abort" : timeout.aborted ? "timeout" :
+                error instanceof ComparisonError ? error.category : "transport",
+            model: speechModel,
+            ...(upstream.eventType ? { eventType: upstream.eventType } : {}),
+            ...(upstream.eventId ? { eventId: upstream.eventId } : {}),
+            ...(upstream.providerCode ? { providerCode: upstream.providerCode } : {}),
+            ...(upstream.providerType ? { providerType: upstream.providerType } : {}),
+            ...(upstream.parameter ? { parameter: upstream.parameter } : {}),
+            ...(upstream.closeCode !== undefined ? { closeCode: upstream.closeCode } : {}),
+            ...(upstream.handshakeStatus !== undefined ? { handshakeStatus: upstream.handshakeStatus } : {}),
+            ...(upstream.errorType ? { errorType: upstream.errorType } : {}),
+        });
         throw error;
     }
 }
