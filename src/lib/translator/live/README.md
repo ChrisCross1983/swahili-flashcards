@@ -8,7 +8,7 @@ zentrale Konstante `LIVE_PIPELINE` wählt explizit `v1` oder `v2`; Standard ist
 
 V2 verwendet genau eine authoritative Source-Pipeline:
 
-`Mikrofon → gpt-live-transcribe → Terra-Sprachklassifikation → Terra-Übersetzung → gpt-4o-mini-tts`
+`Mikrofon → gpt-live-transcribe → Terra-Sprachklassifikation → Terra-Übersetzung → gpt-realtime-2.1-mini`
 
 Die authentifizierte Route `/api/translator/live/v2/session` erstellt genau ein
 kurzlebiges Secret für eine allgemeine Realtime-Session vom Typ
@@ -28,7 +28,7 @@ Erkennung gewinnt. `unknown` wird nicht übersetzt.
 
 Die Übersetzung verwendet den unveränderten strikten Interpreter-Prompt des
 klassischen Translators mit `gpt-5.6-terra`. Die Sprachausgabe verwendet dessen
-Stimme und `gpt-4o-mini-tts`; das lokale Tempo liegt zwischen 0,8x und 1,2x.
+Stimme und `gpt-realtime-2.1-mini`; das lokale Tempo liegt zwischen 0,8x und 1,2x.
 Während TTS und Playback bleibt die MediaStream-Session bestehen, der Mikrofon-
 Track ist jedoch deaktiviert. Dadurch kann die App-Ausgabe keinen neuen Turn
 committen. Nach Playback-Ende wird derselbe Track sofort wieder aktiviert.
@@ -139,3 +139,66 @@ Translation-Sessions unterstützen kein freies Instructions-Feld. Das ist beabsi
 - Projektzugriff auf `gpt-realtime-translate`, `gpt-realtime-whisper` und `gpt-5.6-terra`
 - HTTPS beziehungsweise `localhost` für Mikrofonzugriff
 - Browser mit WebRTC, Web Audio und `MediaRecorder` (aktuelle Safari-/iOS-, Chrome- oder Edge-Version)
+
+## Produktionsfreigabe der Sprachausgabe (AP-01.3b)
+
+Classic und Live-V2 rufen die authentifizierte Route `/api/translator/speech`
+auf. Der Server entscheidet über den Anbieter. Browser speichern Stimme
+(Alloy oder Marin) und Tempo je Konto auf dem Gerät. Erster Standard ist
+Alloy bei 0,85×. Das Tempo wird beim Anbieter angewendet.
+
+Der Realtime-Adapter prüft Abschlussstatus, Audio-Endereignis und den
+normalisierten Wortlaut des Ausgabetranskripts vor der WAV-Auslieferung.
+Unterschiedliche Zahlenschreibweisen können zu einem konservativen Abbruch
+führen. Eine akustische Qualitätsprüfung bleibt erforderlich. Pro Teil gelten
+52 s Zeitlimit und maximal 4,2 MB PCM. Der Client teilt längere Texte an
+Sprachgrenzen und fügt die WAV-Nutzdaten vor der Wiedergabe zusammen.
+Auf iPhone deshalb auch Zeit bis zum ersten hörbaren Satz und Speicherbedarf
+prüfen. Reasoning-Minimierung ist eine spätere messbare Optimierung. AP-09
+übernimmt die weitere Überwachung der Modelllaufzeiten.
+
+Für diese einzelne Node-Route aktiviert `vercel.json` die Weitergabe von
+Clientabbrüchen. In der Preview bei Abbruch vor dem ersten Audio prüfen,
+ob die Synthese beendet wird. [Vercel Functions API](https://vercel.com/docs/functions/functions-api-reference#cancel-requests)
+
+**Preview und anschließend Produktion** (jeweils nach Freigabe für echte
+Modellaufrufe, mit synthetischen Texten und ohne Speichern von Karten):
+
+Preview verwendet die produktive Supabase-Datenbank. Eine frische
+Browsersitzung mit einem autorisierten Konto verwenden, Diagnosedatenfreigabe
+ausgeschaltet lassen und kein Feedback absenden.
+
+1. Auf Desktop und iPhone/Safari Classic öffnen. DE → SW mit „Guten Morgen.
+   Bitte bring mir Trinkwasser.“ und SW → DE mit „Jana tulikwenda sokoni.
+   Kesho tutarudi tena.“ prüfen. Den tatsächlich angezeigten Zieltext mit
+   dem gesprochenen Wortlaut vergleichen.
+2. Mit „Ramona anaishi Arusha. Tutakutana tarehe kumi na tano.“ Namen,
+   Zahlen, Betonung und Satzende hören. Bei 0,85 pausieren, fortsetzen,
+   stoppen und erneut abspielen. Gleiche Einstellung muss den Cache nutzen.
+   Auf Marin und 1,0 wechseln, neu laden und Einstellungen kontrollieren.
+3. In Live-V2 denselben kurzen Wechsel durchführen. Während der Wiedergabe
+   stoppen und den nächsten Turn sprechen. Im lokalen Report Stimme, Modell
+   und Dauer prüfen. Bei Netzabbruch während TTS muss die fertige Übersetzung
+   sichtbar bleiben. Keine sensiblen Gespräche für Testberichte verwenden.
+4. In Classic DE → SW folgenden Text sprechen, dabei den zweiten Satz
+   viermal anschließen: „Heute planen wir unseren Besuch. Morgen fahren wir
+   gemeinsam nach Arusha, kaufen auf dem Markt frisches Gemüse und bringen
+   unseren Gästen am Abend das Essen nach Hause.“ Satzübergang, vollständiges
+   Ende und Stop während der Erzeugung prüfen. Die AP-Branch-Preview
+   aktiviert dafür denselben First-Sentence-Pfad wie Production/main.
+   Der automatisierte Langtext-Test prüft zusätzlich die WAV-Zusammensetzung.
+
+
+Vor der Produktionsfreigabe müssen Node-22-CI, der isolierte SEC-01-Test
+und die Preview-Prüfung auf Desktop und iPhone erfolgreich sein. Bei
+abweichendem Wortlaut, abgeschnittenem Audio, fehlender Übersetzung nach
+Abbruch oder wiederholtem Zeitlimit die Freigabe anhalten.
+
+Der Standard benötigt nur den vorhandenen serverseitigen OPENAI_API_KEY.
+Für eine bewusste Rückkehr vor dem 06.01.2027 auf dem gewählten Deployment
+NEXT_PUBLIC_TRANSLATOR_TTS_MODE=legacy setzen und neu bauen. Für Realtime
+diesen Override entfernen und neu bauen. Für reinen Textbetrieb
+TRANSLATOR_TTS_DISABLED=true setzen und das Ziel neu deployen. Nach der
+Abschaltung des Speech-Modells nur letztere Rückfalloption verwenden.
+Azure erfordert später einen eigenen explizit gewählten Adapter und eine
+separate Qualitäts- und Datenschutzfreigabe.

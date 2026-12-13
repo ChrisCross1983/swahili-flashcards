@@ -153,6 +153,10 @@ export class LiveV2Client {
     return this.snapshot;
   }
 
+  private voice: import("../../speechConfig").SpeechVoice = "alloy";
+
+  setVoice(voice: import("../../speechConfig").SpeechVoice) { this.voice = voice; }
+
   setTtsSpeed(speed: number) {
     if (!isLiveV2TtsSpeed(speed)) return false;
     this.update({ ttsSpeed: speed });
@@ -444,16 +448,17 @@ export class LiveV2Client {
         translation.translatedText,
         targetLanguage,
         this.snapshot.ttsSpeed,
-        { signal: this.requestController.signal },
+        { signal: this.requestController.signal, voice: this.voice },
       );
       if (operation !== this.operation || this.turn !== turn) return;
+      this.patchTurn(turn.turnId, { speechDiagnostics: speech.diagnostics });
       await this.playSpeech(turn, speech.audio, ttsStartedMs);
     } catch {
       if (operation !== this.operation || !this.turn || this.turn !== turn) return;
       this.finishPlaybackAudio();
       const existing = this.snapshot.turns.find((item) => item.turnId === turn.turnId);
       if (existing) {
-        this.patchTurn(turn.turnId, { status: "technical_error", errorCode: "v2_turn_failed" });
+        this.patchTurn(turn.turnId, { status: "technical_error", errorCode: "v2_speech_failed" });
       } else {
         this.appendTurn(this.makeTurn(turn, {
           status: "technical_error",
@@ -461,7 +466,7 @@ export class LiveV2Client {
           authoritativeTranscript: turn.partialTranscript.trim(),
         }));
       }
-      this.resumeListening("Live-Übersetzung ist gerade nicht verfügbar.");
+      this.resumeListening(existing ? "Die Sprachausgabe ist gerade nicht verfügbar." : "Live-Übersetzung ist gerade nicht verfügbar.");
     } finally {
       this.requestController = null;
     }

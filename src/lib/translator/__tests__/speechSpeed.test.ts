@@ -7,9 +7,9 @@ import {
 } from "@/lib/translator/speechSpeed";
 
 describe("translator speech speed", () => {
-  it("defaults to normal 1.0x speech", () => {
-    expect(DEFAULT_SPEECH_SPEED).toBe(1);
-    expect(formatSpeechSpeed(DEFAULT_SPEECH_SPEED)).toBe("1.0");
+  it("defaults to 0.85x speech", () => {
+    expect(DEFAULT_SPEECH_SPEED).toBe(0.85);
+    expect(formatSpeechSpeed(DEFAULT_SPEECH_SPEED)).toBe("0.85");
   });
 
   it("accepts only the product range from 0.8 to 1.2", () => {
@@ -23,7 +23,10 @@ describe("translator speech speed", () => {
   });
 
   it("uses speed as part of the local audio cache key", () => {
-    expect(getSpeechCacheKey("entry-1", 1)).toBe("entry-1:1.00");
-    expect(getSpeechCacheKey("entry-1", 1.15)).toBe("entry-1:1.15");
+    const entry = { id: "e", translatedText: "du", targetLanguage: "de" as const };
+    const key = getSpeechCacheKey(entry, 1);
+    expect(getSpeechCacheKey(entry, 1.15)).not.toBe(key);
+    expect(getSpeechCacheKey(entry, 1, "marin")).not.toBe(key);
+    expect(getSpeechCacheKey({ ...entry, targetLanguage: "sw" }, 1)).not.toBe(key);
   });
 });

@@ -17,6 +17,7 @@ type Pair = [Asset, Asset];
 type CachedSpeech = { pair: Pair; audio: SegmentAudio };
 
 export type FirstSentenceSpeechDependencies = {
+  voice?: import("./speechConfig").SpeechVoice;
   requestSpeech: (text: string, entry: TranslationEntry, speed: number, signal: AbortSignal, segment: 1 | 2) => Promise<TranslatorSpeechAsset>;
   createObjectUrl: (blob: Blob) => string;
   revokeObjectUrl: (url: string) => void;
@@ -87,8 +88,8 @@ export class FirstSentenceSpeechPlayer {
 
   constructor(private readonly dependencies: FirstSentenceSpeechDependencies) {}
 
-  hasCachedAudio(entryId: string, speed: number) {
-    return this.cache.has(getSpeechCacheKey(entryId, speed));
+  hasCachedAudio(entry: TranslationEntry, speed: number) {
+    return this.cache.has(getSpeechCacheKey(entry, speed, this.dependencies.voice));
   }
 
   prepareForUserGesture() {
@@ -103,7 +104,7 @@ export class FirstSentenceSpeechPlayer {
     this.stopPlayback();
     const operation = this.operationId;
     const requestStart = performance.now();
-    const key = getSpeechCacheKey(entry.id, speed);
+    const key = getSpeechCacheKey(entry, speed, this.dependencies.voice);
     const fromCache = this.cache.has(key);
     const cached = this.cache.get(key);
     let pair = cached?.pair;
@@ -159,6 +160,7 @@ export class FirstSentenceSpeechPlayer {
       segmentedTtsGapMs: null,
     });
 
+    const segmentDiagnostics: TranslatorSpeechAsset["diagnostics"][] = [];
     const request = async (text: string, number: 1 | 2) => {
       const controller = new AbortController();
       this.requestControllers.add(controller);
@@ -171,6 +173,8 @@ export class FirstSentenceSpeechPlayer {
       try {
         const result = await this.dependencies.requestSpeech(text, entry, speed, controller.signal, number);
         assertCurrent();
+        segmentDiagnostics[number - 1] = result.diagnostics;
+        emit({ ttsParts: segmentDiagnostics.filter(Boolean) });
         const readyAt = new Date().toISOString();
         emit(number === 1 ? {
           segmentedTtsSegment1ReadyAt: readyAt,
@@ -366,6 +370,16 @@ export class FirstSentenceSpeechPlayer {
       completed = true;
       if (first && second && !pair) {
         pair = [first, second];
+        const size = (assets: Pair) => assets[0].byteLength + assets[1].byteLength;
+        let retained = size(pair);
+        for (const item of this.cache.values()) retained += size(item.pair);
+        for (const [oldKey, old] of this.cache) {
+          if (retained <= 24 * 1024 * 1024) break;
+          this.cache.delete(oldKey);
+          retained -= size(old.pair);
+          stopAudio(old.audio);
+          for (const asset of old.pair) this.dependencies.revokeObjectUrl(asset.url);
+        }
         this.cache.set(key, { pair, audio });
         ownedByCache = true;
       }

@@ -243,7 +243,7 @@ describe("TranslatorSpeechPlayer", () => {
       harness.player.play(entry, 1, { autoplay: true }),
     ).rejects.toBe(notAllowedError);
 
-    expect(harness.player.hasCachedAudio(entry.id, 1)).toBe(true);
+    expect(harness.player.hasCachedAudio(entry, 1)).toBe(true);
     expect(harness.requestSpeech).toHaveBeenCalledOnce();
     expect(getTranslatorSpeechFailure(notAllowedError, true)).toEqual({
       kind: "autoplay-blocked",
@@ -289,7 +289,7 @@ describe("TranslatorSpeechPlayer", () => {
     ).rejects.toMatchObject({ name: "NotAllowedError" });
 
     expect(onSpeechReady).toHaveBeenCalledOnce();
-    expect(harness.player.hasCachedAudio(entry.id, 1)).toBe(true);
+    expect(harness.player.hasCachedAudio(entry, 1)).toBe(true);
     expect(harness.audios[0].play).not.toHaveBeenCalled();
   });
 
@@ -315,7 +315,7 @@ describe("TranslatorSpeechPlayer", () => {
       kind: "playback",
       message: "Die Wiedergabe ist gerade nicht möglich.",
     });
-    expect(harness.player.hasCachedAudio(entry.id, 1)).toBe(true);
+    expect(harness.player.hasCachedAudio(entry, 1)).toBe(true);
     expect(errorSpy).toHaveBeenCalledWith(
       '[translator][speech playback error] {"name":"NotSupportedError","autoplay":true}',
     );
@@ -343,7 +343,7 @@ describe("TranslatorSpeechPlayer", () => {
 
     expect(harness.requestSpeech).toHaveBeenCalledOnce();
     expect(harness.createObjectUrl).toHaveBeenCalledOnce();
-    expect(harness.player.hasCachedAudio(entry.id, 1)).toBe(true);
+    expect(harness.player.hasCachedAudio(entry, 1)).toBe(true);
   });
 
   it("caches the same entry separately for different speech speeds", async () => {
@@ -376,8 +376,8 @@ describe("TranslatorSpeechPlayer", () => {
       1.15,
       expect.any(AbortSignal),
     );
-    expect(harness.player.hasCachedAudio(entry.id, 1)).toBe(true);
-    expect(harness.player.hasCachedAudio(entry.id, 1.15)).toBe(true);
+    expect(harness.player.hasCachedAudio(entry, 1)).toBe(true);
+    expect(harness.player.hasCachedAudio(entry, 1.15)).toBe(true);
   });
 
   it("stops the current audio before another playback starts", async () => {
@@ -422,7 +422,7 @@ describe("TranslatorSpeechPlayer", () => {
 
     expect(harness.audios[0].pause).toHaveBeenCalled();
     expect(harness.revokeObjectUrl).toHaveBeenCalledWith("blob:translation-1");
-    expect(harness.player.hasCachedAudio(entry.id, 1)).toBe(false);
+    expect(harness.player.hasCachedAudio(entry, 1)).toBe(false);
     await playback;
   });
 

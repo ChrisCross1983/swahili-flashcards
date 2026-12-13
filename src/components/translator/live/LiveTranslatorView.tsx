@@ -9,8 +9,8 @@ import LiveConversationStatus from "./LiveConversationStatus";
 import LiveTranscript from "./LiveTranscript";
 import LiveTranslatorV2View from "./v2/LiveTranslatorV2View";
 
-export default function LiveTranslatorView() {
-  return LIVE_PIPELINE === "v2" ? <LiveTranslatorV2View /> : <LiveTranslatorV1View />;
+export default function LiveTranslatorView({ owner }: { owner: string }) {
+  return LIVE_PIPELINE === "v2" ? <LiveTranslatorV2View owner={owner} /> : <LiveTranslatorV1View />;
 }
 
 function LiveTranslatorV1View() {

@@ -440,7 +440,7 @@ describe("FirstSentenceSpeechPlayer", () => {
     await vi.waitFor(() => expect(h.audios[0].play).toHaveBeenCalledTimes(2));
     end(h.audios[0]);
     await firstPlayback;
-    expect(h.player.hasCachedAudio(entry.id, 1)).toBe(true);
+    expect(h.player.hasCachedAudio(entry, 1)).toBe(true);
     const replay = h.player.play(entry, 1, split, h.options);
     await vi.waitFor(() => expect(h.audios[0].play).toHaveBeenCalledTimes(3));
     end(h.audios[0]);

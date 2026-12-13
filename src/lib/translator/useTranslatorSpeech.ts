@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import type { TranslationDiagnostics, TranslationEntry } from "@/lib/translator/types";
-import { requestTranslatorSpeech } from "@/lib/translator/speechClient";
+import { requestTranslatorSpeech, TranslatorSpeechClientError } from "@/lib/translator/speechClient";
 import type { TranslatorSpeechGenerationDiagnostics } from "@/lib/translator/speechClient";
 import { TranslatorSpeechPlayer } from "@/lib/translator/translatorSpeechPlayer";
 import { FIRST_SENTENCE_FAST_TTS_FLAG, assessFirstSentenceForSpeech, resolveTranslatorTtsQaMode, splitFirstSentenceForSpeech } from "@/lib/translator/firstSentenceFastTts";
@@ -13,7 +13,7 @@ import type {
   TranslatorSpeechPlaybackPosition,
 } from "@/lib/translator/translatorSpeechPlayer";
 
-export function useTranslatorSpeech() {
+export function useTranslatorSpeech(voice: import("./speechConfig").SpeechVoice = "alloy") {
   const playerRef = useRef<TranslatorSpeechPlayer | null>(null);
   const segmentedPlayerRef = useRef<FirstSentenceSpeechPlayer | null>(null);
   const activeSegmentedRef = useRef(false);
@@ -23,29 +23,31 @@ export function useTranslatorSpeech() {
 
   const createPlayer = useCallback(() =>
     new TranslatorSpeechPlayer({
+      voice,
       requestSpeech: (entry, speed, signal) =>
         requestTranslatorSpeech(entry.translatedText, entry.targetLanguage, speed, {
-          signal,
+          voice, signal,
           correlationId: `tts-${entry.id}`,
         }),
       createObjectUrl: (blob) => URL.createObjectURL(blob),
       revokeObjectUrl: (url) => URL.revokeObjectURL(url),
       createAudio: (url) => new Audio(url),
       isDocumentVisible: () => document.visibilityState === "visible",
-    }), []);
+    }), [voice]);
 
   const createSegmentedPlayer = useCallback(() =>
     new FirstSentenceSpeechPlayer({
+      voice,
       requestSpeech: (text, entry, speed, signal) =>
         requestTranslatorSpeech(text, entry.targetLanguage, speed, {
-          signal,
+          voice, signal,
           correlationId: createCorrelationId("tts"),
         }),
       createObjectUrl: (blob) => URL.createObjectURL(blob),
       revokeObjectUrl: (url) => URL.revokeObjectURL(url),
       createAudio: () => new Audio(),
       isDocumentVisible: () => document.visibilityState === "visible",
-    }), []);
+    }), [voice]);
 
   if (playerRef.current === null) {
     playerRef.current = createPlayer();
@@ -115,8 +117,10 @@ export function useTranslatorSpeech() {
         activeSegmentedRef.current = true;
         return segmentedPlayer.play(entry, speed, split, options).catch((error: unknown) => {
           if (!(error instanceof FirstSegmentNotStartedError)) throw error;
+          if (error.cause instanceof TranslatorSpeechClientError) throw error.cause;
           segmentedPlayer.stopPlayback();
           activeSegmentedRef.current = false;
+          if (segmentedPlayer !== segmentedPlayerRef.current) throw error;
           return player.play(entry, speed, options);
         });
       }
@@ -154,8 +158,8 @@ export function useTranslatorSpeech() {
   const hasCachedTranslation = useCallback((entry: TranslationEntry, speed: number) =>
     FIRST_SENTENCE_FAST_TTS_FLAG && qaMode() !== "legacy" &&
     splitFirstSentenceForSpeech(entry.translatedText)
-      ? segmentedPlayerRef.current?.hasCachedAudio(entry.id, speed) === true
-      : playerRef.current?.hasCachedAudio(entry.id, speed) === true, []);
+      ? segmentedPlayerRef.current?.hasCachedAudio(entry, speed) === true
+      : playerRef.current?.hasCachedAudio(entry, speed) === true, []);
 
   const clearCache = useCallback(() => {
     playerRef.current?.clearCache();

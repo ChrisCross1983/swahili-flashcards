@@ -13,8 +13,8 @@ export type TranslatorSpeechGateway = {
 };
 
 const SPEECH_INSTRUCTIONS = {
-  sw: "Speak clearly, naturally and calmly in Tanzanian Kiswahili. Use a slightly slower conversational pace. Prioritize intelligibility and natural pronunciation. Do not separate syllables unnaturally.",
-  de: "Speak clearly, naturally and calmly in German. Use a slightly slower conversational pace. Prioritize intelligibility and natural pronunciation. Do not separate syllables unnaturally.",
+  sw: "Speak the supplied text verbatim in natural Tanzanian Kiswahili. Use a warm, calm, conversational delivery, clear articulation, natural stress, melodic intonation and appropriate pauses. Do not add, omit, translate or explain anything.",
+  de: "Speak the supplied text verbatim in natural German. Use a warm, calm, conversational delivery, clear articulation, natural stress, melodic intonation and appropriate pauses. Do not add, omit, translate or explain anything.",
 } as const;
 
 export function getSpeechInstructions(language: TranslationLanguage) {

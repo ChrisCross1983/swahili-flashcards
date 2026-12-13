@@ -21,6 +21,4 @@ export function isSafeSttModelBenchmarkCandidate(
   return value !== null && (SAFE_STT_MODEL_BENCHMARK_MODELS as readonly string[]).includes(value);
 }
 export const TRANSLATION_MODEL = "gpt-5.6-terra";
-export const SPEECH_MODEL = "gpt-4o-mini-tts";
-export const SPEECH_VOICE = "alloy";
-export const SPEECH_RESPONSE_FORMAT = "mp3";
+export { speechModel as SPEECH_MODEL } from "../speechConfig";

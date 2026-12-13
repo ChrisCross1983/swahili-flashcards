@@ -1,3 +1,4 @@
+import { speechModel } from "@/lib/translator/speechConfig";
 import type {
   ClassicRealtimeConnectionAttempt,
   ClassicRealtimeConnectionStateTimelineEntry,
@@ -58,7 +59,7 @@ import {
 const REPORT_VERSION = 5;
 export const CLASSIC_TRANSLATOR_REPORT_REVISION = "5.2.7";
 const PERFORMANCE_OPTIMIZATION_VERSION = "classic-quality-hardening-v5.2.7";
-const CLASSIC_TTS_MODEL = "gpt-4o-mini-tts";
+const CLASSIC_TTS_MODEL = speechModel;
 const CLASSIC_TRANSLATION_MODEL = "gpt-5.6-terra";
 
 export type ClassicTranslatorAudioMetadata = {
@@ -355,6 +356,7 @@ export type ClassicTranslatorReportTurn = {
   ttsDecisionAt: string | null;
   ttsRequested: boolean;
   ttsRequestReason: TranslationDiagnostics["ttsRequestReason"] | null;
+  speechSynthesis: Pick<TranslationDiagnostics, "ttsProvider" | "ttsVoice" | "ttsReportedModel" | "ttsAudioDurationMs" | "ttsUsage" | "ttsParts">;
   ttsGenerationOutcome: TranslationDiagnostics["ttsGenerationOutcome"] | null;
   ttsPlaybackOutcome: TranslationDiagnostics["ttsPlaybackOutcome"] | null;
   ttsOutcome: TranslationDiagnostics["ttsOutcome"] | null;
@@ -1196,6 +1198,8 @@ function turnFromValues(input: {
     ttsDecisionAt: d.ttsDecisionAt ?? null,
     ttsRequested: d.ttsRequested === true,
     ttsRequestReason: d.ttsRequestReason ?? null,
+    speechSynthesis: { ttsProvider: d.ttsProvider, ttsVoice: d.ttsVoice, ttsReportedModel: d.ttsReportedModel,
+      ttsAudioDurationMs: d.ttsAudioDurationMs, ttsUsage: d.ttsUsage, ttsParts: d.ttsParts },
     ttsGenerationOutcome: d.ttsGenerationOutcome ?? null,
     ttsPlaybackOutcome: d.ttsPlaybackOutcome ?? null,
     ttsOutcome: d.ttsOutcome ?? d.ttsGenerationOutcome ?? null,

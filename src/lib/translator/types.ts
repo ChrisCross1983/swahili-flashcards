@@ -227,6 +227,12 @@ export type TranslationDiagnostics = {
   translationVisibleToFirstPlayableAudioMs?: number;
   stopToFirstPlayableAudioMs?: number;
   ttsModel?: string;
+  ttsProvider?: string;
+  ttsVoice?: string;
+  ttsReportedModel?: string | null;
+  ttsAudioDurationMs?: number;
+  ttsUsage?: Record<string, unknown> | null;
+  ttsParts?: import("./speechClient").TranslatorSpeechGenerationDiagnostics[];
   ttsGenerationMs?: number;
   ttsRequestToReadyMs?: number;
   ttsRequestMs?: number;

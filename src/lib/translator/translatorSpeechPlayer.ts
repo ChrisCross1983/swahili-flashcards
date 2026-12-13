@@ -21,6 +21,7 @@ type AudioElement = Pick<
 >;
 
 type CachedSpeech = {
+  byteLength: number;
   objectUrl: string;
   audio: AudioElement;
   generationId: string;
@@ -38,6 +39,7 @@ export type TranslatorSpeechPlaybackPosition = {
 };
 
 export type TranslatorSpeechPlayerDependencies = {
+  voice?: import("./speechConfig").SpeechVoice;
   requestSpeech: (
     entry: TranslationEntry,
     speed: number,
@@ -119,8 +121,8 @@ export class TranslatorSpeechPlayer {
 
   constructor(private readonly dependencies: TranslatorSpeechPlayerDependencies) {}
 
-  hasCachedAudio(entryId: string, speed: number) {
-    return this.cache.has(getSpeechCacheKey(entryId, speed));
+  hasCachedAudio(entry: TranslationEntry, speed: number) {
+    return this.cache.has(getSpeechCacheKey(entry, speed, this.dependencies.voice));
   }
 
   prepareForUserGesture() {
@@ -139,7 +141,7 @@ export class TranslatorSpeechPlayer {
 
     this.stopPlayback();
     const operationId = this.operationId;
-    const cacheKey = getSpeechCacheKey(entry.id, speed);
+    const cacheKey = getSpeechCacheKey(entry, speed, this.dependencies.voice);
     let cachedSpeech = this.cache.get(cacheKey);
     const fromCache = cachedSpeech !== undefined;
 
@@ -179,10 +181,20 @@ export class TranslatorSpeechPlayer {
       audio.src = objectUrl;
       audio.load();
       cachedSpeech = {
+        byteLength: speechAsset.audio.size,
         objectUrl,
         audio,
         generationId: `tts-generation-${operationId}`,
       };
+      let retained = cachedSpeech.byteLength;
+      for (const item of this.cache.values()) retained += item.byteLength;
+      for (const [key, old] of this.cache) {
+        if (retained <= 24 * 1024 * 1024) break;
+        this.cache.delete(key);
+        retained -= old.byteLength;
+        resetAudio(old.audio);
+        this.dependencies.revokeObjectUrl(old.objectUrl);
+      }
       this.cache.set(cacheKey, cachedSpeech);
       options.onAudioPreparationCompleted?.();
     }

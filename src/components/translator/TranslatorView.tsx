@@ -1,5 +1,8 @@
 "use client";
 
+import { useSpeechPreferences } from "@/lib/translator/useSpeechPreferences";
+import { SpeechVoiceSelect } from "./SpeechVoiceSelect";
+import { speechModel } from "@/lib/translator/speechConfig";
 import Link from "next/link";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import ConfirmDialog from "@/components/ConfirmDialog";
@@ -65,7 +68,6 @@ import {
   type ClassicTranslatorFailedTurn,
 } from "@/lib/translator/classicReport";
 import {
-  DEFAULT_SPEECH_SPEED,
   formatSpeechSpeed,
   MAX_SPEECH_SPEED,
   MIN_SPEECH_SPEED,
@@ -188,7 +190,7 @@ export default function TranslatorView({
     kind: TranslatorSpeechFailureKind;
     message: string;
   } | null>(null);
-  const [speechSpeed, setSpeechSpeed] = useState(DEFAULT_SPEECH_SPEED);
+  const { voice, setVoice, speed: speechSpeed, setSpeed: setSpeechSpeed } = useSpeechPreferences(initialFeedbackOwnerId);
   const [feedbackEntryId, setFeedbackEntryId] = useState<string | null>(null);
   const [savedFeedbackIds, setSavedFeedbackIds] = useState<Set<string>>(
     () => new Set(),
@@ -292,7 +294,7 @@ export default function TranslatorView({
     stopPlayback,
     hasCachedTranslation,
     clearCache,
-  } = useTranslatorSpeech();
+  } = useTranslatorSpeech(voice);
   const [playbackReady, setPlaybackReady] = useState(false);
   const [failedReportTurns, setFailedReportTurns] = useState<
     ClassicTranslatorFailedTurn[]
@@ -634,7 +636,7 @@ export default function TranslatorView({
       transcriptionPath: d?.transcriptionPath ?? null,
       transcriptionModel: d?.transcriptionModel ?? null,
       translationModel: d?.translationModel ?? "gpt-5.6-terra",
-      ttsModel: d?.ttsModel ?? "gpt-4o-mini-tts",
+      ttsModel: d?.ttsModel ?? speechModel,
       warmStart: d?.warmStart === true,
       realtimeConnectionReused: d?.realtimeConnectionReused === true,
       fallbackReason: d?.fallbackReason ?? null,
@@ -788,7 +790,7 @@ export default function TranslatorView({
           diagnostics: activeTurnPerformanceRef.current?.getDiagnostics() ?? {},
           transcriptionModel: null,
           translationModel: "gpt-5.6-terra",
-          ttsModel: "gpt-4o-mini-tts",
+          ttsModel: speechModel,
           ttsSpeed: speechSpeed,
           errorCode: "recording_failed",
           errorStage: "recorder_runtime",
@@ -2421,7 +2423,7 @@ export default function TranslatorView({
                 ? "gpt-live-transcribe"
                 : "gpt-4o-mini-transcribe",
             translationModel: "gpt-5.6-terra",
-            ttsModel: "gpt-4o-mini-tts",
+            ttsModel: speechModel,
             ttsSpeed: speechSpeed,
             audioMimeType:
               recordedAudio.ok && recordedAudio.audioBlob.type
@@ -3247,6 +3249,7 @@ export default function TranslatorView({
 
           <div className="mt-3 border-t border-soft pt-3">
             <div className="flex items-center justify-between gap-3 text-sm">
+              <SpeechVoiceSelect voice={voice} onChange={setVoice} disabled={controlsLocked} />
               <label className="font-medium text-primary" htmlFor="translator-speech-speed">
                 Sprechtempo
               </label>

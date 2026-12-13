@@ -1,3 +1,5 @@
+import { synthesizeRealtime } from "./realtimeSpeech";
+import { legacySpeech, type SpeechVoice } from "../speechConfig";
 import OpenAI, { toFile } from "openai";
 import type { TranslationDirection } from "@/lib/translator/types";
 import { TranslatorPipelineError } from "@/lib/translator/server/errors";
@@ -6,8 +8,6 @@ import {
   PRIMARY_TRANSCRIPTION_MODEL,
   type SafeSttModelBenchmarkCandidate,
   SPEECH_MODEL,
-  SPEECH_RESPONSE_FORMAT,
-  SPEECH_VOICE,
   TRANSLATION_MODEL,
 } from "@/lib/translator/server/models";
 import {
@@ -595,6 +595,7 @@ export function createOpenAITranslatorGateway(
 export function createOpenAISpeechGateway(
   apiKey = process.env.OPENAI_API_KEY,
   options: {
+    voice?: SpeechVoice;
     onInstructionPreparationStarted?: () => void;
     onInstructionPreparationCompleted?: () => void;
     onSpeechRequestStarted?: () => void;
@@ -607,7 +608,9 @@ export function createOpenAISpeechGateway(
     );
   }
 
-  const client = getSharedOpenAiClient(apiKey);
+  if (process.env.TRANSLATOR_TTS_DISABLED === "true") {
+    throw new TranslatorPipelineError("configuration", "Speech is disabled");
+  }
 
   return {
     async synthesize(text, language, speed, signal) {
@@ -615,24 +618,23 @@ export function createOpenAISpeechGateway(
         options.onInstructionPreparationStarted?.();
         const instructions = getSpeechInstructions(language);
         options.onInstructionPreparationCompleted?.();
+        const voice = options.voice ?? "alloy";
+        options.onSpeechRequestStarted?.();
+        if (!legacySpeech) return synthesizeRealtime(apiKey, text, instructions, voice, speed, signal);
         const params = {
           model: SPEECH_MODEL,
-          voice: SPEECH_VOICE,
+          voice,
           input: text,
           instructions,
-          response_format: SPEECH_RESPONSE_FORMAT,
+          response_format: "mp3",
           speed,
         } as const;
-        options.onSpeechRequestStarted?.();
-        const request = signal
-          ? client.audio.speech.create(params, { signal })
-          : client.audio.speech.create(params);
-        return await request;
+        return await getSharedOpenAiClient(apiKey).audio.speech.create(params, { signal, maxRetries: 0, timeout: 52_000 });
       } catch (error) {
         if (process.env.NODE_ENV === "development") {
           console.error(
             "[translator][openai speech error]",
-            getSafeOpenAIErrorDetails(error),
+            { category: "speech_failed" },
           );
         }
         throw error;

@@ -25,6 +25,13 @@ describe("first-sentence speech preview gate", () => {
     expect(await qaFlag()).toBe("true");
   });
 
+  it("exercises production segmentation in the migration preview with QA overrides off", async () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("VERCEL_GIT_COMMIT_REF", "ap-01.3/tts-feasibility");
+    expect(await spikeFlag()).toBe("true");
+    expect(await qaFlag()).toBe("false");
+  });
+
   it("enables the qualified path on production main", async () => {
     vi.stubEnv("VERCEL_ENV", "production");
     vi.stubEnv("VERCEL_GIT_COMMIT_REF", "main");

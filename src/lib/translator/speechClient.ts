@@ -1,3 +1,5 @@
+import { legacySpeech } from "./speechConfig";
+import { speechParts, joinSpeechWav } from "./speechParts";
 import type { TranslationLanguage } from "@/lib/translator/types";
 import {
   createCorrelationId,
@@ -24,6 +26,14 @@ export type TranslatorSpeechFailureKind =
   | "playback";
 
 export type TranslatorSpeechGenerationDiagnostics = {
+  ttsParts?: TranslatorSpeechGenerationDiagnostics[];
+  ttsProvider?: string;
+  ttsReportedModel?: string | null;
+  ttsRequestedModel?: string;
+  ttsVoice?: string;
+  ttsSpeed?: number;
+  ttsAudioDurationMs?: number;
+  ttsUsage?: Record<string, unknown> | null;
   ttsModel: string;
   ttsGenerationMs: number;
   ttsRequestMs?: number;
@@ -144,6 +154,7 @@ export function getTranslatorSpeechFailure(
 }
 
 type RequestOptions = {
+  voice?: import("./speechConfig").SpeechVoice;
   fetcher?: typeof fetch;
   signal?: AbortSignal;
   correlationId?: string;
@@ -154,7 +165,25 @@ export async function requestTranslatorSpeech(
   language: TranslationLanguage,
   speed: number,
   options: RequestOptions = {},
-) {
+): Promise<TranslatorSpeechAsset> {
+  if (legacySpeech || text.length <= 650 || text.length > 4000) return requestSpeechPart(text, language, speed, options);
+  const started = performance.now();
+  const files: Blob[] = [];
+  const reports: TranslatorSpeechGenerationDiagnostics[] = [];
+  for (const part of speechParts(text)) {
+    options.signal?.throwIfAborted();
+    const result = await requestSpeechPart(part, language, speed, { ...options, correlationId: createCorrelationId("tts") });
+    files.push(result.audio);
+    reports.push(result.diagnostics);
+  }
+  const audio = await joinSpeechWav(files);
+  return { audio, diagnostics: { ttsModel: reports[0].ttsModel, ttsParts: reports,
+    ttsGenerationMs: reports.reduce((total, r) => total + r.ttsGenerationMs, 0),
+    ttsRequestMs: Math.round(performance.now()-started), ttsInputTextLength: text.length,
+    ttsAudioByteLength: audio.size, ttsAudioMimeType: audio.type } } satisfies TranslatorSpeechAsset;
+}
+
+async function requestSpeechPart(text: string, language: TranslationLanguage, speed: number, options: RequestOptions): Promise<TranslatorSpeechAsset> {
   const requestStartedAt = performance.now();
   const requestStartedIso = new Date().toISOString();
   const correlationId = options.correlationId ?? createCorrelationId("tts");
@@ -167,7 +196,7 @@ export async function requestTranslatorSpeech(
         "Content-Type": "application/json",
         [TRANSLATOR_CORRELATION_HEADER]: correlationId,
       },
-      body: JSON.stringify({ text, language, speed }),
+      body: JSON.stringify({ text, language, speed, voice: options.voice }),
       signal: options.signal,
     });
   } catch (error) {
@@ -256,7 +285,7 @@ export async function requestTranslatorSpeech(
     responseCompletedMono - responseHeadersReceivedMono,
   );
   const generationHeader = Number(
-    response.headers.get("X-Translator-Speech-Generation-Ms"),
+    response.headers.get("X-Translator-Speech-Generation-Ms") ?? NaN,
   );
   const responseCorrelationId =
     response.headers.get(TRANSLATOR_CORRELATION_HEADER)?.trim() || correlationId;

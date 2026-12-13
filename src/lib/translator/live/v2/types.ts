@@ -38,6 +38,7 @@ export type LiveV2Turn = {
   translatedText: string;
   transcriptionModel: string;
   translationModel: string;
+  speechDiagnostics?: import("../../speechClient").TranslatorSpeechGenerationDiagnostics;
   ttsModel: string;
   ttsSpeed: number;
   silenceDurationMs: number | null;
