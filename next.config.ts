@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
 import packageJson from "./package.json";
 
 const nextConfig: NextConfig = {
+  serverExternalPackages: ["ws"],
   // Only non-secret deployment metadata is copied into the client build. This
   // keeps translator reports truthful without exposing service credentials.
   env: {
