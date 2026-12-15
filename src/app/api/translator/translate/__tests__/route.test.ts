@@ -505,4 +505,28 @@ describe("POST /api/translator/translate", () => {
     });
     expect(JSON.stringify(body)).not.toContain("OPENAI_API_KEY");
   });
+  it("ends a cancelled request without a classified translation error or diagnostic log", async () => {
+    const controller = new AbortController();
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    autoTranslateMock.mockImplementationOnce(async () => {
+      controller.abort();
+      throw new Error("provider returned a late error");
+    });
+    try {
+      const { POST } = await import("../route");
+      const response = await POST(new Request("http://localhost/api/translator/translate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ authoritativeTranscript: "Habari", transcriptionMs: 100, sourceLanguage: "auto", targetLanguage: "auto" }),
+        signal: controller.signal,
+      }));
+      expect(autoTranslateMock).toHaveBeenCalledOnce();
+      expect(response.status).toBe(499);
+      expect(await response.text()).toBe("");
+      expect(consoleError).not.toHaveBeenCalled();
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
 });

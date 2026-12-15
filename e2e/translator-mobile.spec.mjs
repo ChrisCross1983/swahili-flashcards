@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 
 const testEmail = process.env.SECURITY_TEST_EMAIL || process.env.PLAYWRIGHT_TEST_EMAIL;
 const testPassword =
@@ -13,16 +14,23 @@ async function login(page) {
   expect(response.ok()).toBeTruthy();
 }
 
-async function installMediaMocks(page) {
-  await page.addInitScript(() => {
+async function installMediaMocks(page, { delayedPermission = false } = {}) {
+  // Always intercept the background Realtime warm-up, even for capture-only tests.
+  await page.route("**/api/translator/live/v2/session", (route) => route.abort());
+  await page.addInitScript(({ delayedPermission }) => {
+    window.captureTracks = [];
+    let releaseFirstPermission;
+    window.releaseFirstPermission = () => releaseFirstPermission();
+    const webKit = !navigator.userAgent.includes("Chrome");
+
     class MockMediaRecorder extends EventTarget {
       static isTypeSupported(type) {
-        return type.startsWith("audio/webm");
+        return type.startsWith(webKit ? "audio/mp4" : "audio/webm");
       }
 
       constructor(_stream, options = {}) {
         super();
-        this.mimeType = options.mimeType || "audio/webm;codecs=opus";
+        this.mimeType = options.mimeType || (webKit ? "audio/mp4" : "audio/webm;codecs=opus");
         this.state = "inactive";
       }
 
@@ -35,7 +43,7 @@ async function installMediaMocks(page) {
         queueMicrotask(() => {
           const dataEvent = new Event("dataavailable");
           Object.defineProperty(dataEvent, "data", {
-            value: new Blob(["recorded-audio"], { type: this.mimeType }),
+            value: new Blob([new Uint8Array(4096)], { type: this.mimeType }),
           });
           this.dispatchEvent(dataEvent);
           this.dispatchEvent(new Event("stop"));
@@ -63,9 +71,20 @@ async function installMediaMocks(page) {
     Object.defineProperty(navigator, "mediaDevices", {
       configurable: true,
       value: {
-        getUserMedia: async () => ({
-          getTracks: () => [{ stop() {} }],
-        }),
+        getUserMedia: async () => {
+          const track = {
+            enabled: true,
+            readyState: "live",
+            muted: false,
+            stop() { this.readyState = "ended"; },
+          };
+          const stream = { getTracks: () => [track], getAudioTracks: () => [track] };
+          window.captureTracks.push(track);
+          if (delayedPermission && window.captureTracks.length === 1) {
+            await new Promise((resolve) => { releaseFirstPermission = resolve; });
+          }
+          return stream;
+        },
       },
     });
     Object.defineProperty(window, "MediaRecorder", {
@@ -76,7 +95,7 @@ async function installMediaMocks(page) {
       configurable: true,
       value: MockAudio,
     });
-  });
+  }, { delayedPermission });
 }
 
 async function mockTranslatorApis(page) {
@@ -104,24 +123,24 @@ async function mockTranslatorApis(page) {
   return speechRequests;
 }
 
-test("translator stays clear and usable across mobile widths", async ({ page }) => {
+test("translator controls fit at mobile and desktop widths", async ({ page }) => {
   await login(page);
   await installMediaMocks(page);
   await mockTranslatorApis(page);
 
-  for (const width of [320, 375, 390, 430]) {
+  for (const width of [320, 375, 390, 430, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto("/translator");
 
     await expect(page.getByLabel("Sprachmodus")).toHaveValue("auto");
     await expect(page.getByLabel("Sprechtempo: 1.0-fach")).toHaveValue("1");
-    await expect(page.getByRole("button", { name: "Aufnahme starten" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Aufnahme starten/ })).toBeVisible();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
     ).toBe(true);
 
     const recordBox = await page
-      .getByRole("button", { name: "Aufnahme starten" })
+      .getByRole("button", { name: /^Aufnahme starten/ })
       .boundingBox();
     expect(recordBox?.height).toBeGreaterThanOrEqual(88);
   }
@@ -147,9 +166,9 @@ test("AUTO recording result exposes entry-bound play pause and stop", async ({
   await autoRead.click();
   await expect(autoRead).toHaveAttribute("aria-checked", "true");
 
-  await page.getByRole("button", { name: "Aufnahme starten" }).click();
-  await expect(page.getByText("Ich höre zu …")).toBeVisible();
-  await page.getByRole("button", { name: "Fertig & übersetzen" }).click();
+  await page.getByRole("button", { name: /^Aufnahme starten/ }).click();
+  await expect(page.getByText("Aufnahme läuft …")).toBeVisible();
+  await page.getByRole("button", { name: /^Übersetzen/ }).click();
 
   const entry = page.getByTestId("translation-entry");
   await expect(entry).toContainText("Deutsch erkannt → Kiswahili");
@@ -172,4 +191,127 @@ test("AUTO recording result exposes entry-bound play pause and stop", async ({
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
   ).toBe(true);
+});
+
+test("discard during microphone setup and capture permits immediate restart", async ({ page }) => {
+  await login(page);
+  await installMediaMocks(page, { delayedPermission: true });
+  const speechRequests = await mockTranslatorApis(page);
+  const translations = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/translator/translate") translations.push(request);
+  });
+  await page.goto("/translator");
+
+  const start = page.getByRole("button", { name: /^Aufnahme starten/ });
+  const discard = page.getByRole("button", { name: /^Verwerfen.*Futa rekodi$/ });
+  await start.click();
+  await expect(page.getByRole("button", { name: /^Übersetzen/ })).toBeDisabled();
+  await discard.press("Enter");
+  await expect(start).toBeFocused();
+  await start.press("Enter");
+  await expect(page.getByText("Aufnahme läuft …")).toBeVisible();
+
+  await page.evaluate(() => window.releaseFirstPermission());
+  await expect.poll(() => page.evaluate(() => window.captureTracks[0].readyState)).toBe("ended");
+  await discard.evaluate((button) => {
+    button.click();
+    button.click();
+  });
+  await expect(start).toBeEnabled();
+  await expect(page.getByTestId("translation-entry")).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Gespeicherte Aufnahmen" })).toHaveCount(0);
+  expect(translations).toHaveLength(0);
+  expect(speechRequests).toHaveLength(0);
+
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Testreport exportieren" }).click();
+  const report = JSON.parse(await readFile(await (await download).path(), "utf8"));
+  expect(report.recordingLifecycleEvents.map((event) => [event.event, event.phase]))
+    .toEqual([["recording_discarded", "starting"], ["recording_discarded", "recording"]]);
+  expect(report.turns).toEqual([]);
+  expect(report.executiveSummary.overallHealth).toBe("healthy");
+});
+
+test("discard during translation ignores late success and retains other Pending Audio", async ({ page }) => {
+  await login(page);
+  await installMediaMocks(page);
+  const speechRequests = await mockTranslatorApis(page);
+  await page.addInitScript(() => {
+    const fetchNext = window.fetch.bind(window);
+    window.testTranslationCount = 0;
+    window.fetch = (input, options) => {
+      if (typeof input !== "string" || input !== "/api/translator/translate") {
+        return fetchNext(input, options);
+      }
+      window.testTranslationCount += 1;
+      window.testTranslationSignal = options.signal;
+      return new Promise((resolve) => {
+        window.completeTestTranslation = () => resolve(Response.json({
+          originalText: "Discovered too late.",
+          translatedText: "Zu spät.",
+          sourceLanguage: "sw",
+          targetLanguage: "de",
+        }));
+      });
+    };
+  });
+
+  await page.goto("/translator");
+  await page.evaluate(() => new Promise((resolve, reject) => {
+    const open = indexedDB.open("translator-pending-audio-v1", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("recordings", { keyPath: "turnId" });
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const transaction = db.transaction("recordings", "readwrite");
+      const time = new Date().toISOString();
+      transaction.objectStore("recordings").put({
+        turnId: "older-test-recording",
+        correlationId: "older-test-correlation",
+        blob: new Blob(["existing fixture"], { type: "audio/mp4" }),
+        mimeType: "audio/mp4",
+        createdAt: time,
+        updatedAt: time,
+        durationMs: 1000,
+        size: 16,
+        mode: "auto",
+        direction: { sourceLanguage: "auto", targetLanguage: "auto" },
+        status: "failed",
+        retryAttempt: 1,
+        lastErrorCode: "processing_failed",
+      });
+      transaction.oncomplete = () => { db.close(); resolve(); };
+      transaction.onabort = () => reject(transaction.error);
+    };
+  }));
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Erneut übersetzen" })).toHaveCount(1);
+
+  await page.getByRole("switch", { name: "Übersetzung automatisch vorlesen" }).click();
+  await page.getByRole("button", { name: /^Aufnahme starten/ }).click();
+  await page.getByRole("button", { name: /^Übersetzen/ }).click();
+  await expect.poll(() => page.evaluate(() => window.testTranslationCount)).toBe(1);
+  await page.getByRole("button", { name: /^Verwerfen.*Futa rekodi$/ }).click();
+  await page.evaluate(async () => {
+    if (!window.testTranslationSignal.aborted) throw new Error("Translation signal is still active");
+    window.completeTestTranslation();
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  await expect(page.getByRole("button", { name: /^Aufnahme starten/ })).toBeEnabled();
+  await expect(page.getByTestId("translation-entry")).toHaveCount(0);
+  expect(speechRequests).toHaveLength(0);
+
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Erneut übersetzen" })).toHaveCount(1);
+  const keys = await page.evaluate(() => new Promise((resolve, reject) => {
+    const open = indexedDB.open("translator-pending-audio-v1", 1);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const request = open.result.transaction("recordings").objectStore("recordings").getAllKeys();
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => { open.result.close(); resolve(request.result); };
+    };
+  }));
+  expect(keys).toEqual(["older-test-recording"]);
 });

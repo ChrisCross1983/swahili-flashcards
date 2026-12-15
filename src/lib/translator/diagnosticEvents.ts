@@ -66,3 +66,9 @@ export function expectedFallbackKind(reason: string | null | undefined) {
     ? "expected_fallback" as const
     : "degradation" as const;
 }
+
+
+export type RecordingLifecycleDiagnostic =
+  | { at: string; event: "recording_discarded"; phase: "starting" | "recording" | "processing" }
+  | { at: string; event: "recording_cleanup_failed"; resource:
+      "recorder_stop" | "microphone_release" | "realtime" | "audio_monitor" | "pending_audio" };

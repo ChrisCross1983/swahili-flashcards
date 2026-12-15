@@ -23,18 +23,38 @@ export type PendingTranslatorAudio = {
   lastErrorCode: string | null;
 };
 
+type PendingAudioPatch = Partial<Pick<PendingTranslatorAudio, "status" | "retryAttempt" | "lastErrorCode">>;
+
 export type PendingTranslatorAudioAdapter = {
   getAll: () => Promise<PendingTranslatorAudio[]>;
   put: (recording: PendingTranslatorAudio) => Promise<void>;
+  update: (turnId: string, change: (recording: PendingTranslatorAudio) => PendingTranslatorAudio | null) =>
+    Promise<PendingTranslatorAudio | null>;
   delete: (turnId: string) => Promise<void>;
 };
 
 export const PENDING_TRANSLATOR_AUDIO_STALE_MS = 7 * 24 * 60 * 60 * 1_000;
 
 export class PendingTranslatorAudioStore {
+  private readonly discarded = new Set<string>();
+
+  private discardKey(turnId: string) {
+    return `translator-pending-audio-discarded:${turnId}`;
+  }
+
+  private isDiscarded(turnId: string) {
+    if (this.discarded.has(turnId)) return true;
+    try {
+      return this.discardJournal?.getItem(this.discardKey(turnId)) === "1";
+    } catch {
+      return false;
+    }
+  }
+
   constructor(
     private readonly adapter: PendingTranslatorAudioAdapter,
     private readonly now: () => number = Date.now,
+    private readonly discardJournal?: Pick<Storage, "getItem" | "setItem" | "removeItem">,
   ) {}
 
   async save(recording: Omit<PendingTranslatorAudio, "updatedAt">) {
@@ -44,18 +64,30 @@ export class PendingTranslatorAudioStore {
   }
 
   async list() {
-    return (await this.adapter.getAll()).sort(
-      (left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt),
-    );
+    return (await this.adapter.getAll())
+      .filter((recording) => !this.isDiscarded(recording.turnId))
+      .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt));
   }
 
-  async update(turnId: string, patch: Partial<Pick<PendingTranslatorAudio,
-    "status" | "retryAttempt" | "lastErrorCode">>) {
-    const existing = (await this.adapter.getAll()).find((item) => item.turnId === turnId);
-    if (!existing) return null;
-    const updated = { ...existing, ...patch, updatedAt: new Date(this.now()).toISOString() };
-    await this.adapter.put(updated);
-    return updated;
+  async update(turnId: string, patch: PendingAudioPatch) {
+    return this.adapter.update(turnId, (existing) => {
+      if (this.isDiscarded(turnId)) return null;
+      return { ...existing, ...patch, updatedAt: new Date(this.now()).toISOString() };
+    });
+  }
+
+  async discard(turnId: string, pendingWrite?: Promise<unknown>) {
+    this.discarded.add(turnId);
+    const key = this.discardKey(turnId);
+    try {
+      // Keep the entry hidden across reloads while IndexedDB deletion is pending.
+      this.discardJournal?.setItem(key, "1");
+    } finally {
+      await pendingWrite?.catch(() => undefined);
+      await this.remove(turnId);
+      this.discardJournal?.removeItem(key);
+      this.discarded.delete(turnId);
+    }
   }
 
   async remove(turnId: string) {
@@ -70,6 +102,13 @@ function requestResult<T>(request: IDBRequest<T>) {
   return new Promise<T>((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error ?? new Error("indexeddb_request_failed"));
+  });
+}
+
+function transactionCompleted(transaction: IDBTransaction) {
+  return new Promise<void>((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error ?? new Error("indexeddb_transaction_aborted"));
   });
 }
 
@@ -98,17 +137,41 @@ export function createBrowserPendingTranslatorAudioStore() {
     async put(recording) {
       const db = await openDatabase();
       try {
-        await requestResult(db.transaction(STORE_NAME, "readwrite").objectStore(STORE_NAME).put(recording));
+        const transaction = db.transaction(STORE_NAME, "readwrite");
+        transaction.objectStore(STORE_NAME).put(recording);
+        await transactionCompleted(transaction);
+      } finally { db.close(); }
+    },
+    async update(turnId, change) {
+      const db = await openDatabase();
+      try {
+        const transaction = db.transaction(STORE_NAME, "readwrite");
+        const store = transaction.objectStore(STORE_NAME);
+        const request = store.get(turnId) as IDBRequest<PendingTranslatorAudio | undefined>;
+        let updated: PendingTranslatorAudio | null = null;
+        request.onsuccess = () => {
+          if (!request.result) return;
+          updated = change(request.result);
+          if (updated) store.put(updated);
+        };
+        await transactionCompleted(transaction);
+        return updated;
       } finally { db.close(); }
     },
     async delete(turnId) {
       const db = await openDatabase();
       try {
-        await requestResult(db.transaction(STORE_NAME, "readwrite").objectStore(STORE_NAME).delete(turnId));
+        const transaction = db.transaction(STORE_NAME, "readwrite");
+        transaction.objectStore(STORE_NAME).delete(turnId);
+        await transactionCompleted(transaction);
       } finally { db.close(); }
     },
   };
-  return new PendingTranslatorAudioStore(adapter);
+  return new PendingTranslatorAudioStore(adapter, Date.now, {
+    getItem: (key) => localStorage.getItem(key),
+    setItem: (key, value) => localStorage.setItem(key, value),
+    removeItem: (key) => localStorage.removeItem(key),
+  });
 }
 
 export function isPendingTranslatorAudioStale(recording: PendingTranslatorAudio, now = Date.now()) {

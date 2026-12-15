@@ -314,3 +314,16 @@ describe("translator state machine", () => {
     ).toEqual([]);
   });
 });
+
+it("returns to idle after discard and protects the existing conversation and health", () => {
+  const opening = translatorReducer(initialTranslatorState, { type: "OPEN_MICROPHONE" });
+  const capturing = translatorReducer(opening, { type: "START_RECORDING" });
+  const processing = translatorReducer(capturing, { type: "STOP_AND_TRANSLATE" });
+
+  for (const phase of [opening, capturing, processing]) {
+    const discarded = translatorReducer(phase, { type: "DISCARD_RECORDING" });
+    expect(discarded).toEqual({ ...phase, status: "idle" });
+    expect(translatorReducer(discarded, { type: "DISCARD_RECORDING" })).toBe(discarded);
+    expect(translatorReducer(discarded, { type: "OPEN_MICROPHONE" }).status).toBe("starting");
+  }
+});

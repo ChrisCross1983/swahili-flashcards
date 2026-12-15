@@ -47,7 +47,9 @@ export type TranslatorState = {
 export type TranslatorEvent =
   | { type: "SET_MODE"; mode: TranslationMode }
   | { type: "TOGGLE_AUTO_PLAY" }
+  | { type: "OPEN_MICROPHONE" }
   | { type: "START_RECORDING" }
+  | { type: "DISCARD_RECORDING" }
   | {
       type: "RECORDING_FAILED";
       message: string;
@@ -115,8 +117,18 @@ export function translatorReducer(
       if (state.status !== "idle") return state;
       return { ...state, autoPlay: !state.autoPlay };
 
-    case "START_RECORDING":
+    case "OPEN_MICROPHONE":
       if (state.status !== "idle") return state;
+      return { ...state, status: "starting" };
+
+    case "DISCARD_RECORDING":
+      if (state.status !== "starting" && state.status !== "recording" && state.status !== "processing") {
+        return state;
+      }
+      return { ...state, status: "idle" };
+
+    case "START_RECORDING":
+      if (state.status !== "idle" && state.status !== "starting") return state;
       return {
         ...state,
         status: "recording",
@@ -128,7 +140,7 @@ export function translatorReducer(
       };
 
     case "RECORDING_FAILED":
-      if (state.status !== "idle" && state.status !== "recording") return state;
+      if (state.status !== "idle" && state.status !== "starting" && state.status !== "recording") return state;
       return {
         ...state,
         status: event.authRequired ? "error" : "idle",

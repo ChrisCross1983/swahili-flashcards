@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AudioRecorderController,
   type AudioRecorderSnapshot,
+  type AudioRecorderDependencies,
 } from "@/lib/translator/audioRecorder";
 import { shouldReuseClassicCaptureStream } from "@/lib/translator/capturePolicy";
 
@@ -14,7 +15,9 @@ const INITIAL_SNAPSHOT: AudioRecorderSnapshot = {
   mimeType: null,
 };
 
-export function useAudioRecorder() {
+export function useAudioRecorder(
+  onDiscardCleanupError?: AudioRecorderDependencies["onDiscardCleanupError"],
+) {
   const [snapshot, setSnapshot] = useState(INITIAL_SNAPSHOT);
   const controllerRef = useRef<AudioRecorderController | null>(null);
   const mountedRef = useRef(true);
@@ -44,13 +47,14 @@ export function useAudioRecorder() {
       shouldReuseStream: () =>
         typeof navigator === "undefined" ||
         shouldReuseClassicCaptureStream(navigator.userAgent),
+      onDiscardCleanupError,
       onChange: (nextSnapshot) => {
         if (mountedRef.current) setSnapshot(nextSnapshot);
       },
     });
 
     return controllerRef.current;
-  }, []);
+  }, [onDiscardCleanupError]);
 
   const startRecording = useCallback(
     () => getController().startRecording(),
@@ -63,7 +67,7 @@ export function useAudioRecorder() {
   );
 
   const prepareRecording = useCallback(
-    () => getController().prepareRecording(),
+    (acquiredStream?: MediaStream) => getController().prepareRecording(acquiredStream),
     [getController],
   );
 
@@ -75,6 +79,11 @@ export function useAudioRecorder() {
   const stopRecording = useCallback(
     () => getController().stopRecording(),
     [getController],
+  );
+
+  const discardRecording = useCallback(
+    () => controllerRef.current?.discardRecording(),
+    [],
   );
 
   const getMediaStream = useCallback(
@@ -152,6 +161,7 @@ export function useAudioRecorder() {
     prepareRecording,
     startPreparedRecording,
     stopRecording,
+    discardRecording,
     getMediaStream,
     suspendMicrophone,
     releaseMicrophone,

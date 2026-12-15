@@ -297,4 +297,38 @@ describe("classic post-stop translation path", () => {
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
   });
+  it("never starts an upload when the audio result arrives after abort", async () => {
+    let finishAudio!: (audio: Blob) => void;
+    const controller = new AbortController();
+    const requestAudio = vi.fn();
+    const translation = requestClassicTranslation({
+      realtimeResult: { ok: false, fallbackReason: "realtime_disabled" },
+      transcriptionMs: undefined,
+      getAudioBlob: () => new Promise<Blob>((resolve) => { finishAudio = resolve; }),
+      direction, signal: controller.signal,
+    }, { requestAudio });
+    controller.abort();
+    finishAudio(new Blob(["discarded"], { type: "audio/mp4" }));
+
+    await expect(translation).rejects.toMatchObject({ name: "AbortError" });
+    expect(requestAudio).not.toHaveBeenCalled();
+  });
+
+  it("rejects a late successful translation even if the request ignores its signal", async () => {
+    let finish!: (value: TranslationResult) => void;
+    const controller = new AbortController();
+    const requestText = vi.fn(() => new Promise<TranslationResult>((resolve) => { finish = resolve; }));
+    const requestAudio = vi.fn();
+    const translation = requestClassicTranslation({
+      realtimeResult: { ok: true, authoritativeTranscript: "Habari" },
+      transcriptionMs: 1, getAudioBlob: vi.fn(), direction, signal: controller.signal,
+    }, { requestText, requestAudio });
+    controller.abort();
+    finish(result);
+
+    await expect(translation).rejects.toMatchObject({ name: "AbortError" });
+    expect(requestText).toHaveBeenCalledOnce();
+    expect(requestAudio).not.toHaveBeenCalled();
+  });
+
 });

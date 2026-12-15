@@ -713,4 +713,17 @@ describe("OpenAI translator diagnostics", () => {
       name: "AuthenticationError",
     });
   });
+  it("passes the abort signal to STT and skips Whisper when the primary result is cancelled", async () => {
+    const controller = new AbortController();
+    openAiMocks.transcriptionCreate.mockImplementationOnce(async () => {
+      controller.abort();
+      throw new Error("cancelled upstream");
+    });
+    const gateway = createOpenAITranslatorGateway("configured-secret", { signal: controller.signal });
+
+    await expect(gateway.transcribe(transcriptionInput)).rejects.toMatchObject({ name: "AbortError" });
+    expect(openAiMocks.transcriptionCreate).toHaveBeenCalledOnce();
+    expect(openAiMocks.transcriptionCreate).toHaveBeenCalledWith(expect.anything(), { signal: controller.signal });
+  });
+
 });

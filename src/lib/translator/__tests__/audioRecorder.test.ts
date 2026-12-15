@@ -66,6 +66,7 @@ function createHarness(options?: {
   supportedTypes?: string[];
   acquisitionTimeoutMs?: number;
   shouldReuseStream?: (stream: MediaStream) => boolean;
+  onDiscardCleanupError?: (stage: string) => void;
 }) {
   const track = createTrack();
   const stream = createStream(track);
@@ -84,6 +85,7 @@ function createHarness(options?: {
     isTypeSupported: (mimeType) => supportedTypes.includes(mimeType),
     acquisitionTimeoutMs: options?.acquisitionTimeoutMs,
     shouldReuseStream: options?.shouldReuseStream,
+    onDiscardCleanupError: options?.onDiscardCleanupError,
   });
 
   return { controller, createRecorder, getUserMedia, recorder, stream, track };
@@ -329,6 +331,20 @@ describe("AudioRecorderController", () => {
     vi.useRealTimers();
   });
 
+  it("prepares the WebKit recorder with the stream acquired for that same turn", async () => {
+    const { controller, getUserMedia, stream, track } = createHarness({
+      shouldReuseStream: () => false,
+      supportedTypes: ["audio/mp4"],
+    });
+    const acquiredStream = await controller.acquireMicrophone();
+    expect(await controller.prepareRecording(acquiredStream)).toBe(stream);
+    await controller.startPreparedRecording();
+    expect(getUserMedia).toHaveBeenCalledOnce();
+    expect(track.stop).not.toHaveBeenCalled();
+    controller.discardRecording();
+    expect(track.stop).toHaveBeenCalledOnce();
+  });
+
   it("requests a fresh stream per turn when capture reuse is disabled", async () => {
     const firstTrack = createTrack();
     const secondTrack = createTrack();
@@ -408,4 +424,82 @@ describe("AudioRecorderController", () => {
     expect(controller.getMediaStream()).toBe(secondStream);
     expect(working.start).toHaveBeenCalledOnce();
   });
+  it.each([
+    { platform: "desktop", reuse: true, mime: "audio/webm;codecs=opus" },
+    { platform: "WebKit", reuse: false, mime: "audio/mp4" },
+  ])("discards chunks and detaches events on $platform, then records again", async ({ reuse, mime }) => {
+    const firstTrack = createTrack();
+    const nextTrack = createTrack();
+    const stream = createStream(firstTrack);
+    const getUserMedia = vi.fn().mockResolvedValueOnce(stream)
+      .mockResolvedValueOnce(createStream(nextTrack));
+    const { controller, recorder, createRecorder } = createHarness({
+      getUserMedia, shouldReuseStream: () => reuse, supportedTypes: [mime],
+    });
+    const nextRecorder = new FakeMediaRecorder(mime);
+    createRecorder.mockReturnValueOnce(recorder as unknown as MediaRecorder)
+      .mockReturnValueOnce(nextRecorder as unknown as MediaRecorder);
+
+    await controller.startRecording();
+    recorder.emitData(new Blob(["discarded"]));
+    const lateStop = recorder.addEventListener.mock.calls.find(([type]) => type === "stop")?.[1] as EventListener;
+    const pending = controller.stopRecording();
+    const cancelled = expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    controller.discardRecording();
+    controller.discardRecording();
+    await cancelled;
+    expect(recorder.stop).toHaveBeenCalledOnce();
+    expect(recorder.removeEventListener).toHaveBeenCalledTimes(3);
+    expect(controller.getSnapshot()).toMatchObject({ status: "idle", audioBlob: null });
+    expect(firstTrack.stop).toHaveBeenCalledTimes(reuse ? 0 : 1);
+    if (reuse) expect(firstTrack.enabled).toBe(false);
+
+    await controller.startRecording();
+    lateStop(new Event("stop"));
+    expect(controller.getSnapshot().status).toBe("recording");
+    expect(getUserMedia).toHaveBeenCalledTimes(reuse ? 1 : 2);
+    nextRecorder.emitData(new Blob(["kept"]));
+    const result = await controller.stopRecording();
+    expect(result.type).toBe(mime);
+    expect(await result.text()).toBe("kept");
+    controller.dispose();
+  });
+
+  it("releases a discarded permission request's late track without mutating a new turn", async () => {
+    let openOldStream!: (stream: MediaStream) => void;
+    const oldTrack = createTrack();
+    const nextTrack = createTrack();
+    const nextStream = createStream(nextTrack);
+    const { controller, recorder } = createHarness({
+      getUserMedia: vi.fn()
+        .mockReturnValueOnce(new Promise<MediaStream>((resolve) => { openOldStream = resolve; }))
+        .mockResolvedValueOnce(nextStream),
+    });
+    const first = controller.startRecording();
+    const cancelled = expect(first).rejects.toMatchObject({ name: "AbortError" });
+    controller.discardRecording();
+    await controller.startRecording();
+    openOldStream(createStream(oldTrack));
+    await cancelled;
+
+    expect(oldTrack.stop).toHaveBeenCalledOnce();
+    expect(nextTrack.stop).not.toHaveBeenCalled();
+    expect(controller.getMediaStream()).toBe(nextStream);
+    expect(controller.getSnapshot()).toMatchObject({ status: "recording", error: null });
+    expect(recorder.start).toHaveBeenCalledOnce();
+    controller.dispose();
+  });
+
+  it("reports recorder cleanup failures using a fixed code and stops its microphone", async () => {
+    const onDiscardCleanupError = vi.fn();
+    const { controller, recorder, track } = createHarness({ onDiscardCleanupError });
+    await controller.startRecording();
+    recorder.stop.mockImplementationOnce(() => { throw new Error("private browser detail"); });
+    controller.discardRecording();
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(onDiscardCleanupError).toHaveBeenCalledOnce();
+    expect(onDiscardCleanupError).toHaveBeenCalledWith("recorder_stop");
+    expect(controller.getSnapshot()).toMatchObject({ status: "idle", error: null, audioBlob: null });
+  });
+
 });

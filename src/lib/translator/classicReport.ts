@@ -30,6 +30,7 @@ import { UNAVAILABLE_AUDIO_QUALITY } from "@/lib/translator/audioQuality";
 import type {
   TranslatorDiagnosticEvent,
 } from "@/lib/translator/diagnosticEvents";
+import type { RecordingLifecycleDiagnostic } from "@/lib/translator/diagnosticEvents";
 import {
   expectedFallbackKind,
   primaryDiagnosticEvent,
@@ -1649,6 +1650,7 @@ export function buildClassicTranslatorReport(input: {
   persistedSnapshotUsed?: boolean;
   droppedTelemetryEvents?: number;
   audioManifestConsistent?: boolean | null;
+  recordingLifecycleEvents?: readonly RecordingLifecycleDiagnostic[];
   recordingStartAttempts?: RecordingStartAttempt[];
   activeRecordingStartAttempt?: (RecordingStartAttempt & { ageMs: number }) | null;
 }) {
@@ -2046,6 +2048,9 @@ export function buildClassicTranslatorReport(input: {
       return counts;
     }, {}),
   ).sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))[0]?.[0] ?? null;
+  const recordingLifecycleEvents = input.recordingLifecycleEvents ?? [];
+  const recordingCleanupFailed = recordingLifecycleEvents.some((event) =>
+    event.event === "recording_cleanup_failed");
   const recordingStartAttempts = input.recordingStartAttempts ?? [];
   const activeRecordingStartAttempt = input.activeRecordingStartAttempt ?? null;
   const recordingStartTimeouts = recordingStartAttempts.filter((attempt) =>
@@ -2336,6 +2341,7 @@ export function buildClassicTranslatorReport(input: {
   ];
 
   return {
+    recordingLifecycleEvents: [...recordingLifecycleEvents],
     reportVersion: REPORT_VERSION,
     reportRevision: CLASSIC_TRANSLATOR_REPORT_REVISION,
     stabilityObservabilityVersion: PERFORMANCE_OPTIMIZATION_VERSION,
@@ -2486,6 +2492,7 @@ export function buildClassicTranslatorReport(input: {
       overallHealth: organicFailedTurns.length > 0
         ? "problematic" as const
         : preTurnIncidentCount > 0 ||
+            recordingCleanupFailed ||
             realtimeStabilityFailure ||
             organicDiagnosticEvents.some((event) =>
               event.eventKind === "degradation") ||

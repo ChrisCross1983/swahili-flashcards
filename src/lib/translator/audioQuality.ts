@@ -109,11 +109,11 @@ export class TranslatorAudioQualityMonitor {
     }
   }
 
-  stop() {
+  stop(onCleanupError?: () => void) {
     this.stopTimer();
     const context = this.context;
     this.context = null;
-    if (context) void context.close().catch(() => undefined);
+    if (context) void context.close().catch(() => onCleanupError?.());
     if (!this.available || this.samples === 0) {
       return {
         metadata: {

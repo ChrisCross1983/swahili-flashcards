@@ -15,7 +15,7 @@ describe("translator components", () => {
       "utf8",
     );
     expect(source).toContain("createBrowserPendingTranslatorAudioStore");
-    expect(source).toContain("persistPendingAudio(candidate)");
+    expect(source).toContain("pendingAudioStoreRef.current?.save(candidate)");
     expect(source).toContain("Deine Aufnahme ist gespeichert");
     expect(source).toContain("Erneut übersetzen");
     expect(source).toContain("Diese Aufnahme wirklich löschen?");
@@ -97,12 +97,12 @@ describe("translator components", () => {
       "utf8",
     );
     const microphoneIndex = source.indexOf("const acquisition = acquireMicrophone()");
-    const prepareIndex = source.indexOf("await prepareRecording()");
+    const prepareIndex = source.indexOf("await prepareRecording(stream)");
     const recorderStartIndex = source.indexOf(
       "await startPreparedRecording()",
     );
     const backgroundWarmIndex = source.indexOf(
-      "await getRealtimeManager().recordingStarted(",
+      "await realtimeManager.recordingStarted(",
     );
 
     expect(microphoneIndex).toBeGreaterThan(-1);
@@ -119,7 +119,7 @@ describe("translator components", () => {
     expect(source).toContain("mountedRef.current = true");
     expect(source).toContain("withRecordingStartOperationWatchdog(");
     expect(source).toContain("recordingStartGenerationRef.current");
-    expect(source).toContain("markLateCompletion(");
+    expect(source).toContain("assertCurrentOperation()");
   });
 
   it("makes post-conversation review actionable or explicitly empty", () => {
@@ -200,7 +200,7 @@ describe("translator components", () => {
 
     expect(preparingUi).toContain("SHARED_CONVERSATION_LABELS.preparingAudio.de");
     expect(preparingUi).toContain("SHARED_CONVERSATION_LABELS.startRecording.de");
-    expect(preparingUi).not.toContain("Sprachausgabe stoppen");
+    expect(preparingUi).toContain("onClick={handleStopPlayback}");
     expect(playingUi).toContain("Sprachausgabe läuft");
     expect(playingUi).toContain("Inasomwa …");
     expect(playingUi).toContain("Sprachausgabe stoppen");

@@ -1513,3 +1513,26 @@ describe("classic translator QA report", () => {
     expect(report.keyFindings).toContain("speech_benchmark_insufficient_evidence");
   });
 });
+
+it("exports an intentional discard without content, failure, recovery or health degradation", () => {
+  const at = "2026-12-15T07:00:00.000Z";
+  const inputs = {
+    reportId: "discard-report", startedAt: at, exportedAt: at,
+    userAgent: "test", platform: "test", currentMode: "auto" as const, ttsSpeed: 1,
+    entries: [], failedTurns: [],
+  };
+  const discard = { event: "recording_discarded", phase: "processing", at } as const;
+  const report = buildClassicTranslatorReport({ ...inputs, recordingLifecycleEvents: [discard] });
+  expect(report.recordingLifecycleEvents).toEqual([discard]);
+  expect(report.turns).toEqual([]);
+  expect(report.executiveSummary).toMatchObject({
+    overallHealth: "healthy", organicTerminalFailures: 0, preTurnIncidentCount: 0,
+  });
+
+  const withCleanupFailure = buildClassicTranslatorReport({
+    ...inputs,
+    recordingLifecycleEvents: [discard, { event: "recording_cleanup_failed", at, resource: "pending_audio" }],
+  });
+  expect(withCleanupFailure.executiveSummary.overallHealth).toBe("degraded");
+  expect(withCleanupFailure.turns).toEqual([]);
+});

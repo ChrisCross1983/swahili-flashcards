@@ -445,7 +445,7 @@ describe("ClassicRealtimeSessionManager", () => {
 
     const nextStream = {} as MediaStream;
     const warm = await harness.manager.prepareTurn(nextStream);
-    expect(harness.transports[0].operations).toEqual(["clear"]);
+    expect(harness.transports[0].operations).toEqual([]);
 
     await harness.manager.recordingStarted(warm, nextStream, 2);
 
@@ -541,4 +541,76 @@ describe("ClassicRealtimeSessionManager", () => {
       fallbackReason: "realtime_disabled",
     });
   });
+  it("holds the warm sender behind cleanup and never commits discarded audio", async () => {
+    const { manager, stream, transports } = createHarness();
+    const cold = manager.prepareTurn(stream);
+    await manager.recordingStarted(cold, stream);
+    transports[0].connection.resolve();
+    await flush();
+    await manager.finishTurn(cold);
+
+    const old = manager.prepareTurn(stream);
+    const rebind = deferred<void>();
+    transports[0].replaceInputStream.mockReturnValueOnce(rebind.promise);
+    const activation = manager.recordingStarted(old, stream, 2);
+    const cleanup = manager.abortTurn(old);
+    await manager.abortTurn(old);
+    const next = manager.prepareTurn(stream);
+    const nextActivation = manager.recordingStarted(next, stream, 3);
+
+    rebind.resolve();
+    await Promise.all([activation, cleanup, nextActivation]);
+    expect(transports).toHaveLength(1);
+    expect(transports[0].finalizeTurn).not.toHaveBeenCalled();
+    expect(transports[0].operations.at(-1)).toBe("sender_on");
+    expect(next.realtimeInputTrackGeneration).toBe(3);
+    expect(manager.getState()).toBe("recording");
+    await manager.abortTurn(next);
+    manager.close();
+  });
+
+  it("isolates late transcripts and connection errors after cancellation of a commit", async () => {
+    const { manager, stream, transports } = createHarness();
+    const cold = manager.prepareTurn(stream);
+    await manager.recordingStarted(cold, stream);
+    transports[0].connection.resolve();
+    await flush();
+    await manager.finishTurn(cold);
+
+    const old = manager.prepareTurn(stream);
+    await manager.recordingStarted(old, stream);
+    const oldResult = manager.finishTurn(old);
+    const cancelled = expect(oldResult).rejects.toMatchObject({ name: "AbortError" });
+    await flush();
+    expect(transports[0].finalizeTurn).toHaveBeenCalledOnce();
+    await manager.abortTurn(old);
+    const next = manager.prepareTurn(stream);
+    await manager.recordingStarted(next, stream);
+    transports[0].handlers.onError();
+    transports[0].transcript.resolve("late discarded transcript");
+    await cancelled;
+
+    expect(transports[0].disconnect).toHaveBeenCalledOnce();
+    expect(manager.getState()).toBe("recording");
+    expect(manager.getConnectionDiagnostics().realtimeFinalizationFailureCount).toBe(0);
+    manager.close();
+  });
+
+  it("reports a genuine cleanup error without counting it as a finalization failure", async () => {
+    const { manager, stream, transports } = createHarness();
+    const cold = manager.prepareTurn(stream);
+    await manager.recordingStarted(cold, stream);
+    transports[0].connection.resolve();
+    await flush();
+    await manager.finishTurn(cold);
+
+    const old = manager.prepareTurn(stream);
+    await manager.recordingStarted(old, stream);
+    transports[0].setInputEnabled.mockRejectedValueOnce(new Error("provider details"));
+    await expect(manager.abortTurn(old)).rejects.toThrow("classic_turn_cleanup_failed");
+    expect(transports[0].disconnect).toHaveBeenCalledWith("classic_turn_cleanup_failed");
+    expect(manager.getConnectionDiagnostics().realtimeFinalizationFailureCount).toBe(0);
+    manager.close();
+  });
+
 });

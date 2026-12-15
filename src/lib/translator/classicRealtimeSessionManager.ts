@@ -157,6 +157,9 @@ export class ClassicRealtimeSessionManager {
   private connectionPromise: Promise<void> | null = null;
   private stream: MediaStream | null = null;
   private captureGeneration = 0;
+  private finalizationAbort: AbortController | null = null;
+  private trackRebindTurn: ClassicRealtimeTurnHandle | null = null;
+  private turnCleanup: Promise<void> | null = null;
   private activeTurn: ClassicRealtimeTurnHandle | null = null;
   private connectionId: string | null = null;
   private connectionReadyAt: string | null = null;
@@ -184,10 +187,10 @@ export class ClassicRealtimeSessionManager {
     return this.state;
   }
 
-  async prepareTurn(
+  prepareTurn(
     stream: MediaStream,
     onFirstDelta?: () => void,
-  ): Promise<ClassicRealtimeTurnHandle> {
+  ): ClassicRealtimeTurnHandle {
     if (this.disposed) throw new Error("classic_realtime_manager_closed");
     if (this.activeTurn) throw new Error("classic_realtime_turn_already_active");
     this.cancelIdleTimer();
@@ -258,7 +261,6 @@ export class ClassicRealtimeSessionManager {
     this.activeTurn = handle;
     this.state = "recording";
 
-    if (ready) this.transport?.clearTurn();
     return handle;
   }
 
@@ -284,14 +286,24 @@ export class ClassicRealtimeSessionManager {
       const transport = this.transport;
       handle.activationPromise = (async () => {
         try {
+          if (this.turnCleanup) await this.turnCleanup;
+          if (this.activeTurn !== handle) return;
           if (!transport || transport !== this.transport) {
             throw new Error("transcription_transport_unavailable");
           }
-          await transport.replaceInputStream(stream, captureGeneration);
+          transport.clearTurn();
+          this.trackRebindTurn = handle;
+          try {
+            await transport.replaceInputStream(stream, captureGeneration);
+          } finally {
+            if (this.trackRebindTurn === handle) this.trackRebindTurn = null;
+          }
+          if (this.activeTurn !== handle) return;
           handle.realtimeInputTrackGeneration = captureGeneration;
           handle.realtimeInputTrackBound = true;
           await transport.setInputEnabled(true, captureGeneration);
         } catch (error) {
+          if (this.activeTurn !== handle) return;
           handle.transcriptionPath = "audio_upload_fallback";
           if (handle.fallbackReason !== "connection_lost_during_recording") {
             handle.fallbackReason = "realtime_track_rebind_failed";
@@ -338,17 +350,44 @@ export class ClassicRealtimeSessionManager {
 
   async abortTurn(handle: ClassicRealtimeTurnHandle) {
     if (this.activeTurn !== handle) return;
-    try {
-      if (this.transport) {
-        await this.transport.setInputEnabled(false);
-        this.transport.clearTurn();
-      }
-    } catch {
-      this.invalidateConnection("classic_turn_aborted", true);
-    }
+    const finalizing = this.state === "finalizing";
     this.activeTurn = null;
-    this.state = this.transport && this.connectionId ? "ready" : "failed";
+    const transport = this.transport;
+
+    // A committed transcript can arrive after abort. Close that connection
+    // because its final result cannot be attributed to a subsequent turn.
+    if (finalizing) {
+      this.finalizationAbort?.abort();
+      this.invalidateConnection("classic_turn_aborted_after_commit", false);
+    }
+    this.state = this.transport && this.connectionId
+      ? "ready"
+      : this.connectionPromise ? "connecting" : "failed";
     this.scheduleIdleTimer();
+    if (finalizing || !transport || !this.connectionId) return;
+
+    const previousCleanup = this.turnCleanup;
+    const cleanup = (async () => {
+      if (previousCleanup) await previousCleanup.catch(() => undefined);
+      if (transport !== this.transport) return;
+      try {
+        await this.withTimeout((async () => {
+          await transport.setInputEnabled(false);
+          await handle.activationPromise;
+        })(), this.dependencies.finalTimeoutMs ?? CLASSIC_REALTIME_FINAL_TIMEOUT_MS);
+        if (transport === this.transport) transport.clearTurn();
+      } catch {
+        if (transport !== this.transport) return;
+        this.invalidateConnection("classic_turn_cleanup_failed", false);
+        throw new Error("classic_turn_cleanup_failed");
+      }
+    })();
+    this.turnCleanup = cleanup;
+    try {
+      await cleanup;
+    } finally {
+      if (this.turnCleanup === cleanup) this.turnCleanup = null;
+    }
   }
 
   async finishTurn(
@@ -356,6 +395,7 @@ export class ClassicRealtimeSessionManager {
   ): Promise<ClassicRealtimeTranscriptionResult> {
     this.assertActive(handle);
     await handle.activationPromise;
+    this.assertActive(handle);
     if (
       handle.transcriptionPath !== "realtime" ||
       handle.connectionLostDuringRecording ||
@@ -374,14 +414,20 @@ export class ClassicRealtimeSessionManager {
 
     this.state = "finalizing";
     const transport = this.transport;
+    const finalization = new AbortController();
+    this.finalizationAbort = finalization;
     try {
-      await transport.setInputEnabled(false);
+      const timeout = this.dependencies.finalTimeoutMs ?? CLASSIC_REALTIME_FINAL_TIMEOUT_MS;
+      await this.withTimeout(transport.setInputEnabled(false), timeout, finalization.signal);
+      this.assertActive(handle);
       const transcript = (
         await this.withTimeout(
           transport.finalizeTurn(),
-          this.dependencies.finalTimeoutMs ?? CLASSIC_REALTIME_FINAL_TIMEOUT_MS,
+          timeout,
+          finalization.signal,
         )
       ).trim();
+      this.assertActive(handle);
       transport.clearTurn();
       this.activeTurn = null;
       this.state = "ready";
@@ -396,6 +442,7 @@ export class ClassicRealtimeSessionManager {
       this.consecutiveFinalizationFailures = 0;
       return { ok: true, authoritativeTranscript: transcript };
     } catch (error) {
+      this.assertActive(handle);
       const fallbackReason: ClassicTranscriptionFallbackReason =
         error instanceof Error && error.message === "classic_transcript_timeout"
           ? "transcript_timeout"
@@ -406,6 +453,8 @@ export class ClassicRealtimeSessionManager {
       this.invalidateConnection("classic_turn_finalization_failed", !tripped);
       this.scheduleIdleTimer();
       return { ok: false, fallbackReason };
+    } finally {
+      if (this.finalizationAbort === finalization) this.finalizationAbort = null;
     }
   }
 
@@ -472,6 +521,7 @@ export class ClassicRealtimeSessionManager {
   close(reason = "classic_manager_close") {
     if (this.disposed && this.state === "closed") return;
     this.disposed = true;
+    this.finalizationAbort?.abort();
     this.lastCloseReason = reason;
     this.cancelIdleTimer();
     this.cancelReconnectTimer();
@@ -495,8 +545,10 @@ export class ClassicRealtimeSessionManager {
     if (transport && this.connectionId) {
       try {
         await transport.setInputEnabled(false);
+        if (this.activeTurn !== handle) return;
         transport.clearTurn();
       } catch {
+        if (this.activeTurn !== handle) return;
         this.invalidateConnection("classic_fallback_turn_gate_failed", true);
       }
     }
@@ -588,6 +640,7 @@ export class ClassicRealtimeSessionManager {
           this.captureGeneration !== connectionCaptureGeneration)
       ) {
         await transport.replaceInputStream(this.stream, this.captureGeneration);
+        if (!this.isCurrent(generation, transport)) return;
       }
       this.connectionId = connectionId;
       this.connectionReadyAt = this.isoNow();
@@ -611,6 +664,7 @@ export class ClassicRealtimeSessionManager {
       if (!currentTurnUsesConnection) {
         transport.clearTurn();
         await transport.setInputEnabled(false);
+        if (!this.isCurrent(generation, transport)) return;
       }
       this.state = this.activeTurn ? "recording" : "ready";
       if (!this.activeTurn) this.scheduleIdleTimer();
@@ -743,8 +797,8 @@ export class ClassicRealtimeSessionManager {
         this.realtimeConnectionStateTimeline.shift();
       }
     }
-    const turn = this.activeTurn;
-    if (turn) {
+    const turn = this.trackRebindTurn ?? this.activeTurn;
+    if (turn && turn === this.activeTurn) {
       if (event.stage === "track_rebind_started") {
         turn.trackRebindStartedAt = at;
         turn.senderHadTrackBeforeRebind =
@@ -836,7 +890,9 @@ export class ClassicRealtimeSessionManager {
   }
 
   private assertActive(handle: ClassicRealtimeTurnHandle) {
-    if (this.activeTurn !== handle) throw new Error("classic_realtime_stale_turn");
+    if (this.activeTurn !== handle) {
+      throw new DOMException("Realtime turn aborted", "AbortError");
+    }
   }
 
   private isCurrent(generation: number, transport: RealtimeTransport) {
@@ -847,7 +903,7 @@ export class ClassicRealtimeSessionManager {
     return !this.disposed && generation === this.connectionGeneration;
   }
 
-  private withTimeout<T>(promise: Promise<T>, timeoutMs: number) {
+  private withTimeout<T>(promise: Promise<T>, timeoutMs: number, signal?: AbortSignal) {
     const setTimer = this.dependencies.setTimer ?? setTimeout;
     const clearTimer = this.dependencies.clearTimer ?? clearTimeout;
     return new Promise<T>((resolve, reject) => {
@@ -856,9 +912,11 @@ export class ClassicRealtimeSessionManager {
         if (settled) return;
         settled = true;
         clearTimer(timer);
+        signal?.removeEventListener("abort", onAbort);
         if ("error" in value) reject(value.error);
         else resolve(value.result);
       };
+      const onAbort = () => finish({ error: signal?.reason });
       const timer = setTimer(
         () => finish({ error: new Error("classic_transcript_timeout") }),
         timeoutMs,
@@ -867,6 +925,8 @@ export class ClassicRealtimeSessionManager {
         (result) => finish({ result }),
         (error) => finish({ error }),
       );
+      if (signal?.aborted) onAbort();
+      else signal?.addEventListener("abort", onAbort, { once: true });
     });
   }
 

@@ -23,6 +23,11 @@ module.exports = defineConfig({
         ...devices["Pixel 7"],
       },
     },
+    ...(process.env.PLAYWRIGHT_TRANSLATOR_WEBKIT === "1" ? [{
+      name: "translator-webkit",
+      testMatch: "translator-mobile.spec.mjs",
+      use: { ...devices["iPhone 13"] },
+    }] : []),
   ],
   webServer: skipWebServer
     ? undefined

@@ -22,6 +22,7 @@ import {
   translatorReducer,
 } from "@/lib/translator/stateMachine";
 import { getAudioRecorderErrorMessage } from "@/lib/translator/audioRecorder";
+import type { RecordingLifecycleDiagnostic } from "@/lib/translator/diagnosticEvents";
 import { useAudioRecorder } from "@/lib/translator/useAudioRecorder";
 import {
   createTranslationEntry,
@@ -180,12 +181,35 @@ const QA_FAILURE_LABELS = {
   network: "Netzwerkabbruch",
 } as const;
 
+function DiscardRecordingButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      className="btn btn-remove-subtle min-h-12 min-w-0 border border-soft px-2 touch-manipulation hover:translate-y-0 active:scale-[0.98]"
+      onClick={onClick}
+    >
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" className="h-5 w-5 shrink-0" aria-hidden="true">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M3 6h18M9 6V3h6v3m4 0-1 15H6L5 6m5 4v7m4-7v7" />
+      </svg>
+      <span>
+        {SHARED_CONVERSATION_LABELS.discardRecording.de}
+        <span lang="sw" className="block text-xs font-medium">
+          {SHARED_CONVERSATION_LABELS.discardRecording.sw}
+        </span>
+      </span>
+    </button>
+  );
+}
+
 export default function TranslatorView({
   initialFeedbackOwnerId,
 }: {
   initialFeedbackOwnerId: string;
 }) {
   const [state, dispatch] = useReducer(translatorReducer, initialTranslatorState);
+  const [canDiscardProcessing, setCanDiscardProcessing] = useState(false);
+  const startRecordingButtonRef = useRef<HTMLButtonElement>(null);
+  const restoreRecordingFocusRef = useRef(false);
   const [speechFeedback, setSpeechFeedback] = useState<{
     kind: TranslatorSpeechFailureKind;
     message: string;
@@ -268,12 +292,25 @@ export default function TranslatorView({
   const realtimeManagerRef = useRef<ClassicRealtimeSessionManager | null>(null);
   const activeRealtimeTurnRef = useRef<ClassicRealtimeTurnHandle | null>(null);
   const mountedRef = useRef(true);
+  const pendingRecordingWriteRef = useRef<Promise<unknown> | undefined>(undefined);
+  const audioMonitorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const recordingLifecycleEventsRef = useRef<RecordingLifecycleDiagnostic[]>([]);
+  const reportRecordingCleanupError = useCallback((
+    resource: Extract<RecordingLifecycleDiagnostic, { event: "recording_cleanup_failed" }>["resource"],
+  ) => {
+    recordingLifecycleEventsRef.current.push({
+      event: "recording_cleanup_failed",
+      at: new Date().toISOString(),
+      resource,
+    });
+  }, []);
   const {
     status: recorderStatus,
     acquireMicrophone,
     prepareRecording,
     startPreparedRecording,
     stopRecording,
+    discardRecording,
     suspendMicrophone,
     releaseMicrophone,
     poisonCurrentStream,
@@ -285,7 +322,7 @@ export default function TranslatorView({
     disposeRecorder,
     error: recorderError,
     clearError: clearRecorderError,
-  } = useAudioRecorder();
+  } = useAudioRecorder(reportRecordingCleanupError);
   const {
     playTranslation,
     preparePlaybackForUserGesture,
@@ -513,14 +550,6 @@ export default function TranslatorView({
   const updatePendingAudio = useCallback((recording: PendingTranslatorAudio) => {
     setPendingAudio((current) => [recording, ...current.filter((item) => item.turnId !== recording.turnId)]);
   }, []);
-
-  const persistPendingAudio = useCallback(async (recording: Omit<PendingTranslatorAudio, "updatedAt">) => {
-    const store = pendingAudioStoreRef.current;
-    if (!store) return null;
-    const saved = await store.save(recording);
-    updatePendingAudio(saved);
-    return saved;
-  }, [updatePendingAudio]);
 
   const updatePersistedPendingAudio = useCallback(async (
     turnId: string,
@@ -751,7 +780,8 @@ export default function TranslatorView({
   }, []);
 
   useEffect(() => {
-    if (!recorderError) return;
+    if (!recorderError || getRecorderSnapshot().error !== recorderError ||
+        recordingStartInFlightRef.current || translationInFlightRef.current) return;
     const failure = classifyTranslatorFailure(new Error(recorderError), "recording");
     const turnId = activeTurnIdRef.current;
     const realtimeTurn = activeRealtimeTurnRef.current;
@@ -844,6 +874,7 @@ export default function TranslatorView({
   }, [
     enqueueTechnicalEvent,
     finalizeTurnConsent,
+    getRecorderSnapshot,
     recorderError,
     recorderStatus,
     rememberDiagnosticEvent,
@@ -896,6 +927,8 @@ export default function TranslatorView({
   useEffect(
     () => () => {
       requestAbortRef.current?.abort();
+      if (audioMonitorTimerRef.current !== null) clearTimeout(audioMonitorTimerRef.current);
+      audioMonitorTimerRef.current = null;
       sameAudioBenchmarkRunnerRef.current.reset();
       safeSttModelBenchmarkRunnerRef.current.reset();
       realtimeManagerRef.current?.close("classic_unmount");
@@ -909,10 +942,10 @@ export default function TranslatorView({
   );
   useEffect(() => {
     const handlePageHide = () => {
+      recordingStartGenerationRef.current += 1;
+      recordingStartInFlightRef.current = false;
       const activeStart = recordingStartTrackerRef.current.getActiveAttempt();
       if (activeStart) {
-        recordingStartGenerationRef.current += 1;
-        recordingStartInFlightRef.current = false;
         recordingStartTrackerRef.current.mark(
           activeStart.attemptId,
           "cleanup_completed",
@@ -925,7 +958,32 @@ export default function TranslatorView({
         );
         void persistPreTurnDiagnosticSnapshot();
       }
+      const wasProcessing = translationInFlightRef.current;
+      const pendingWrite = pendingRecordingWriteRef.current;
       requestAbortRef.current?.abort();
+      requestAbortRef.current = null;
+      translationInFlightRef.current = false;
+      pendingRecordingWriteRef.current = undefined;
+      pendingProcessingTurnIdsRef.current.clear();
+      activeTurnIdRef.current = null;
+      if (audioMonitorTimerRef.current !== null) clearTimeout(audioMonitorTimerRef.current);
+      audioMonitorTimerRef.current = null;
+      setCanDiscardProcessing(false);
+      dispatch({ type: "DISCARD_RECORDING" });
+      if (wasProcessing) {
+        const store = pendingAudioStoreRef.current;
+        void Promise.resolve(pendingWrite)
+          .catch(() => undefined)
+          .then(() => store?.list())
+          .then((recordings) => {
+            if (recordings && mountedRef.current) {
+              setPendingAudio((current) => [
+                ...current,
+                ...recordings.filter((recording) => !current.some((item) => item.turnId === recording.turnId)),
+              ]);
+            }
+          }).catch(() => undefined);
+      }
       sameAudioBenchmarkRunnerRef.current.reset();
       safeSttModelBenchmarkRunnerRef.current.reset();
       abortPendingAcquisition();
@@ -937,6 +995,11 @@ export default function TranslatorView({
       audioQualityMonitorRef.current?.stop();
       audioQualityMonitorRef.current = null;
       disposeRecorder();
+      playbackRunIdRef.current += 1;
+      playbackInFlightRef.current = false;
+      playbackResumeInFlightRef.current = false;
+      setPlaybackReady(false);
+      dispatch({ type: "PLAYBACK_FINISHED" });
     };
     window.addEventListener("pagehide", handlePageHide);
     return () => window.removeEventListener("pagehide", handlePageHide);
@@ -961,6 +1024,13 @@ export default function TranslatorView({
       mountedRef.current = false;
       };
   }, []);
+
+  useEffect(() => {
+    if (state.status === "idle" && restoreRecordingFocusRef.current) {
+      restoreRecordingFocusRef.current = false;
+      startRecordingButtonRef.current?.focus({ preventScroll: true });
+    }
+  }, [state.status]);
 
   const recorderBusy =
     recorderStatus === "starting" || recorderStatus === "stopping";
@@ -1048,7 +1118,8 @@ export default function TranslatorView({
   }
 
   async function handleStartRecording() {
-    if (recordingStartInFlightRef.current) return;
+    if (activeTurnIdRef.current || translationInFlightRef.current ||
+        recordingStartInFlightRef.current) return;
     if (
       state.status !== "idle" &&
       state.status !== "preparing" &&
@@ -1072,12 +1143,14 @@ export default function TranslatorView({
     ) {
       handleStopPlayback();
     }
+    dispatch({ type: "OPEN_MICROPHONE" });
     if (state.autoPlay) preparePlaybackForUserGesture();
     setSpeechFeedback(null);
     activeTurnCreatedAtRef.current = new Date().toISOString();
     activeTurnIdRef.current =
-      globalThis.crypto?.randomUUID?.() ?? `turn-${Date.now()}`;
-    consentByTurnRef.current.set(activeTurnIdRef.current, {
+      globalThis.crypto?.randomUUID?.() ?? `turn-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const turnId = activeTurnIdRef.current;
+    consentByTurnRef.current.set(turnId, {
       consentAtRecordingStart: snapshotTranslatorConsent(
         diagnosticsSettingsRef.current,
       ),
@@ -1087,57 +1160,41 @@ export default function TranslatorView({
       recordButtonClicked: performance.now(),
     });
     activeTurnPerformanceRef.current = turnPerformance;
+    const realtimeManager = getRealtimeManager();
     let realtimeTurn: ClassicRealtimeTurnHandle | null = null;
     let stream: MediaStream | null = null;
-    const assertCurrentOperation = async () => {
-      if (
-        mountedRef.current &&
-        recordingStartGenerationRef.current === operationGeneration
-      ) return;
-      recordingStartTrackerRef.current.markLateCompletion(
-        attemptId,
-        recordingStartSnapshot(),
-      );
-      if (realtimeTurn) await getRealtimeManager().abortTurn(realtimeTurn);
-      throw new Error("stale_recording_start_operation");
+    const assertCurrentOperation = () => {
+      if (mountedRef.current && activeTurnIdRef.current === turnId) {
+        if (recordingStartGenerationRef.current === operationGeneration) return;
+        recordingStartTrackerRef.current.markLateCompletion(attemptId, recordingStartSnapshot());
+      }
+      throw new DOMException("Recording start aborted", "AbortError");
     };
     try {
       const startOperation = (async () => {
         turnPerformance.markGetUserMediaStarted();
         const acquisition = acquireMicrophone();
         markRecordingStartAttempt(attemptId, "microphone_acquisition_requested");
-        try {
-          stream = await acquisition;
-        } catch (error) {
-          if (recordingStartGenerationRef.current !== operationGeneration) {
-            recordingStartTrackerRef.current.markLateCompletion(
-              attemptId,
-              recordingStartSnapshot(),
-            );
-            void persistPreTurnDiagnosticSnapshot();
-          }
-          throw error;
-        }
-        await assertCurrentOperation();
+        stream = await acquisition;
+        assertCurrentOperation();
         markRecordingStartAttempt(attemptId, "microphone_acquired");
         turnPerformance.markGetUserMediaReady();
         markRecordingStartAttempt(attemptId, "recorder_prepare_started");
-        await prepareRecording();
-        await assertCurrentOperation();
+        stream = await prepareRecording(stream);
+        assertCurrentOperation();
         markRecordingStartAttempt(attemptId, "recorder_prepared");
         turnPerformance.markMediaRecorderPrepared();
         const captureDiagnostics = getCaptureDiagnostics();
         if (captureDiagnostics) turnPerformance.setCaptureDiagnostics(captureDiagnostics);
-        realtimeTurn = await getRealtimeManager().prepareTurn(
+        realtimeTurn = realtimeManager.prepareTurn(
           stream,
           () => turnPerformance.markFirstTranscriptDelta(),
         );
-        await assertCurrentOperation();
         activeRealtimeTurnRef.current = realtimeTurn;
         turnPerformance.markTranscriptionPathDecision(realtimeTurn);
         markRecordingStartAttempt(attemptId, "recording_start_called");
         await startPreparedRecording();
-        await assertCurrentOperation();
+        assertCurrentOperation();
         turnPerformance.markRecordingStarted();
         dispatch({ type: "START_RECORDING" });
         markRecordingStartAttempt(attemptId, "recording_started");
@@ -1155,6 +1212,7 @@ export default function TranslatorView({
           },
         },
       );
+      assertCurrentOperation();
       recordingStartTrackerRef.current.complete(
         attemptId,
         "recording_started",
@@ -1173,11 +1231,13 @@ export default function TranslatorView({
         throw new Error("recording_start_incomplete");
       }
       markRecordingStartAttempt(attemptId, "realtime_rebind_started", false);
-      await getRealtimeManager().recordingStarted(
+      await realtimeManager.recordingStarted(
         startedRealtimeTurn,
         startedStream,
         captureDiagnostics?.captureGeneration ?? 0,
       );
+      if (translationInFlightRef.current) return;
+      assertCurrentOperation();
       markRecordingStartAttempt(attemptId, "realtime_rebind_completed", false);
       turnPerformance.setCaptureDiagnostics({
         realtimeTransportReady: startedRealtimeTurn.realtimeTransportReady,
@@ -1193,7 +1253,8 @@ export default function TranslatorView({
         const monitor = new TranslatorAudioQualityMonitor();
         audioQualityMonitorRef.current = monitor;
         const monitoringTurnId = activeTurnIdRef.current;
-        setTimeout(() => {
+        audioMonitorTimerRef.current = setTimeout(() => {
+          audioMonitorTimerRef.current = null;
           if (
             audioQualityMonitorRef.current === monitor &&
             activeTurnIdRef.current === monitoringTurnId
@@ -1203,10 +1264,14 @@ export default function TranslatorView({
         }, 0);
       }
     } catch (error) {
+      if (!mountedRef.current || activeTurnIdRef.current !== turnId ||
+          translationInFlightRef.current) return;
       audioQualityMonitorRef.current?.stop();
       audioQualityMonitorRef.current = null;
-      if (realtimeTurn) {
-        await getRealtimeManager().abortTurn(realtimeTurn);
+      const activeRealtimeTurn = activeRealtimeTurnRef.current;
+      if (activeRealtimeTurn) {
+        void realtimeManager.abortTurn(activeRealtimeTurn)
+          .catch(() => reportRecordingCleanupError("realtime"));
       }
       activeRealtimeTurnRef.current = null;
       const operationTimedOut = error instanceof RecordingStartOperationTimeoutError;
@@ -1581,10 +1646,70 @@ export default function TranslatorView({
     dispatch({ type: "PLAYBACK_FINISHED" });
   }
 
+  function handleDiscardRecording() {
+    const turnId = activeTurnIdRef.current;
+    const phase = state.status;
+    if (!turnId || (phase !== "starting" && phase !== "recording" && phase !== "processing")) return;
+
+    activeTurnIdRef.current = null;
+    recordingStartGenerationRef.current += 1;
+    recordingStartInFlightRef.current = false;
+    translationInFlightRef.current = false;
+    requestAbortRef.current?.abort();
+    requestAbortRef.current = null;
+    const realtimeTurn = activeRealtimeTurnRef.current;
+    activeRealtimeTurnRef.current = null;
+    const pendingWrite = pendingRecordingWriteRef.current;
+    pendingRecordingWriteRef.current = undefined;
+
+    recordingLifecycleEventsRef.current.push({
+      event: "recording_discarded",
+      at: new Date().toISOString(),
+      phase,
+    });
+    discardRecording();
+    if (realtimeTurn) {
+      void realtimeManagerRef.current?.abortTurn(realtimeTurn)
+        .catch(() => reportRecordingCleanupError("realtime"));
+    }
+    if (audioMonitorTimerRef.current !== null) clearTimeout(audioMonitorTimerRef.current);
+    audioMonitorTimerRef.current = null;
+    try {
+      audioQualityMonitorRef.current?.stop(() => reportRecordingCleanupError("audio_monitor"));
+    } catch {
+      reportRecordingCleanupError("audio_monitor");
+    }
+    audioQualityMonitorRef.current = null;
+
+    const startAttempt = recordingStartTrackerRef.current.getActiveAttempt();
+    if (startAttempt) {
+      recordingStartTrackerRef.current.complete(startAttempt.attemptId, "aborted", recordingStartSnapshot());
+    }
+    consentByTurnRef.current.delete(turnId);
+    sttRoutingByTurnRef.current.delete(turnId);
+    diagnosticEventsByTurnRef.current.delete(turnId);
+    audioCaptureByTurnRef.current.delete(turnId);
+    if (pendingWrite) {
+      void pendingAudioStoreRef.current?.discard(turnId, pendingWrite)
+        .catch(() => reportRecordingCleanupError("pending_audio"));
+    }
+    pendingAudioPersistedByTurnRef.current.delete(turnId);
+    pendingProcessingTurnIdsRef.current.delete(turnId);
+    setPendingAudio((current) => current.filter((item) => item.turnId !== turnId));
+
+    activeTurnPerformanceRef.current = null;
+    activeTurnCreatedAtRef.current = null;
+    activeTurnStateBeforeRecordingRef.current = null;
+    setProcessingPhase("translation");
+    setCanDiscardProcessing(false);
+    restoreRecordingFocusRef.current = true;
+    dispatch({ type: "DISCARD_RECORDING" });
+  }
+
   async function handleStopRecording(retryRecording?: PendingTranslatorAudio) {
     if (
-      ((!retryRecording && state.status !== "recording") ||
-        (retryRecording && state.status !== "idle" && state.status !== "error")) ||
+      ((!retryRecording && (state.status !== "recording" || !activeTurnIdRef.current)) ||
+        (retryRecording && (activeTurnIdRef.current || (state.status !== "idle" && state.status !== "error")))) ||
       translationInFlightRef.current ||
       (retryRecording && pendingProcessingTurnIdsRef.current.has(retryRecording.turnId))
     ) return;
@@ -1595,8 +1720,10 @@ export default function TranslatorView({
       activeTurnPerformanceRef.current ??
       new TranslatorTurnPerformance({ recordingStarted: performance.now() });
     turnPerformance.markRecordingStopped();
-    const activeTurnId = retryRecording?.turnId ?? activeTurnIdRef.current ??
-      globalThis.crypto?.randomUUID?.() ?? `turn-${Date.now()}`;
+    const activeTurnId = retryRecording?.turnId ?? activeTurnIdRef.current;
+    if (!activeTurnId || !mountedRef.current) return;
+    if (audioMonitorTimerRef.current !== null) clearTimeout(audioMonitorTimerRef.current);
+    audioMonitorTimerRef.current = null;
     const monitorResult = audioQualityMonitorRef.current?.stop() ?? {
       metadata: { sampleRate: null, channelCount: null },
       metrics: UNAVAILABLE_AUDIO_QUALITY,
@@ -1614,6 +1741,13 @@ export default function TranslatorView({
     });
     const direction = retryRecording?.direction ?? getTranslationRequestDirection(state.mode);
     translationInFlightRef.current = true;
+    const abortController = new AbortController();
+    requestAbortRef.current = abortController;
+    const isCurrentProcessing = () => mountedRef.current &&
+      requestAbortRef.current === abortController && !abortController.signal.aborted;
+    setCanDiscardProcessing(!retryRecording);
+    dispatch({ type: retryRecording ? "RETRY_PENDING_AUDIO" : "STOP_AND_TRANSLATE" });
+    setProcessingPhase("recognition");
     const audioBlobResult = retryRecording
       ? Promise.resolve({ ok: true as const, audioBlob: retryRecording.blob })
       : stopRecording().then(
@@ -1621,55 +1755,6 @@ export default function TranslatorView({
           (error: unknown) => ({ ok: false as const, error }),
         );
     let pendingRecording = retryRecording ?? null;
-    if (!pendingRecording) {
-      const completedRecording = await audioBlobResult;
-      if (completedRecording.ok) {
-        const now = new Date().toISOString();
-        const candidate = {
-          turnId: activeTurnId,
-          correlationId: `translation-${activeTurnId}`,
-          blob: completedRecording.audioBlob,
-          mimeType: completedRecording.audioBlob.type || null,
-          createdAt: activeTurnCreatedAtRef.current ?? now,
-          durationMs: turnPerformance.getDiagnostics().recordingDurationMs ?? null,
-          size: completedRecording.audioBlob.size,
-          mode: state.mode,
-          direction,
-          status: "pending" as const,
-          retryAttempt: 0,
-          lastErrorCode: null,
-        };
-        try {
-          const saved = await persistPendingAudio(candidate);
-          pendingRecording = saved ?? {
-            ...candidate,
-            updatedAt: now,
-          };
-          pendingAudioPersistedByTurnRef.current.set(activeTurnId, saved !== null);
-          if (!pendingAudioStoreRef.current) updatePendingAudio(pendingRecording);
-        } catch {
-          // Keep the blob in memory as a last resort; a storage failure must not discard it.
-          pendingRecording = { ...candidate, updatedAt: now };
-          pendingAudioPersistedByTurnRef.current.set(activeTurnId, false);
-          updatePendingAudio(pendingRecording);
-        }
-      }
-    }
-    if (pendingRecording) {
-      pendingProcessingTurnIdsRef.current.add(pendingRecording.turnId);
-      try {
-        pendingRecording = await updatePersistedPendingAudio(pendingRecording.turnId, {
-          status: "processing",
-        }) ?? { ...pendingRecording, status: "processing" };
-      } catch {
-        pendingRecording = { ...pendingRecording, status: "processing" };
-      }
-      updatePendingAudio(pendingRecording);
-    }
-    dispatch({ type: retryRecording ? "RETRY_PENDING_AUDIO" : "STOP_AND_TRANSLATE" });
-    setProcessingPhase("recognition");
-    const abortController = new AbortController();
-    requestAbortRef.current = abortController;
     let authoritativeTranscript: string | null = null;
     let errorStage = "transcription";
     const retryState: { failure: TranslatorFailure | null } = { failure: null };
@@ -1680,9 +1765,57 @@ export default function TranslatorView({
     let finishedRealtimeTurn: ClassicRealtimeTurnHandle | null = null;
 
     try {
+      if (!pendingRecording) {
+        const completedRecording = await audioBlobResult;
+        if (!isCurrentProcessing()) return;
+        if (completedRecording.ok) {
+          const now = new Date().toISOString();
+          const candidate = {
+            turnId: activeTurnId,
+            correlationId: `translation-${activeTurnId}`,
+            blob: completedRecording.audioBlob,
+            mimeType: completedRecording.audioBlob.type || null,
+            createdAt: activeTurnCreatedAtRef.current ?? now,
+            durationMs: turnPerformance.getDiagnostics().recordingDurationMs ?? null,
+            size: completedRecording.audioBlob.size,
+            mode: state.mode,
+            direction,
+            status: "processing" as const,
+            retryAttempt: 0,
+            lastErrorCode: null,
+          };
+          try {
+            const write = pendingAudioStoreRef.current?.save(candidate);
+            pendingRecordingWriteRef.current = write;
+            const saved = await write;
+            if (!isCurrentProcessing()) return;
+            pendingRecording = saved ?? {
+              ...candidate,
+              updatedAt: now,
+            };
+            pendingAudioPersistedByTurnRef.current.set(activeTurnId, saved !== null);
+          } catch {
+            if (!isCurrentProcessing()) return;
+            // Keep the blob in memory as a last resort; a storage failure must not discard it.
+            pendingRecording = { ...candidate, updatedAt: now };
+            pendingAudioPersistedByTurnRef.current.set(activeTurnId, false);
+          }
+        }
+      }
+      if (pendingRecording && retryRecording) {
+        pendingProcessingTurnIdsRef.current.add(pendingRecording.turnId);
+        try {
+          pendingRecording = await updatePersistedPendingAudio(pendingRecording.turnId, {
+            status: "processing",
+          }) ?? { ...pendingRecording, status: "processing" };
+        } catch {
+          pendingRecording = { ...pendingRecording, status: "processing" };
+        }
+        if (!isCurrentProcessing()) return;
+        updatePendingAudio(pendingRecording);
+      }
       const realtimeTurn = activeRealtimeTurnRef.current;
       finishedRealtimeTurn = realtimeTurn;
-      activeRealtimeTurnRef.current = null;
       let realtimeResult = realtimeTurn
         ? await getRealtimeManager().finishTurn(realtimeTurn)
         : {
@@ -1690,6 +1823,8 @@ export default function TranslatorView({
             fallbackReason:
               "realtime_not_ready_at_recording_start" as const,
           };
+      if (!isCurrentProcessing()) return;
+      activeRealtimeTurnRef.current = null;
       if (qaNextFailure === "realtime" && INTERNAL_TRANSLATOR_QA_ENABLED) {
         realtimeResult = { ok: false, fallbackReason: "session_error" };
         qaRealtimeScenarioId = "qa_realtime_failure";
@@ -1779,6 +1914,7 @@ export default function TranslatorView({
       let completedFallbackAudio: Awaited<typeof audioBlobResult> | null = null;
       if (usedAudioFallback) {
         completedFallbackAudio = await audioBlobResult;
+        if (!isCurrentProcessing()) return;
         captureDiagnostics = getCaptureDiagnostics();
         if (captureDiagnostics) {
           turnPerformance.setCaptureDiagnostics(captureDiagnostics);
@@ -1839,6 +1975,7 @@ export default function TranslatorView({
         },
         simulatePrimaryUnsupportedLanguage: qaSemanticScenarioId !== null,
         onSemanticRescueStarted: ({ primaryFailure }) => {
+          if (!isCurrentProcessing()) return;
           setProcessingPhase("recognition");
           rememberDiagnosticEvent(
             activeTurnId,
@@ -1864,6 +2001,7 @@ export default function TranslatorView({
           retryState.failure = failure;
         },
       });
+      if (!isCurrentProcessing()) return;
       setProcessingPhase("translation");
       result.diagnostics.sttRoutingDecision ??=
         sttRoutingByTurnRef.current.get(activeTurnId) ?? initialRoutingDecision;
@@ -1901,6 +2039,7 @@ export default function TranslatorView({
       }
       if (semanticRescueSucceeded) {
         completedFallbackAudio = await audioBlobResult;
+        if (!isCurrentProcessing()) return;
         sttRoutingByTurnRef.current.set(activeTurnId, "audio_rescue_semantic_failure");
         turnPerformance.setTranscriptionOutcome(
           "audio_upload_fallback",
@@ -2040,6 +2179,8 @@ export default function TranslatorView({
           ...turnPerformance.getDiagnostics(),
         },
       });
+      activeTurnIdRef.current = null;
+      setCanDiscardProcessing(false);
       turnPerformanceByEntryRef.current.set(entry.id, turnPerformance);
       latestDiagnosticsByEntryRef.current.set(
         entry.id,
@@ -2258,7 +2399,11 @@ export default function TranslatorView({
       }
       if (state.autoPlay) void handlePlayback(entry, true);
     } catch (error) {
-      if (!isUserAbort(error)) {
+      if (isCurrentProcessing() && !isUserAbort(error)) {
+        const recordedAudio = await audioBlobResult;
+        if (!isCurrentProcessing()) return;
+        activeTurnIdRef.current = null;
+        setCanDiscardProcessing(false);
         setProcessingPhase("translation");
         const failedRescueContext = semanticRescueContext as unknown as
           SemanticRescueContext | null;
@@ -2332,7 +2477,6 @@ export default function TranslatorView({
         if (!authoritativeTranscript && error instanceof TranslatorClientError) {
           authoritativeTranscript = error.recognizedTranscript;
         }
-        const recordedAudio = await audioBlobResult;
         const failure = recordedAudio.ok
           ? classifyTranslatorFailure(error, errorStage)
           : classifyTranslatorFailure(recordedAudio.error, "recording_stop");
@@ -2358,10 +2502,7 @@ export default function TranslatorView({
         if (error instanceof TranslatorClientError && error.transcriptAnomaly) {
           Object.assign(diagnostics, error.transcriptAnomaly);
         }
-        const turnId =
-          activeTurnIdRef.current ??
-          globalThis.crypto?.randomUUID?.() ??
-          `failed-${Date.now()}`;
+        const turnId = activeTurnId;
         const finalizedConsent = finalizeTurnConsent(turnId);
         if (finalizedConsent && authoritativeTranscript) {
           const quality = createSpeechReviewCandidate({
@@ -2477,11 +2618,13 @@ export default function TranslatorView({
         if (recordedAudio.ok) {
           if (pendingRecording) {
             try {
-              await updatePersistedPendingAudio(pendingRecording.turnId, {
-                status: "failed",
+              const patch = {
+                status: "failed" as const,
                 retryAttempt: pendingRecording.retryAttempt + 1,
                 lastErrorCode: failure.apiErrorCode ?? "processing_failed",
-              });
+              };
+              const saved = await updatePersistedPendingAudio(pendingRecording.turnId, patch);
+              if (!saved) updatePendingAudio({ ...pendingRecording, ...patch });
             } catch {
               updatePendingAudio({
                 ...pendingRecording,
@@ -2530,7 +2673,7 @@ export default function TranslatorView({
             recoveredAfterReload: pendingAudioRecovered,
           } : undefined,
         });
-        resetRecoverableResources();
+        clearRecorderError();
         dispatch({
           type: "PROCESSING_FAILED",
           message,
@@ -2540,15 +2683,19 @@ export default function TranslatorView({
         });
       }
     } finally {
-      setProcessingPhase("translation");
-      suspendMicrophone();
-      requestAbortRef.current = null;
-      translationInFlightRef.current = false;
-      activeTurnPerformanceRef.current = null;
-      activeTurnCreatedAtRef.current = null;
-      activeTurnIdRef.current = null;
-      activeTurnStateBeforeRecordingRef.current = null;
-      pendingProcessingTurnIdsRef.current.delete(activeTurnId);
+      if (requestAbortRef.current === abortController) {
+        setProcessingPhase("translation");
+        suspendMicrophone();
+        requestAbortRef.current = null;
+        pendingRecordingWriteRef.current = undefined;
+        translationInFlightRef.current = false;
+        activeTurnPerformanceRef.current = null;
+        activeTurnCreatedAtRef.current = null;
+        activeTurnIdRef.current = null;
+        activeTurnStateBeforeRecordingRef.current = null;
+        activeRealtimeTurnRef.current = null;
+        pendingProcessingTurnIdsRef.current.delete(activeTurnId);
+      }
     }
   }
 
@@ -2582,6 +2729,7 @@ export default function TranslatorView({
     consentEventsRef.current = [];
     audioCaptureByTurnRef.current.clear();
     recordingStartTrackerRef.current.reset();
+    recordingLifecycleEventsRef.current = [];
     setFailedSpeechReviewTurnIds([]);
     pendingTranslationVisibleEntryIdRef.current = null;
     reportStartedAtRef.current = new Date().toISOString();
@@ -2649,6 +2797,7 @@ export default function TranslatorView({
         installationId: installationIdRef.current,
         sessionId: sessionIdRef.current,
         audioManifestConsistent: bundleSnapshot ? true : null,
+        recordingLifecycleEvents: recordingLifecycleEventsRef.current,
         recordingStartAttempts: recordingStartTrackerRef.current.getAttempts(),
         activeRecordingStartAttempt:
           recordingStartTrackerRef.current.getActiveAttempt(),
@@ -3026,61 +3175,64 @@ export default function TranslatorView({
               ) : null}
               <button
                 type="button"
+                ref={startRecordingButtonRef}
                 className="btn btn-primary mt-4 min-h-24 w-full touch-manipulation text-lg active:scale-[0.99]"
                 disabled={recorderStatus !== "idle"}
                 onClick={() => void handleStartRecording()}
               >
                 <span>
-                  {recorderStatus === "starting" || recorderStatus === "recording"
-                    ? SHARED_CONVERSATION_LABELS.openingMicrophone.de
-                    : state.errorMessage
-                      ? SHARED_CONVERSATION_LABELS.retry.de
-                      : SHARED_CONVERSATION_LABELS.startRecording.de}
-                  <span className="mt-1 block text-sm font-medium opacity-80">
-                    {recorderStatus === "starting" || recorderStatus === "recording"
-                      ? SHARED_CONVERSATION_LABELS.openingMicrophone.sw
-                      : state.errorMessage
-                        ? SHARED_CONVERSATION_LABELS.retry.sw
-                        : SHARED_CONVERSATION_LABELS.startRecording.sw}
+                  {SHARED_CONVERSATION_LABELS.startRecording.de}
+                  <span lang="sw" className="mt-1 block text-sm font-medium opacity-80">
+                    {SHARED_CONVERSATION_LABELS.startRecording.sw}
                   </span>
                 </span>
               </button>
             </>
           ) : null}
 
-          {state.status === "recording" ? (
+          {state.status === "starting" || state.status === "recording" ? (
             <>
-              <div className="flex items-center justify-center gap-3 text-accent-danger-strong">
-                <span className="h-3 w-3 rounded-full bg-accent-danger motion-safe:animate-pulse" aria-hidden="true" />
+              <div className="flex items-center justify-center gap-3 text-accent-danger-strong" role="status">
+                <span className="h-3 w-3 rounded-full bg-accent-danger" aria-hidden="true" />
                 <p className="font-semibold">
-                  {SHARED_CONVERSATION_LABELS.recording.de}
-                  <span className="block text-sm font-medium">
-                    {SHARED_CONVERSATION_LABELS.recording.sw}
+                  {state.status === "starting"
+                    ? SHARED_CONVERSATION_LABELS.openingMicrophone.de
+                    : SHARED_CONVERSATION_LABELS.recording.de}
+                  <span lang="sw" className="block text-sm font-medium">
+                    {state.status === "starting"
+                      ? SHARED_CONVERSATION_LABELS.openingMicrophone.sw
+                      : SHARED_CONVERSATION_LABELS.recording.sw}
                   </span>
                 </p>
               </div>
-              <button
-                type="button"
-                className="btn btn-danger mt-4 min-h-24 w-full touch-manipulation text-lg active:scale-[0.99]"
-                disabled={recorderStatus === "stopping"}
-                onClick={() => void handleStopRecording()}
-              >
-                <span>
-                  {recorderStatus === "stopping"
-                    ? SHARED_CONVERSATION_LABELS.finishingRecording.de
-                    : SHARED_CONVERSATION_LABELS.finish.de}
-                  <span className="mt-1 block text-sm font-medium opacity-85">
-                    {recorderStatus === "stopping"
-                      ? SHARED_CONVERSATION_LABELS.finishingRecording.sw
-                      : SHARED_CONVERSATION_LABELS.finish.sw}
+              <div className="mt-4 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  className="btn btn-primary min-h-16 min-w-0 px-2 touch-manipulation hover:translate-y-0 active:scale-[0.98]"
+                  disabled={state.status === "starting" || recorderStatus !== "recording"}
+                  onClick={() => void handleStopRecording()}
+                >
+                  <span>
+                    {SHARED_CONVERSATION_LABELS.translate.de}
+                    <span lang="sw" className="block text-xs font-medium">
+                      {SHARED_CONVERSATION_LABELS.translate.sw}
+                    </span>
                   </span>
-                </span>
-              </button>
+                </button>
+                <DiscardRecordingButton onClick={handleDiscardRecording} />
+              </div>
             </>
           ) : null}
 
           {state.status === "processing" ? (
-            <ProcessingIndicator key={processingPhase} stage={processingPhase} />
+            <>
+              <ProcessingIndicator key={processingPhase} stage={processingPhase} />
+              {canDiscardProcessing ? (
+                <div className="mt-3 flex justify-center">
+                  <DiscardRecordingButton onClick={handleDiscardRecording} />
+                </div>
+              ) : null}
+            </>
           ) : null}
 
           {state.status === "preparing" ? (
@@ -3103,6 +3255,13 @@ export default function TranslatorView({
                     {SHARED_CONVERSATION_LABELS.startRecording.sw}
                   </span>
                 </span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary mt-2 min-h-12 w-full touch-manipulation"
+                onClick={handleStopPlayback}
+              >
+                <span aria-hidden="true">■</span> Sprachausgabe stoppen
               </button>
             </div>
           ) : null}

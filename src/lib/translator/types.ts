@@ -431,6 +431,7 @@ export type TranslatorApiErrorCode =
 
 export type TranslatorStatus =
   | "idle"
+  | "starting"
   | "recording"
   | "processing"
   | "preparing"

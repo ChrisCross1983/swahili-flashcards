@@ -31,11 +31,15 @@ type Dependencies = {
 function waitForRetry(delayMs: number, signal: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
     if (signal.aborted) return reject(new DOMException("Request aborted", "AbortError"));
-    const timer = setTimeout(resolve, delayMs);
-    signal.addEventListener("abort", () => {
+    const abort = () => {
       clearTimeout(timer);
-      reject(new DOMException("Request aborted", "AbortError"));
-    }, { once: true });
+      reject(signal.reason);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", abort);
+      resolve();
+    }, delayMs);
+    signal.addEventListener("abort", abort, { once: true });
   });
 }
 
@@ -84,6 +88,7 @@ export async function requestClassicTranslation(
   const now = dependencies.now ?? (() => performance.now());
 
   const requestPrimary = async (requestAttempt: number) => {
+    input.signal.throwIfAborted();
     if (input.realtimeResult.ok && input.transcriptionMs !== undefined) {
       if (input.simulatePrimaryUnsupportedLanguage) {
         throw new TranslatorClientError({
@@ -106,7 +111,9 @@ export async function requestClassicTranslation(
         recordedAudioDiagnostics: input.recordedAudioDiagnostics,
       });
     }
-    return requestAudio(await input.getAudioBlob(), input.direction, {
+    const audio = await input.getAudioBlob();
+    input.signal.throwIfAborted();
+    return requestAudio(audio, input.direction, {
       signal: input.signal,
       correlationId: input.correlationId,
       onResponseCompleted: input.onResponseCompleted,
@@ -118,10 +125,13 @@ export async function requestClassicTranslation(
 
   let primaryError: unknown;
   try {
-    return await requestPrimary(0);
+    const result = await requestPrimary(0);
+    input.signal.throwIfAborted();
+    return result;
   } catch (error) {
     primaryError = error;
   }
+  input.signal.throwIfAborted();
   const primaryFailedAt = now();
 
   if (
@@ -138,7 +148,9 @@ export async function requestClassicTranslation(
     try {
       // The audio client runs the existing V5.2 sanity check before fetch.
       // This call is intentionally not wrapped in generic HTTP retry.
-      const rescueResult = await requestAudio(await input.getAudioBlob(), input.direction, {
+      const audio = await input.getAudioBlob();
+      input.signal.throwIfAborted();
+      const rescueResult = await requestAudio(audio, input.direction, {
         signal: input.signal,
         correlationId: input.correlationId,
         onResponseCompleted: input.onResponseCompleted,
@@ -146,6 +158,7 @@ export async function requestClassicTranslation(
         requestPhase: "semantic_rescue",
         recordedAudioDiagnostics: input.recordedAudioDiagnostics,
       });
+      input.signal.throwIfAborted();
       const context: SemanticRescueContext = {
         primaryTranscript: input.realtimeResult.authoritativeTranscript,
         primaryModel: "gpt-live-transcribe",
@@ -184,6 +197,7 @@ export async function requestClassicTranslation(
         },
       };
     } catch (rescueError) {
+      input.signal.throwIfAborted();
       notify(input.onSemanticRescueFailed, {
         primaryTranscript: input.realtimeResult.authoritativeTranscript,
         primaryModel: "gpt-live-transcribe",
@@ -213,8 +227,11 @@ export async function requestClassicTranslation(
   });
   await wait(primaryError.failure.retryAfterMs ?? 0, input.signal);
   try {
-    return await requestPrimary(1);
+    const result = await requestPrimary(1);
+    input.signal.throwIfAborted();
+    return result;
   } catch (retryError) {
+    input.signal.throwIfAborted();
     if (recognizedTranscript && retryError instanceof TranslatorClientError && !retryError.recognizedTranscript) {
       throw new TranslatorClientError(retryError.failure, recognizedTranscript);
     }

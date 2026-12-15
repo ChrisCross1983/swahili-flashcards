@@ -135,6 +135,7 @@ async function translationResponse(
   let openAiCompletedAt: string | null = null;
   let openAiCompletedMono: number | null = null;
   try {
+    request.signal.throwIfAborted();
     const serviceEnteredAt = timingContext.stages.markPoint("serviceEntered");
     timingContext.stages.start("openAiClientPreparation");
     const gateway = createOpenAITranslatorGateway(undefined, {
@@ -181,6 +182,7 @@ async function translationResponse(
     timingContext.stages.markPoint("gatewayReady");
     timingContext.stages.markPoint("operationEntered");
     const result = await operation(gateway);
+    request.signal.throwIfAborted();
     const preOpenAiMs = openAiStartedMono === null
       ? null
       : openAiStartedMono - timingContext.routeReceivedMono;
@@ -425,6 +427,7 @@ async function translationResponse(
       },
     });
   } catch (error) {
+    if (request.signal.aborted) return new Response(null, { status: 499 });
     const code = getTranslatorPipelineErrorCode(error) ?? "translation_failed";
     const recognizedTranscript = error instanceof TranslatorPipelineError
       ? error.recognizedTranscript

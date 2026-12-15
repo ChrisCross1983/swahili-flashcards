@@ -242,10 +242,14 @@ export function createOpenAITranslatorGateway(
 
   return {
     async transcribe(input) {
+      options.signal?.throwIfAborted();
+      const requestOptions: [] | [{ signal: AbortSignal }] =
+        options.signal ? [{ signal: options.signal }] : [];
       const file = await toFile(input.bytes, input.fileName, {
         type: input.normalizedMimeType,
       });
 
+      options.signal?.throwIfAborted();
       const logTranscriptionDebug = (
         model: TranscriptionModel,
         fallbackUsed: boolean,
@@ -338,7 +342,8 @@ export function createOpenAITranslatorGateway(
             ? { response_format: "verbose_json" as const }
             : {}),
           ...autoContext,
-        });
+        }, ...requestOptions);
+        options.signal?.throwIfAborted();
         logTranscriptionQualityDebug(
           requestedModel,
           false,
@@ -356,6 +361,7 @@ export function createOpenAITranslatorGateway(
         }
         fallbackReason = "transcription_error";
       } catch (error) {
+        options.signal?.throwIfAborted();
         fallbackReason = getTranscriptionFallbackReason(error);
         logTranscriptionError(error);
       }
@@ -379,7 +385,8 @@ export function createOpenAITranslatorGateway(
             file,
             model: FALLBACK_TRANSCRIPTION_MODEL,
             response_format: "verbose_json",
-          });
+          }, ...requestOptions);
+          options.signal?.throwIfAborted();
           const detectedLanguage = normalizeDetectedLanguage(
             fallback.language,
           );
@@ -406,7 +413,8 @@ export function createOpenAITranslatorGateway(
           file,
           model: FALLBACK_TRANSCRIPTION_MODEL,
           language: input.language,
-        });
+        }, ...requestOptions);
+        options.signal?.throwIfAborted();
         logTranscriptionQualityDebug(
           FALLBACK_TRANSCRIPTION_MODEL,
           true,
@@ -420,6 +428,7 @@ export function createOpenAITranslatorGateway(
           fallbackUsed: true,
         };
       } catch (error) {
+        options.signal?.throwIfAborted();
         logTranscriptionError(error);
         throw error;
       }
@@ -427,6 +436,7 @@ export function createOpenAITranslatorGateway(
 
     async autoTranslate(text: string, translationOptions) {
       try {
+        options.signal?.throwIfAborted();
         const summaryEligible = translationOptions?.summaryEligible === true;
         options.onPromptPreparationStarted?.();
         const instructions = buildAutoInterpreterPrompt(summaryEligible);
@@ -476,6 +486,7 @@ export function createOpenAITranslatorGateway(
         }
         return result;
       } catch (error) {
+        options.signal?.throwIfAborted();
         if (process.env.NODE_ENV === "development") {
           console.error(
             "[translator][openai auto translation error]",
@@ -488,6 +499,7 @@ export function createOpenAITranslatorGateway(
 
     async translate(text: string, direction: TranslationDirection) {
       try {
+        options.signal?.throwIfAborted();
         options.onPromptPreparationStarted?.();
         const instructions = buildInterpreterPrompt(direction);
         options.onPromptPreparationCompleted?.();
@@ -517,6 +529,7 @@ export function createOpenAITranslatorGateway(
         }
         return response.output_text;
       } catch (error) {
+        options.signal?.throwIfAborted();
         if (process.env.NODE_ENV === "development") {
           console.info("[translator][translation debug]", {
             model: TRANSLATION_MODEL,
@@ -536,6 +549,7 @@ export function createOpenAITranslatorGateway(
 
     async translateWithSummary(text: string, direction: TranslationDirection) {
       try {
+        options.signal?.throwIfAborted();
         options.onPromptPreparationStarted?.();
         const instructions = buildInterpreterPrompt(direction, true);
         options.onPromptPreparationCompleted?.();
@@ -578,6 +592,7 @@ export function createOpenAITranslatorGateway(
         }
         throw new Error("Invalid translation summary output");
       } catch (error) {
+        options.signal?.throwIfAborted();
         if (process.env.NODE_ENV === "development") {
           console.error("[translator] translation with summary failed", {
             ...getSafeOpenAIErrorDetails(error),

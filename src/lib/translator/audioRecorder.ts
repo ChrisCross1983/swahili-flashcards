@@ -59,11 +59,12 @@ export type AudioRecorderCaptureDiagnostics = {
   mediaRecorderTotalChunkBytes: number;
 };
 
-type AudioRecorderDependencies = {
+export type AudioRecorderDependencies = {
   getUserMedia?: () => Promise<MediaStream>;
   createRecorder?: (stream: MediaStream, mimeType: string) => MediaRecorder;
   isTypeSupported?: (mimeType: string) => boolean;
   onChange?: (snapshot: AudioRecorderSnapshot) => void;
+  onDiscardCleanupError?: (stage: "recorder_stop" | "microphone_release") => void;
   shouldReuseStream?: (stream: MediaStream) => boolean;
   acquisitionTimeoutMs?: number;
   recorderTimesliceMs?: number;
@@ -144,6 +145,7 @@ export class AudioRecorderController {
     mimeType: null,
   };
   private recorder: MediaRecorder | null = null;
+  private detachRecorderListeners: (() => void) | null = null;
   private stream: MediaStream | null = null;
   private chunks: Blob[] = [];
   private acquirePromise: Promise<MediaStream> | null = null;
@@ -153,6 +155,7 @@ export class AudioRecorderController {
   private resolveStop: ((blob: Blob) => void) | null = null;
   private rejectStop: ((error: Error) => void) | null = null;
   private disposed = false;
+  private recordingGeneration = 0;
   private acquisitionGeneration = 0;
   private activeAcquisitionGeneration = 0;
   private cancelAcquisition: (() => void) | null = null;
@@ -270,9 +273,11 @@ export class AudioRecorderController {
       return Promise.reject(new AudioRecorderError(ERROR_MESSAGES.start));
     }
 
-    const promise = this.prepareRecording().then(() =>
-      this.startPreparedRecording(),
-    );
+    const generation = this.recordingGeneration;
+    const promise = this.prepareRecording().then(() => {
+      this.assertRecordingGeneration(generation);
+      return this.startPreparedRecording();
+    });
     this.startPromise = promise;
     void promise.then(
       () => {
@@ -285,7 +290,7 @@ export class AudioRecorderController {
     return promise;
   }
 
-  prepareRecording() {
+  prepareRecording(acquiredStream?: MediaStream) {
     if (this.preparePromise) return this.preparePromise;
     if (
       this.stream &&
@@ -299,7 +304,7 @@ export class AudioRecorderController {
       return Promise.reject(new AudioRecorderError(ERROR_MESSAGES.start));
     }
 
-    const promise = this.prepare();
+    const promise = this.prepare(acquiredStream);
     this.preparePromise = promise;
     void promise.then(
       () => {
@@ -314,7 +319,9 @@ export class AudioRecorderController {
 
   async startPreparedRecording() {
     if (this.snapshot.status === "recording") return;
+    const generation = this.recordingGeneration;
     if (this.preparePromise) await this.preparePromise;
+    this.assertRecordingGeneration(generation);
     if (
       this.disposed ||
       !this.stream ||
@@ -416,12 +423,14 @@ export class AudioRecorderController {
     } catch (error) {
       rawPromise = Promise.reject(error);
     }
+    let lateStreamStopped = false;
     void rawPromise.then((lateStream) => {
       if (
         lateStream &&
         (this.disposed || this.activeAcquisitionGeneration !== generation)
       ) {
-        this.stopTracks(lateStream);
+        this.stopDiscardedTracks(lateStream);
+        lateStreamStopped = true;
       }
     }, () => undefined);
     let rejectWatchdog!: (error: AudioRecorderError) => void;
@@ -445,7 +454,7 @@ export class AudioRecorderController {
       stream = await Promise.race([rawPromise, watchdog]);
       if (!stream) throw new AudioRecorderError(ERROR_MESSAGES.noDevice);
       if (this.disposed || this.activeAcquisitionGeneration !== generation) {
-        this.stopTracks(stream);
+        if (!lateStreamStopped) this.stopDiscardedTracks(stream);
         stream = null;
         throw new AudioRecorderError(ERROR_MESSAGES.start, "stale_microphone_acquisition");
       }
@@ -466,6 +475,7 @@ export class AudioRecorderController {
       return stream;
     } catch (error) {
       if (stream) this.stopTracks(stream);
+      if (this.disposed || this.acquisitionGeneration !== generation) throw error;
       const message = getAudioRecorderErrorMessage(error);
       const code = error instanceof AudioRecorderError
         ? error.code
@@ -495,23 +505,32 @@ export class AudioRecorderController {
       if (this.activeAcquisitionGeneration === generation) {
         this.activeAcquisitionGeneration = 0;
       }
-      this.cancelAcquisition = null;
+      if (this.acquisitionGeneration === generation) this.cancelAcquisition = null;
     }
   }
 
-  private async prepare() {
+  private assertRecordingGeneration(generation: number) {
+    if (this.disposed) throw new AudioRecorderError(ERROR_MESSAGES.start);
+    if (this.recordingGeneration !== generation) {
+      throw new DOMException("Recording aborted", "AbortError");
+    }
+  }
+
+  private async prepare(acquiredStream?: MediaStream) {
     if (this.disposed) throw new AudioRecorderError(ERROR_MESSAGES.start);
     if (!this.dependencies.createRecorder) {
       const error = new AudioRecorderError(ERROR_MESSAGES.unsupported);
       this.update({ status: "error", error: error.message });
       throw error;
     }
+    const generation = this.recordingGeneration;
     let stream: MediaStream | null = null;
     try {
-      stream = await this.acquireMicrophone();
-      if (this.disposed) {
-        throw new AudioRecorderError(ERROR_MESSAGES.start);
-      }
+      stream = acquiredStream && acquiredStream === this.stream &&
+        !this.streamPoisoned && this.isStreamUsable(acquiredStream)
+        ? acquiredStream
+        : await this.acquireMicrophone();
+      this.assertRecordingGeneration(generation);
 
       const selectedMimeType = selectSupportedAudioMimeType(
         this.dependencies.isTypeSupported,
@@ -529,9 +548,23 @@ export class AudioRecorderController {
       this.chunks = [];
       this.chunkCount = 0;
       this.chunkBytes = 0;
-      recorder.addEventListener("dataavailable", this.handleDataAvailable);
-      recorder.addEventListener("stop", this.handleStop);
-      recorder.addEventListener("error", this.handleRecorderError);
+      const onData = (event: BlobEvent) => {
+        if (this.recorder === recorder) this.handleDataAvailable(event);
+      };
+      const onStop = () => {
+        if (this.recorder === recorder) this.handleStop();
+      };
+      const onError = (event: Event) => {
+        if (this.recorder === recorder) this.handleRecorderError(event);
+      };
+      recorder.addEventListener("dataavailable", onData);
+      recorder.addEventListener("stop", onStop);
+      recorder.addEventListener("error", onError);
+      this.detachRecorderListeners = () => {
+        recorder.removeEventListener("dataavailable", onData);
+        recorder.removeEventListener("stop", onStop);
+        recorder.removeEventListener("error", onError);
+      };
 
       this.update({
         status: "starting",
@@ -541,6 +574,7 @@ export class AudioRecorderController {
       });
       return stream;
     } catch (error) {
+      this.assertRecordingGeneration(generation);
       if (stream) {
         this.stopTracks(stream);
         if (this.stream === stream) this.stream = null;
@@ -586,34 +620,57 @@ export class AudioRecorderController {
     return promise;
   }
 
-  dispose() {
-    if (this.disposed) return;
-    this.disposed = true;
-
+  discardRecording(reuseMicrophone = true) {
+    this.recordingGeneration += 1;
+    this.abortPendingAcquisition();
+    this.acquisitionGeneration += 1;
+    this.acquirePromise = null;
+    this.preparePromise = null;
+    this.startPromise = null;
     const recorder = this.recorder;
+    this.releaseRecorder();
+    this.rejectStop?.(new DOMException("Recording aborted", "AbortError"));
+    this.clearStopPromise();
+
+    let reuse = reuseMicrophone;
     if (recorder && recorder.state !== "inactive") {
       try {
         recorder.stop();
       } catch {
-        // Tracks are stopped below even if the recorder cannot be stopped.
+        reuse = false;
+        this.dependencies.onDiscardCleanupError?.("recorder_stop");
       }
     }
-
-    this.stopTracks(this.stream);
-    this.activeAcquisitionGeneration = 0;
-    this.acquisitionGeneration += 1;
-    this.cancelAcquisition?.();
-    this.cancelAcquisition = null;
-    this.removeRecorderListeners();
-    this.rejectStop?.(new AudioRecorderError(ERROR_MESSAGES.stop));
-    this.clearStopPromise();
-    this.recorder = null;
+    this.update({ status: "idle", error: null, audioBlob: null, mimeType: null });
+    const stream = this.stream;
+    if (!stream) return;
+    if (reuse && (this.dependencies.shouldReuseStream?.(stream) ?? true)) {
+      try {
+        this.setTracksEnabled(stream, false);
+        return;
+      } catch {
+        this.dependencies.onDiscardCleanupError?.("microphone_release");
+      }
+    }
     this.stream = null;
     this.acquisitionState = "idle";
-    this.chunks = [];
-    this.acquirePromise = null;
-    this.preparePromise = null;
-    this.startPromise = null;
+    this.stopDiscardedTracks(stream);
+  }
+
+  private stopDiscardedTracks(stream: MediaStream) {
+    for (const track of stream.getTracks()) {
+      try {
+        track.stop();
+      } catch {
+        this.dependencies.onDiscardCleanupError?.("microphone_release");
+      }
+    }
+  }
+
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.discardRecording(false);
   }
 
   private handleDataAvailable = (event: BlobEvent) => {
@@ -685,9 +742,8 @@ export class AudioRecorderController {
   }
 
   private removeRecorderListeners() {
-    this.recorder?.removeEventListener("dataavailable", this.handleDataAvailable);
-    this.recorder?.removeEventListener("stop", this.handleStop);
-    this.recorder?.removeEventListener("error", this.handleRecorderError);
+    this.detachRecorderListeners?.();
+    this.detachRecorderListeners = null;
   }
 
   private stopTracks(stream: MediaStream | null) {
@@ -770,6 +826,6 @@ export class AudioRecorderController {
 
   private update(patch: Partial<AudioRecorderSnapshot>) {
     this.snapshot = { ...this.snapshot, ...patch };
-    this.dependencies.onChange?.(this.snapshot);
+    if (!this.disposed) this.dependencies.onChange?.(this.snapshot);
   }
 }
