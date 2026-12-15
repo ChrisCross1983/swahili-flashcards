@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { wav } from "@/lib/translator/server/realtimeAudio.mjs";
 import { MAX_SPEECH_TEXT_LENGTH } from "@/lib/translator/server/speech";
 
 const requireUserMock = vi.fn();
@@ -58,8 +59,8 @@ describe("POST /api/translator/speech", () => {
       };
     });
     synthesizeMock.mockResolvedValue(
-      new Response(new Uint8Array([1, 2, 3]), {
-        headers: { "Content-Type": "audio/mpeg" },
+      new Response(new Uint8Array(wav(Buffer.from([1, 2]))), {
+        headers: { "Content-Type": "audio/wav" },
       }),
     );
   });
@@ -73,6 +74,12 @@ describe("POST /api/translator/speech", () => {
     const response = await post({ text: "Hallo", language: "de" });
 
     expect(response.status).toBe(401);
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(createSpeechGatewayMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects an unsupported voice before synthesis", async () => {
+    expect((await post({ text: "Hallo", language: "de", voice: "cedar" })).status).toBe(400);
     expect(createSpeechGatewayMock).not.toHaveBeenCalled();
   });
 
@@ -112,14 +119,15 @@ describe("POST /api/translator/speech", () => {
     expect(createSpeechGatewayMock).not.toHaveBeenCalled();
   });
 
-  it("returns generated MP3 audio", async () => {
+  it("returns the private generated WAV and its timing metadata", async () => {
     const response = await post({ text: " Habari ", language: "sw" });
 
     expect(response.status).toBe(200);
-    expect(response.headers.get("Content-Type")).toBe("audio/mpeg");
+    expect(response.headers.get("Content-Type")).toBe("audio/wav");
     expect(response.headers.get("X-Translator-Speech-Model")).toBe(
-      "gpt-4o-mini-tts",
+      "gpt-realtime-2.1-mini",
     );
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
     expect(response.headers.get("Server-Timing")).toContain("app-pre");
     expect(response.headers.get("X-Translator-Speech-Timing")).toBeTruthy();
     const timing = JSON.parse(
@@ -140,7 +148,7 @@ describe("POST /api/translator/speech", () => {
       ttsOtherPreOpenAiMs: expect.any(Number),
     });
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(
-      new Uint8Array([1, 2, 3]),
+      new Uint8Array(wav(Buffer.from([1, 2]))),
     );
     expect(requireUserMock).toHaveBeenCalledOnce();
     const correlationId = response.headers.get("X-Translator-Correlation-Id");

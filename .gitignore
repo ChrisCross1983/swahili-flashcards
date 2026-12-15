@@ -43,3 +43,5 @@ next-env.d.ts
 supabase/.temp/
 
 /AP-01.2.patch
+
+/.tts-comparison/

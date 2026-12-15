@@ -434,7 +434,11 @@ describe("OpenAI translator diagnostics", () => {
     const audio = new Response(new Uint8Array([1, 2, 3]));
     openAiMocks.speechCreate.mockResolvedValue(audio);
 
-    const gateway = createOpenAISpeechGateway("configured-secret");
+    vi.stubEnv("NEXT_PUBLIC_TRANSLATOR_TTS_MODE", "legacy");
+    vi.resetModules();
+    const { createOpenAISpeechGateway: legacyGateway } = await import("../openai");
+    vi.unstubAllEnvs();
+    const gateway = legacyGateway("configured-secret");
     await expect(gateway.synthesize("Habari", "sw", 1)).resolves.toBe(audio);
 
     expect(openAiMocks.speechCreate).toHaveBeenCalledWith({
@@ -442,11 +446,11 @@ describe("OpenAI translator diagnostics", () => {
       voice: "alloy",
       input: "Habari",
       instructions: expect.stringMatching(
-        /clearly, naturally and calmly in Tanzanian Kiswahili/i,
+        /verbatim in natural Tanzanian Kiswahili/i,
       ),
       response_format: "mp3",
       speed: 1,
-    });
+    }, expect.objectContaining({ maxRetries: 0 }));
   });
 
   it("reuses one immutable OpenAI client across translation and speech gateways", () => {

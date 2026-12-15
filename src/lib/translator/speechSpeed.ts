@@ -1,4 +1,7 @@
-export const DEFAULT_SPEECH_SPEED = 1;
+import { speechProfile, type SpeechVoice } from "./speechConfig";
+import type { TranslationEntry } from "./types";
+
+export const DEFAULT_SPEECH_SPEED = 0.85;
 export const MIN_SPEECH_SPEED = 0.8;
 export const MAX_SPEECH_SPEED = 1.2;
 export const SPEECH_SPEED_STEP = 0.05;
@@ -12,8 +15,8 @@ export function isValidSpeechSpeed(value: unknown): value is number {
   );
 }
 
-export function getSpeechCacheKey(entryId: string, speed: number) {
-  return `${entryId}:${speed.toFixed(2)}`;
+export function getSpeechCacheKey(entry: Pick<TranslationEntry, "id" | "translatedText" | "targetLanguage">, speed: number, voice: SpeechVoice = "alloy") {
+  return JSON.stringify([speechProfile, voice, speed, entry.targetLanguage, entry.id, entry.translatedText]);
 }
 
 export function formatSpeechSpeed(speed: number) {

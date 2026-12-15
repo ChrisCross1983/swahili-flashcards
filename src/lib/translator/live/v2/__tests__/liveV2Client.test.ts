@@ -209,9 +209,24 @@ describe("LiveV2Client single-mic pipeline", () => {
     expect(requestSpeech).toHaveBeenCalledWith(
       "Habari za asubuhi",
       "sw",
-      1,
+      0.85,
       expect.any(Object),
     );
+  });
+
+  it("keeps the translation visible and resumes listening after speech fails", async () => {
+    requestSpeech.mockRejectedValueOnce(new Error("tts_unavailable"));
+    await start();
+    await completeTurn("Guten Morgen");
+    expect(client.getSnapshot()).toMatchObject({
+      phase: "listening",
+      turns: [{ authoritativeTranscript: "Guten Morgen", translatedText: "Habari za asubuhi", errorCode: "v2_speech_failed" }],
+    });
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { createElement } = await import("react");
+    const { default: Transcript } = await import("@/components/translator/live/v2/LiveV2Transcript");
+    expect(renderToStaticMarkup(createElement(Transcript, { turns: client.getSnapshot().turns }))).toContain("Habari za asubuhi");
+    expect(requestSpeech).toHaveBeenCalledOnce();
   });
 
   it("alternates SW-to-DE without letting the expected hint override detection", async () => {

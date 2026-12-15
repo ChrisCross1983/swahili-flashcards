@@ -86,7 +86,7 @@ describe("translator components", () => {
     expect(source).toContain('ttsSkipReason: state.autoPlay ? null : "autoplay_disabled"');
     expect(source).toContain("claimAutoplay(entry.id)");
     expect(source).toContain("claimFailureEvent(attemptId)");
-    expect(source).toContain("DEFAULT_SPEECH_SPEED");
+    expect(source).toContain("useSpeechPreferences(initialFeedbackOwnerId)");
     expect(source).toContain('type="range"');
     expect(source).toContain("setSpeechSpeed(Number(event.target.value))");
   });

@@ -1,5 +1,7 @@
 "use client";
 
+import { useSpeechPreferences } from "@/lib/translator/useSpeechPreferences";
+import { SpeechVoiceSelect } from "../../SpeechVoiceSelect";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { LiveV2Client } from "@/lib/translator/live/v2/liveV2Client";
@@ -10,7 +12,7 @@ import LiveV2Transcript from "./LiveV2Transcript";
 
 const LANGUAGE = { de: "DE", sw: "SW", unknown: "–" } as const;
 
-export default function LiveTranslatorV2View() {
+export default function LiveTranslatorV2View({ owner }: { owner: string }) {
   const [client] = useState(() => new LiveV2Client());
   const [snapshot, setSnapshot] = useState<LiveV2Snapshot>(client.getSnapshot());
 
@@ -21,6 +23,9 @@ export default function LiveTranslatorV2View() {
       client.stop();
     };
   }, [client]);
+
+  const { voice, speed, setVoice, setSpeed } = useSpeechPreferences(owner);
+  useEffect(() => { client.setTtsSpeed(speed); client.setVoice(voice); }, [client, voice, speed]);
 
   const active = snapshot.connectionStatus !== "idle";
   const canReconnect = snapshot.connectionStatus === "disconnected";
@@ -82,6 +87,7 @@ export default function LiveTranslatorV2View() {
               {snapshot.error && snapshot.phase !== "error" ? (
                 <div className="status-note status-warning mx-2 mb-3" role="status">{snapshot.error}</div>
               ) : null}
+              <SpeechVoiceSelect voice={voice} onChange={setVoice} />
               <label className="block rounded-xl border border-soft bg-surface px-3 py-3 text-sm text-primary">
                 <span className="flex items-center justify-between gap-3">
                   <span className="font-medium">Sprechtempo</span>
@@ -94,7 +100,7 @@ export default function LiveTranslatorV2View() {
                   max={LIVE_V2_CONFIG.ttsSpeed.max}
                   step={LIVE_V2_CONFIG.ttsSpeed.step}
                   value={snapshot.ttsSpeed}
-                  onChange={(event) => client.setTtsSpeed(Number(event.currentTarget.value))}
+                  onChange={(event) => setSpeed(Number(event.currentTarget.value))}
                   aria-label="Sprechtempo"
                 />
               </label>

@@ -9,6 +9,6 @@ export default async function LiveTranslatorPage() {
   } = await supabase.auth.getUser();
 
   if (!user) redirect("/login");
-  return <LiveTranslatorView />;
+  return <LiveTranslatorView owner={user.id} />;
 }
 

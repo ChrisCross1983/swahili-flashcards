@@ -1,3 +1,4 @@
+import { isSpeechVoice } from "@/lib/translator/speechConfig";
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/api/auth";
 import type { TranslationLanguage } from "@/lib/translator/types";
@@ -26,6 +27,7 @@ import {
   ServerStageTimings,
 } from "@/lib/translator/server/preOpenAiTimings";
 
+export const maxDuration = 60;
 export const runtime = "nodejs";
 
 type TtsPreOpenAiStage =
@@ -40,7 +42,7 @@ type TtsPreOpenAiStage =
   | "instructionPreparation";
 
 function errorResponse(status: number, code: string, error: string) {
-  return NextResponse.json({ error, code }, { status });
+  return NextResponse.json({ error, code }, { status, headers: { "Cache-Control": "private, no-store" } });
 }
 
 function parseLanguage(value: unknown): TranslationLanguage | null {
@@ -49,7 +51,10 @@ function parseLanguage(value: unknown): TranslationLanguage | null {
 
 export async function GET(request: Request) {
   const { response } = await requireUser();
-  if (response) return response;
+  if (response) {
+    response.headers.set("Cache-Control", "private, no-store");
+    return response;
+  }
   const correlationId = validCorrelationId(
     new URL(request.url).searchParams.get("correlationId"),
   );
@@ -84,7 +89,10 @@ export async function POST(request: Request) {
     },
   });
   stages.complete("auth");
-  if (response) return response;
+  if (response) {
+    response.headers.set("Cache-Control", "private, no-store");
+    return response;
+  }
 
   let bodyText: string;
   stages.start("bodyRead");
@@ -112,6 +120,8 @@ export async function POST(request: Request) {
   const text = typeof payload?.text === "string" ? payload.text.trim() : "";
   const language = parseLanguage(payload?.language);
   const speed = payload?.speed;
+  const voice = payload?.voice === undefined ? "alloy" : payload.voice;
+  if (!isSpeechVoice(voice)) return errorResponse(400, "invalid_voice", "Ungültige Stimme.");
   stages.complete("normalization");
   stages.start("validation");
   if (!body || typeof body !== "object") {
@@ -146,6 +156,7 @@ export async function POST(request: Request) {
     };
     stages.start("openAiClientPreparation");
     const gateway = createOpenAISpeechGateway(undefined, {
+      voice,
       onInstructionPreparationStarted: () => {
         stages.start("instructionPreparation");
       },
@@ -247,6 +258,7 @@ export async function POST(request: Request) {
       ttsServerStreamingOverheadMs: null,
       status: "streaming",
     });
+    const synthesis = JSON.parse(upstream.headers.get("X-Synthesis-Metadata") ?? "{}");
     const reader = upstream.body!.getReader();
     let firstByteSeen = false;
     const stream = new ReadableStream<Uint8Array>({
@@ -259,9 +271,9 @@ export async function POST(request: Request) {
             const serverCompletedMono = performance.now();
             const serverCompletedAt = new Date().toISOString();
             updateSpeechServerDiagnostics(correlation, {
-              ttsOpenAiCompletedAt: openAiCompletedAt,
+              ttsOpenAiCompletedAt: synthesis.ttsGenerationMs === undefined ? openAiCompletedAt : upstreamHeadersAt,
               ttsServerCompletedAt: serverCompletedAt,
-              ttsOpenAiTotalMs: Math.round(
+              ttsOpenAiTotalMs: synthesis.ttsGenerationMs ?? Math.round(
                 openAiCompletedMono - openAiStartedMono,
               ),
               ttsServerStreamingOverheadMs: Math.round(
@@ -276,9 +288,9 @@ export async function POST(request: Request) {
             firstByteSeen = true;
             const firstByteAt = new Date().toISOString();
             updateSpeechServerDiagnostics(correlation, {
-              ttsOpenAiFirstByteAt: firstByteAt,
+              ttsOpenAiFirstByteAt: synthesis.ttsOpenAiTimeToFirstByteMs === undefined ? firstByteAt : new Date(Date.parse(openAiStartedAt) + synthesis.ttsOpenAiTimeToFirstByteMs).toISOString(),
               ttsServerFirstByteSentAt: firstByteAt,
-              ttsOpenAiTimeToFirstByteMs: Math.round(
+              ttsOpenAiTimeToFirstByteMs: synthesis.ttsOpenAiTimeToFirstByteMs ?? Math.round(
                 performance.now() - openAiStartedMono,
               ),
             });
@@ -295,6 +307,8 @@ export async function POST(request: Request) {
       },
     });
     const timing = {
+      ttsProvider: "openai", ttsRequestedModel: SPEECH_MODEL, ttsVoice: voice, ttsSpeed: speed,
+      ...synthesis,
       ttsRequestCorrelationId: correlation,
       ttsServerRequestReceivedAt: requestReceivedAt,
       ttsServerParsingDoneAt: parsingDoneAt,
@@ -311,8 +325,7 @@ export async function POST(request: Request) {
     return new Response(stream, {
       status: 200,
       headers: {
-        // Keep the existing browser contract and MP3 decoding behavior stable.
-        "Content-Type": "audio/mpeg",
+        "Content-Type": upstream.headers.get("Content-Type") ?? "audio/mpeg",
         "Cache-Control": "private, no-store",
         "X-Translator-Speech-Model": SPEECH_MODEL,
         [TRANSLATOR_CORRELATION_HEADER]: correlation,

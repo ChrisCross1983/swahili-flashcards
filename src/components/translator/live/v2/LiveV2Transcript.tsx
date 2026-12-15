@@ -23,7 +23,7 @@ export default function LiveV2Transcript({ turns }: { turns: LiveV2Turn[] }) {
             key={turn.turnId}
             className={index === 0 ? "" : "mt-5 border-t border-soft pt-5"}
           >
-            {turn.status === "success" && turn.detectedLanguage !== "unknown" ? (
+            {(turn.status === "success" || turn.errorCode === "v2_speech_failed") && turn.detectedLanguage !== "unknown" ? (
               <>
                 <p className="text-[11px] font-bold tracking-[0.12em] text-muted">
                   {LANGUAGE[turn.detectedLanguage]} · ORIGINAL

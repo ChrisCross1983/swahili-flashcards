@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
 import packageJson from "./package.json";
 
 const nextConfig: NextConfig = {
+  serverExternalPackages: ["ws"],
   // Only non-secret deployment metadata is copied into the client build. This
   // keeps translator reports truthful without exposing service credentials.
   env: {
@@ -21,7 +22,7 @@ const nextConfig: NextConfig = {
       (process.env.VERCEL_ENV === "production" &&
         process.env.VERCEL_GIT_COMMIT_REF === "main") ||
       (process.env.VERCEL_ENV === "preview" &&
-        process.env.VERCEL_GIT_COMMIT_REF === "spike/first-sentence-fast-tts")
+        ["spike/first-sentence-fast-tts", "ap-01.3/tts-feasibility"].includes(process.env.VERCEL_GIT_COMMIT_REF ?? ""))
         ? "true"
         : "false",
     NEXT_PUBLIC_TRANSLATOR_TTS_QA_ENABLED:

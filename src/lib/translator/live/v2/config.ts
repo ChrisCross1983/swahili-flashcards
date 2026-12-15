@@ -1,10 +1,11 @@
+import { speechModel } from "@/lib/translator/speechConfig";
 import { LIVE_AUDIO_CONSTRAINTS, LIVE_TURN_SILENCE_MS } from "../config";
 
 export const LIVE_V2_CONFIG = {
   pipelineVersion: "v2",
   transcriptionModel: "gpt-live-transcribe",
   translationModel: "gpt-5.6-terra",
-  ttsModel: "gpt-4o-mini-tts",
+  ttsModel: speechModel,
   realtimeCallsEndpoint: "https://api.openai.com/v1/realtime/calls",
   clientSecretEndpoint: "https://api.openai.com/v1/realtime/client_secrets",
   clientSecretTtlSeconds: 600,
@@ -15,7 +16,7 @@ export const LIVE_V2_CONFIG = {
   sdpRetryStatuses: [429, 500, 502, 503, 504],
   transcriptFinalTimeoutMs: 10_000,
   turnSilenceMs: LIVE_TURN_SILENCE_MS,
-  ttsSpeed: { min: 0.8, max: 1.2, step: 0.05, default: 1 },
+  ttsSpeed: { min: 0.8, max: 1.2, step: 0.05, default: 0.85 },
   expectedLanguages: ["de", "sw"],
   keywords: [
     "ndiyo",

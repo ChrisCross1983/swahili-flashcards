@@ -475,7 +475,7 @@ describe("classic translator QA report", () => {
         "gpt-4o-mini-transcribe",
       ],
       translationModel: "gpt-5.6-terra",
-      ttsModel: "gpt-4o-mini-tts",
+      ttsModel: "gpt-realtime-2.1-mini",
       connectionAttemptsTotal: 1,
       connectionSuccesses: 1,
       microphoneAcquisitionAttempts: 2,
