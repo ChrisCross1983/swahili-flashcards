@@ -30,6 +30,8 @@ export type LiveV2Turn = {
   turnId: string;
   status: LiveV2TurnStatus;
   errorCode: string | null;
+  realtimeCommit?: import("../../transcriptionProvenance").RealtimeCommitEvidence;
+  transcriptionGuardStatus?: import("../../transcriptAnomaly").TranscriptionGuardStatus;
   authoritativeTranscript: string;
   expectedLanguage: LiveLanguage | null;
   detectedLanguage: LiveDetectedLanguage;
@@ -60,6 +62,8 @@ export type LiveV2Turn = {
 };
 
 export type LiveV2SessionSummary = {
+  transcriptionIntegrityEvents?: Record<string, number>;
+  transcriptionQuality?: { unreviewedTurns: number; suspectTurns: number; blockedTurns: number };
   totalTurns: number;
   successfulTurns: number;
   failedTurns: number;
@@ -110,6 +114,7 @@ export type LiveV2SessionCredential = {
   clientSecret: string;
   expiresAt: number;
   transcriptionModel: string;
+  providerReportedTranscriptionModel?: string | null;
 };
 
 export type LiveV2LanguageResult = {

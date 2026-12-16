@@ -7,10 +7,16 @@ import { LIVE_PIPELINE } from "@/lib/translator/live/config";
 import type { LiveClientSnapshot } from "@/lib/translator/live/types";
 import LiveConversationStatus from "./LiveConversationStatus";
 import LiveTranscript from "./LiveTranscript";
+import TranslatorAccountBoundary from "../TranslatorAccountBoundary";
 import LiveTranslatorV2View from "./v2/LiveTranslatorV2View";
 
 export default function LiveTranslatorView({ owner }: { owner: string }) {
-  return LIVE_PIPELINE === "v2" ? <LiveTranslatorV2View owner={owner} /> : <LiveTranslatorV1View />;
+  return (
+    <TranslatorAccountBoundary initialOwnerId={owner}>
+      {(ownerId) => LIVE_PIPELINE === "v2"
+        ? <LiveTranslatorV2View owner={ownerId} /> : <LiveTranslatorV1View />}
+    </TranslatorAccountBoundary>
+  );
 }
 
 function LiveTranslatorV1View() {

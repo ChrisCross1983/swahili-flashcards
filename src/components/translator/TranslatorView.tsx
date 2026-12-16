@@ -4,7 +4,7 @@ import { useSpeechPreferences } from "@/lib/translator/useSpeechPreferences";
 import { SpeechVoiceSelect } from "./SpeechVoiceSelect";
 import { speechModel } from "@/lib/translator/speechConfig";
 import Link from "next/link";
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import TranslationCard from "@/components/translator/TranslationCard";
 import TranslationDirectionSelector from "@/components/translator/TranslationDirectionSelector";
@@ -22,6 +22,7 @@ import {
   translatorReducer,
 } from "@/lib/translator/stateMachine";
 import { getAudioRecorderErrorMessage } from "@/lib/translator/audioRecorder";
+import type { TranslatorProcessingAttempt } from "@/lib/translator/transcriptionProvenance";
 import type { RecordingLifecycleDiagnostic } from "@/lib/translator/diagnosticEvents";
 import { useAudioRecorder } from "@/lib/translator/useAudioRecorder";
 import {
@@ -40,7 +41,7 @@ import {
   type TranslatorFeedbackCategory,
   type TranslatorFeedbackRating,
 } from "@/lib/translator/feedback";
-import { supabaseBrowser } from "@/lib/supabase/client";
+import TranslatorAccountBoundary from "./TranslatorAccountBoundary";
 import {
   getTranslatorSpeechFailure,
   isSpeechAbortError,
@@ -201,10 +202,22 @@ function DiscardRecordingButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-export default function TranslatorView({
+export default function TranslatorView({ initialFeedbackOwnerId }: { initialFeedbackOwnerId: string }) {
+  return (
+    <TranslatorAccountBoundary initialOwnerId={initialFeedbackOwnerId}>
+      {(ownerId, isCurrentOwner) => (
+        <OwnedTranslatorView initialFeedbackOwnerId={ownerId} isCurrentOwner={isCurrentOwner} />
+      )}
+    </TranslatorAccountBoundary>
+  );
+}
+
+function OwnedTranslatorView({
   initialFeedbackOwnerId,
+  isCurrentOwner,
 }: {
   initialFeedbackOwnerId: string;
+  isCurrentOwner: () => boolean;
 }) {
   const [state, dispatch] = useReducer(translatorReducer, initialTranslatorState);
   const [canDiscardProcessing, setCanDiscardProcessing] = useState(false);
@@ -234,7 +247,8 @@ export default function TranslatorView({
   const [pendingAudio, setPendingAudio] = useState<PendingTranslatorAudio[]>([]);
   const [pendingAudioRecovered, setPendingAudioRecovered] = useState(false);
   const [discardPendingAudioId, setDiscardPendingAudioId] = useState<string | null>(null);
-  const pendingAudioPlaybackRef = useRef<HTMLAudioElement | null>(null);
+  const stopPendingAudioRef = useRef<(() => void) | null>(null);
+  const processingAttemptsRef = useRef<TranslatorProcessingAttempt[]>([]);
   const pendingAudioPersistedByTurnRef = useRef(new Map<string, boolean>());
   const preTurnPersistenceChainRef = useRef<Promise<void>>(Promise.resolve());
   const [qaNextFailure, setQaNextFailure] = useState<
@@ -360,7 +374,7 @@ export default function TranslatorView({
   }, []);
 
   const flushPendingFeedback = useCallback((ownerId = feedbackOwnerIdRef.current) => {
-    if (!ownerId || feedbackSyncInFlightRef.current || typeof sessionStorage === "undefined") return;
+    if (!ownerId || !isCurrentOwner() || feedbackSyncInFlightRef.current || typeof sessionStorage === "undefined") return;
     const ownerGeneration = feedbackOwnerGenerationRef.current;
     feedbackSyncInFlightRef.current = true;
     void flushPendingTranslatorFeedback({
@@ -376,7 +390,7 @@ export default function TranslatorView({
         }
       },
       shouldContinue: () =>
-        feedbackOwnerIdRef.current === ownerId &&
+        isCurrentOwner() && feedbackOwnerIdRef.current === ownerId &&
         feedbackOwnerGenerationRef.current === ownerGeneration,
     }).catch(() => undefined).finally(() => {
       feedbackSyncInFlightRef.current = false;
@@ -388,7 +402,7 @@ export default function TranslatorView({
         flushPendingFeedback(currentOwnerId);
       }
     });
-  }, [markPendingFeedbackSynced]);
+  }, [isCurrentOwner, markPendingFeedbackSynced]);
 
   useEffect(() => {
     let active = true;
@@ -396,17 +410,17 @@ export default function TranslatorView({
     diagnosticsSettingsRef.current = settings;
     setDiagnosticsSettings(settings);
     installationIdRef.current = getOrCreateInstallationId(localStorage);
-    incidentStoreRef.current = createBrowserTranslatorIncidentStore();
-    pendingAudioStoreRef.current = createBrowserPendingTranslatorAudioStore();
+    incidentStoreRef.current = createBrowserTranslatorIncidentStore(initialFeedbackOwnerId);
+    pendingAudioStoreRef.current = createBrowserPendingTranslatorAudioStore(initialFeedbackOwnerId);
     void pendingAudioStoreRef.current?.list().then((recordings) => {
-      if (!active) return;
+      if (!active || !isCurrentOwner()) return;
       recordings.forEach((recording) => pendingAudioPersistedByTurnRef.current.set(recording.turnId, true));
       setPendingAudio(recordings);
       setPendingAudioRecovered(recordings.length > 0);
     }).catch(() => undefined);
     void incidentStoreRef.current?.latest(sessionIdRef.current)
       .then((incident) => {
-        if (active) setLastIncident(incident);
+        if (active && isCurrentOwner()) setLastIncident(incident);
       })
       .catch(() => undefined);
     telemetryQueueRef.current = new TranslatorTelemetryQueue({
@@ -418,23 +432,7 @@ export default function TranslatorView({
     if (REMOTE_TRANSLATOR_TELEMETRY_ENABLED && settings.diagnosticsSharingEnabled) {
       void telemetryQueueRef.current.flush();
     }
-    const supabase = supabaseBrowser();
-    const setFeedbackOwner = (ownerId: string | null) => {
-      if (feedbackOwnerIdRef.current === ownerId) {
-        if (ownerId) flushPendingFeedback(ownerId);
-        return;
-      }
-      feedbackOwnerGenerationRef.current += 1;
-      feedbackOwnerIdRef.current = ownerId;
-      if (ownerId) flushPendingFeedback(ownerId);
-    };
-    setFeedbackOwner(initialFeedbackOwnerId);
-    void supabase.auth.getUser().then(({ data }) => {
-      if (active) setFeedbackOwner(data.user?.id ?? null);
-    }).catch(() => undefined);
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (active) setFeedbackOwner(session?.user.id ?? null);
-    });
+    flushPendingFeedback(initialFeedbackOwnerId);
     const flushOnline = () => {
       void telemetryQueueRef.current?.flush();
       flushPendingFeedback();
@@ -443,11 +441,9 @@ export default function TranslatorView({
     return () => {
       active = false;
       window.removeEventListener("online", flushOnline);
-      subscription.unsubscribe();
-      pendingAudioPlaybackRef.current?.pause();
-      pendingAudioPlaybackRef.current = null;
+      stopPendingAudioRef.current?.();
     };
-  }, [flushPendingFeedback, initialFeedbackOwnerId]);
+  }, [flushPendingFeedback, initialFeedbackOwnerId, isCurrentOwner]);
 
   const updateDiagnosticsSetting = useCallback(<K extends keyof TranslatorDiagnosticsSettings>(
     key: K,
@@ -567,14 +563,24 @@ export default function TranslatorView({
   }, []);
 
   const playPendingAudio = useCallback((recording: PendingTranslatorAudio) => {
-    pendingAudioPlaybackRef.current?.pause();
-    const audio = new Audio(URL.createObjectURL(recording.blob));
-    pendingAudioPlaybackRef.current = audio;
-    const release = () => URL.revokeObjectURL(audio.src);
+    if (!isCurrentOwner()) return;
+    stopPendingAudioRef.current?.();
+    const url = URL.createObjectURL(recording.blob);
+    const audio = new Audio(url);
+    const release = () => {
+      if (stopPendingAudioRef.current !== release) return;
+      stopPendingAudioRef.current = null;
+      audio.pause();
+      audio.removeEventListener("ended", release);
+      audio.removeEventListener("error", release);
+      audio.removeAttribute("src");
+      URL.revokeObjectURL(url);
+    };
+    stopPendingAudioRef.current = release;
     audio.addEventListener("ended", release, { once: true });
     audio.addEventListener("error", release, { once: true });
-    void audio.play().catch(() => undefined);
-  }, []);
+    void audio.play().catch(release);
+  }, [isCurrentOwner]);
 
   const finalizeTurnConsent = useCallback((turnId: string) => {
     const current = consentByTurnRef.current.get(turnId);
@@ -924,22 +930,6 @@ export default function TranslatorView({
     deferredBenchmarkQueueRef.current.flush();
   }, [state.status]);
 
-  useEffect(
-    () => () => {
-      requestAbortRef.current?.abort();
-      if (audioMonitorTimerRef.current !== null) clearTimeout(audioMonitorTimerRef.current);
-      audioMonitorTimerRef.current = null;
-      sameAudioBenchmarkRunnerRef.current.reset();
-      safeSttModelBenchmarkRunnerRef.current.reset();
-      realtimeManagerRef.current?.close("classic_unmount");
-      realtimeManagerRef.current = null;
-      activeRealtimeTurnRef.current = null;
-      activeTurnPerformanceRef.current = null;
-      audioQualityMonitorRef.current?.stop();
-      audioQualityMonitorRef.current = null;
-    },
-    [],
-  );
   useEffect(() => {
     const handlePageHide = () => {
       recordingStartGenerationRef.current += 1;
@@ -1018,12 +1008,32 @@ export default function TranslatorView({
     return () =>
       document.removeEventListener("visibilitychange", handleVisibilityChange);
   }, [abortPendingAcquisition]);
-  useEffect(() => {
-      mountedRef.current = true;
-      return () => {
+  useLayoutEffect(() => {
+    const sameAudioRunner = sameAudioBenchmarkRunnerRef.current;
+    const modelRunner = safeSttModelBenchmarkRunnerRef.current;
+    mountedRef.current = true;
+    feedbackOwnerIdRef.current = initialFeedbackOwnerId;
+    feedbackOwnerGenerationRef.current++;
+    return () => {
       mountedRef.current = false;
-      };
-  }, []);
+      feedbackOwnerIdRef.current = null;
+      requestAbortRef.current?.abort();
+      requestAbortRef.current = null;
+      stopPendingAudioRef.current?.();
+      stopPlayback();
+      realtimeManagerRef.current?.close("classic_unmount");
+      realtimeManagerRef.current = null;
+      activeRealtimeTurnRef.current = null;
+      activeTurnPerformanceRef.current = null;
+      disposeRecorder();
+      if (audioMonitorTimerRef.current !== null) clearTimeout(audioMonitorTimerRef.current);
+      audioMonitorTimerRef.current = null;
+      audioQualityMonitorRef.current?.stop();
+      audioQualityMonitorRef.current = null;
+      sameAudioRunner.reset();
+      modelRunner.reset();
+    };
+  }, [disposeRecorder, initialFeedbackOwnerId, stopPlayback]);
 
   useEffect(() => {
     if (state.status === "idle" && restoreRecordingFocusRef.current) {
@@ -1101,12 +1111,15 @@ export default function TranslatorView({
     const store = incidentStoreRef.current;
     if (!store) return;
     const report = buildCurrentReport();
+    const { sessionId, reportId } = report;
+    if (!sessionId) return;
     preTurnPersistenceChainRef.current = preTurnPersistenceChainRef.current
       .catch(() => undefined)
       .then(async () => {
+        if (!isCurrentOwner() || sessionIdRef.current !== sessionId || reportIdRef.current !== reportId) return;
         await store.save({
-          sessionId: sessionIdRef.current,
-          reportId: reportIdRef.current,
+          sessionId,
+          reportId,
           createdAt: new Date().toISOString(),
           turnCount: report.turns.length,
           report,
@@ -1118,6 +1131,7 @@ export default function TranslatorView({
   }
 
   async function handleStartRecording() {
+    if (!isCurrentOwner()) return;
     if (activeTurnIdRef.current || translationInFlightRef.current ||
         recordingStartInFlightRef.current) return;
     if (
@@ -1164,7 +1178,7 @@ export default function TranslatorView({
     let realtimeTurn: ClassicRealtimeTurnHandle | null = null;
     let stream: MediaStream | null = null;
     const assertCurrentOperation = () => {
-      if (mountedRef.current && activeTurnIdRef.current === turnId) {
+      if (mountedRef.current && isCurrentOwner() && activeTurnIdRef.current === turnId) {
         if (recordingStartGenerationRef.current === operationGeneration) return;
         recordingStartTrackerRef.current.markLateCompletion(attemptId, recordingStartSnapshot());
       }
@@ -1219,10 +1233,11 @@ export default function TranslatorView({
         { ...recordingStartSnapshot(), recordingStartInFlight: false },
       );
       const incidentStore = incidentStoreRef.current;
-      if (incidentStore) {
+      const sessionId = sessionIdRef.current;
+      if (incidentStore && failedReportTurns.length === 0 && state.entries.length === 0) {
         preTurnPersistenceChainRef.current = preTurnPersistenceChainRef.current
           .catch(() => undefined)
-          .then(() => incidentStore.remove(sessionIdRef.current))
+          .then(() => incidentStore.remove(sessionId))
           .catch(() => undefined);
       }
       const startedStream = stream as MediaStream | null;
@@ -1326,6 +1341,7 @@ export default function TranslatorView({
     entry: TranslationEntry,
     automatic: boolean,
   ) {
+    if (!isCurrentOwner()) return;
     const decisionAt = new Date().toISOString();
     if (automatic) {
       if (!ttsAttemptRegistryRef.current.claimAutoplay(entry.id)) {
@@ -1688,6 +1704,7 @@ export default function TranslatorView({
     consentByTurnRef.current.delete(turnId);
     sttRoutingByTurnRef.current.delete(turnId);
     diagnosticEventsByTurnRef.current.delete(turnId);
+    processingAttemptsRef.current = processingAttemptsRef.current.filter((attempt) => attempt.turnId !== turnId);
     audioCaptureByTurnRef.current.delete(turnId);
     if (pendingWrite) {
       void pendingAudioStoreRef.current?.discard(turnId, pendingWrite)
@@ -1720,8 +1737,10 @@ export default function TranslatorView({
       activeTurnPerformanceRef.current ??
       new TranslatorTurnPerformance({ recordingStarted: performance.now() });
     turnPerformance.markRecordingStopped();
+    if (retryRecording) turnPerformance.setOriginalRecordingDuration(retryRecording.durationMs);
+    const recordingDurationMs = turnPerformance.getDiagnostics().recordingDurationMs ?? null;
     const activeTurnId = retryRecording?.turnId ?? activeTurnIdRef.current;
-    if (!activeTurnId || !mountedRef.current) return;
+    if (!activeTurnId || !mountedRef.current || !isCurrentOwner()) return;
     if (audioMonitorTimerRef.current !== null) clearTimeout(audioMonitorTimerRef.current);
     audioMonitorTimerRef.current = null;
     const monitorResult = audioQualityMonitorRef.current?.stop() ?? {
@@ -1743,7 +1762,7 @@ export default function TranslatorView({
     translationInFlightRef.current = true;
     const abortController = new AbortController();
     requestAbortRef.current = abortController;
-    const isCurrentProcessing = () => mountedRef.current &&
+    const isCurrentProcessing = () => mountedRef.current && isCurrentOwner() &&
       requestAbortRef.current === abortController && !abortController.signal.aborted;
     setCanDiscardProcessing(!retryRecording);
     dispatch({ type: retryRecording ? "RETRY_PENDING_AUDIO" : "STOP_AND_TRANSLATE" });
@@ -1755,6 +1774,11 @@ export default function TranslatorView({
           (error: unknown) => ({ ok: false as const, error }),
         );
     let pendingRecording = retryRecording ?? null;
+    const originalRecordingId = retryRecording?.originalRecordingId ??
+      (retryRecording ? activeTurnId : crypto.randomUUID());
+    let lastAttemptId = retryRecording?.lastAttemptId ?? null;
+    let currentAttemptId: string | null = null;
+    let qualityRescueAttempted = false;
     let authoritativeTranscript: string | null = null;
     let errorStage = "transcription";
     const retryState: { failure: TranslatorFailure | null } = { failure: null };
@@ -1773,6 +1797,7 @@ export default function TranslatorView({
           const candidate = {
             turnId: activeTurnId,
             correlationId: `translation-${activeTurnId}`,
+            originalRecordingId,
             blob: completedRecording.audioBlob,
             mimeType: completedRecording.audioBlob.type || null,
             createdAt: activeTurnCreatedAtRef.current ?? now,
@@ -1965,9 +1990,23 @@ export default function TranslatorView({
         direction,
         signal: abortController.signal,
         correlationId: translationCorrelationId,
+        ownerId: initialFeedbackOwnerId,
+        onAttemptCompleted: (attempt) => {
+          if (!isCurrentProcessing()) return;
+          const previousAttemptId = lastAttemptId;
+          lastAttemptId = attempt.attemptId;
+          currentAttemptId = attempt.attemptId;
+          qualityRescueAttempted ||= attempt.phase === "quality_rescue";
+          processingAttemptsRef.current.push({
+            ...attempt, previousAttemptId, originalRecordingId, turnId: activeTurnId,
+            sessionId: sessionIdRef.current, durationMs: recordingDurationMs, direction,
+            localAudio: pendingRecording ? {
+              sizeBytes: pendingRecording.blob.size, mimeType: pendingRecording.blob.type || null,
+            } : null,
+          });
+        },
         recordedAudioDiagnostics: {
-          recordingDurationMs:
-            turnPerformance.getDiagnostics().recordingDurationMs ?? null,
+          recordingDurationMs,
           chunkCount: captureDiagnostics?.mediaRecorderChunkCount ?? null,
           totalChunkBytes:
             captureDiagnostics?.mediaRecorderTotalChunkBytes ?? null,
@@ -2003,10 +2042,16 @@ export default function TranslatorView({
       });
       if (!isCurrentProcessing()) return;
       setProcessingPhase("translation");
+      if (qualityRescueAttempted) {
+        sttRoutingByTurnRef.current.set(activeTurnId, "audio_rescue_quality");
+        turnPerformance.setTranscriptionOutcome("audio_upload_fallback", "stt_transcript_implausible");
+        completedFallbackAudio = await audioBlobResult;
+        if (!isCurrentProcessing()) return;
+      }
       result.diagnostics.sttRoutingDecision ??=
         sttRoutingByTurnRef.current.get(activeTurnId) ?? initialRoutingDecision;
       result.diagnostics.finalTranscript = result.originalText;
-      result.diagnostics.finalTranscriptionPath = semanticRescueSucceeded || usedAudioFallback
+      result.diagnostics.finalTranscriptionPath = semanticRescueSucceeded || usedAudioFallback || qualityRescueAttempted
         ? "audio_upload_fallback"
         : "realtime";
       result.diagnostics.finalTranscriptionModel = result.diagnostics.transcriptionModel;
@@ -2025,16 +2070,16 @@ export default function TranslatorView({
         }
       }
       if (!semanticRescueSucceeded) {
-        result.diagnostics.primaryTranscript = realtimeResult.ok
+        result.diagnostics.primaryTranscript = qualityRescueAttempted ? null : realtimeResult.ok
           ? realtimeResult.authoritativeTranscript
           : result.originalText;
         result.diagnostics.primaryTranscriptionPath = usedAudioFallback
           ? "audio_upload_fallback"
           : "realtime";
-        result.diagnostics.primaryTranscriptionModel = result.diagnostics.transcriptionModel;
+        result.diagnostics.primaryTranscriptionModel = qualityRescueAttempted ? "gpt-live-transcribe" : result.diagnostics.transcriptionModel;
       }
       turnPerformance.markTranslationCompleted();
-      if (usedAudioFallback || semanticRescueSucceeded) {
+      if (usedAudioFallback || semanticRescueSucceeded || qualityRescueAttempted) {
         turnPerformance.setFallbackServerTimings(result.diagnostics);
       }
       if (semanticRescueSucceeded) {
@@ -2146,9 +2191,8 @@ export default function TranslatorView({
             : null,
         capturePathOutcome: semanticRescueSucceeded
           ? "semantic_rescue_success"
-          : usedAudioFallback
-          ? "audio_fallback_success"
-          : "realtime_success",
+          : qualityRescueAttempted ? "quality_rescue_success"
+          : usedAudioFallback ? "audio_fallback_success" : "realtime_success",
       });
       const finalizedConsent = finalizeTurnConsent(activeTurnId);
       if (finalizedConsent) {
@@ -2157,7 +2201,7 @@ export default function TranslatorView({
           recognizedTranscript: result.originalText,
           sourceLanguage: result.sourceLanguage,
           transcriptionModel: result.diagnostics.transcriptionModel,
-          transcriptionPath: usedAudioFallback || semanticRescueSucceeded
+          transcriptionPath: usedAudioFallback || semanticRescueSucceeded || qualityRescueAttempted
             ? "audio_upload_fallback"
             : "realtime",
           consent: finalizedConsent,
@@ -2247,7 +2291,7 @@ export default function TranslatorView({
           consent: turnConsent,
           internalQaEnabled: INTERNAL_TRANSLATOR_QA_ENABLED &&
             diagnosticsSettingsRef.current.internalQaModeEnabled &&
-            !usedAudioFallback && !semanticRescueSucceeded,
+            !usedAudioFallback && !semanticRescueSucceeded && !qualityRescueAttempted,
           recordedAudioDiagnostics: {
             recordingDurationMs: turnPerformance.getDiagnostics().recordingDurationMs ?? null,
             chunkCount: captureDiagnostics?.mediaRecorderChunkCount ?? null,
@@ -2493,12 +2537,20 @@ export default function TranslatorView({
         const rawMessage = recordedAudio.ok
           ? failure.message || getTranslatorClientErrorMessage(error)
           : getAudioRecorderErrorMessage(recordedAudio.error);
+        const qualityBlocked = failure.apiErrorCode === "stt_transcript_implausible" || qualityRescueAttempted;
         const message = pendingRecording && failure.category !== "AUTH"
-          ? "Übersetzung konnte nicht abgeschlossen werden. Deine Aufnahme ist gespeichert."
+          ? qualityBlocked
+            ? "Die Erkennung war nicht zuverlässig genug für eine Übersetzung. Deine Aufnahme ist gespeichert."
+            : "Übersetzung konnte nicht abgeschlossen werden. Deine Aufnahme ist gespeichert."
           : rawMessage;
         const failureStage = invalidCapture ? "recording_stop" :
-          recordedAudio.ok ? errorStage : "recording_stop";
-        const diagnostics = turnPerformance.getDiagnostics();
+          recordedAudio.ok ? qualityBlocked ? "transcription" : errorStage : "recording_stop";
+        const diagnostics: Partial<TranslationDiagnostics> = {
+          ...turnPerformance.getDiagnostics(),
+          processingAttemptId: currentAttemptId ?? undefined,
+          ...(error instanceof TranslatorClientError && error.transcriptionProvenance
+            ? { transcriptionProvenance: error.transcriptionProvenance } : {}),
+        };
         if (error instanceof TranslatorClientError && error.transcriptAnomaly) {
           Object.assign(diagnostics, error.transcriptAnomaly);
         }
@@ -2622,15 +2674,19 @@ export default function TranslatorView({
                 status: "failed" as const,
                 retryAttempt: pendingRecording.retryAttempt + 1,
                 lastErrorCode: failure.apiErrorCode ?? "processing_failed",
+                ...(lastAttemptId ? { lastAttemptId } : {}),
               };
               const saved = await updatePersistedPendingAudio(pendingRecording.turnId, patch);
+              if (!isCurrentProcessing()) return;
               if (!saved) updatePendingAudio({ ...pendingRecording, ...patch });
             } catch {
+              if (!isCurrentProcessing()) return;
               updatePendingAudio({
                 ...pendingRecording,
                 status: "failed",
                 retryAttempt: pendingRecording.retryAttempt + 1,
                 lastErrorCode: failure.apiErrorCode ?? "processing_failed",
+                ...(lastAttemptId ? { lastAttemptId } : {}),
               });
             }
           }
@@ -2713,6 +2769,7 @@ export default function TranslatorView({
     turnPerformanceByEntryRef.current.clear();
     latestDiagnosticsByEntryRef.current.clear();
     audioMetadataByTurnRef.current.clear();
+    processingAttemptsRef.current = [];
     feedbackByTurnRef.current.clear();
     qualityByTurnRef.current.clear();
     audioBlobByTurnRef.current.clear();
@@ -2732,6 +2789,13 @@ export default function TranslatorView({
     recordingLifecycleEventsRef.current = [];
     setFailedSpeechReviewTurnIds([]);
     pendingTranslationVisibleEntryIdRef.current = null;
+    const sessionId = createTranslatorSessionId();
+    sessionIdRef.current = sessionId;
+    void incidentStoreRef.current?.latest(sessionId).then((incident) => {
+      if (isCurrentOwner() && mountedRef.current && sessionIdRef.current === sessionId) {
+        setLastIncident(incident);
+      }
+    }).catch(() => undefined);
     reportStartedAtRef.current = new Date().toISOString();
     reportIdRef.current =
       globalThis.crypto?.randomUUID?.() ?? `report-${Date.now()}`;
@@ -2748,7 +2812,6 @@ export default function TranslatorView({
   function buildCurrentReport(
     qualityByTurn = qualityByTurnRef.current,
     audioIncludedInDiagnosticBundleByTurn: ReadonlySet<string> = new Set<string>(),
-    bundleSnapshot = false,
   ) {
     const connectionDiagnostics =
       realtimeManagerRef.current?.getConnectionDiagnostics() ?? {
@@ -2779,6 +2842,7 @@ export default function TranslatorView({
         ttsSpeed: speechSpeed,
         entries: state.entries,
         failedTurns: failedReportTurns,
+        processingAttempts: processingAttemptsRef.current,
         audioMetadataByTurn: reportAudioMetadata,
         feedbackByTurn: feedbackByTurnRef.current,
         qualityByTurn,
@@ -2796,7 +2860,7 @@ export default function TranslatorView({
         diagnosticsSettings,
         installationId: installationIdRef.current,
         sessionId: sessionIdRef.current,
-        audioManifestConsistent: bundleSnapshot ? true : null,
+        audioManifestConsistent: null,
         recordingLifecycleEvents: recordingLifecycleEventsRef.current,
         recordingStartAttempts: recordingStartTrackerRef.current.getAttempts(),
         activeRecordingStartAttempt:
@@ -2808,10 +2872,12 @@ export default function TranslatorView({
   }
 
   function handleExportReport() {
+    if (!isCurrentOwner()) return;
     downloadClassicTranslatorReport(buildCurrentReport());
   }
 
   async function handleExportDiagnosticBundle() {
+    if (!isCurrentOwner()) return;
     const qualityForExport = new Map(qualityByTurnRef.current);
     const includedTurnIds = new Set<string>();
     for (const turnId of audioBlobByTurnRef.current.keys()) {
@@ -2828,7 +2894,8 @@ export default function TranslatorView({
       }
     }
     const bundle = await createTranslatorDiagnosticBundle({
-      report: buildCurrentReport(qualityForExport, includedTurnIds, true),
+      report: buildCurrentReport(qualityForExport, includedTurnIds),
+      identity: { sessionId: sessionIdRef.current, reportId: reportIdRef.current, snapshot: "current" },
       includeAudio: true,
       audioFiles: Array.from(audioBlobByTurnRef.current, ([turnId, blob]) => ({
         turnId,
@@ -2842,7 +2909,7 @@ export default function TranslatorView({
           UNAVAILABLE_AUDIO_QUALITY,
       })),
     });
-    downloadTranslatorDiagnosticBundle(bundle);
+    if (isCurrentOwner()) downloadTranslatorDiagnosticBundle(bundle);
   }
 
   useEffect(() => {
@@ -2865,21 +2932,29 @@ export default function TranslatorView({
         audioCaptureByTurnRef.current.get(turnId)?.metrics ??
         UNAVAILABLE_AUDIO_QUALITY,
     }));
-    void incidentStoreRef.current.save({
+    const store = incidentStoreRef.current;
+    const snapshot = {
       sessionId: sessionIdRef.current,
       reportId: reportIdRef.current,
       createdAt: new Date().toISOString(),
       turnCount: report.turns.length,
       report,
       audio,
-    }).then((saved) => setLastIncident(saved)).catch(() => undefined);
+    };
+    preTurnPersistenceChainRef.current = preTurnPersistenceChainRef.current
+      .catch(() => undefined)
+      .then(async () => {
+        if (isCurrentOwner()) await store.save(snapshot);
+      })
+      .catch(() => undefined);
     // Refs hold the privacy-filtered audio/quality snapshot. The revision is
     // intentionally the trigger for their non-React mutations.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [failedReportTurns, qualityRevision, state.entries]);
 
   async function handleExportLastIncident() {
-    if (!lastIncident) return;
+    if (!lastIncident || !isCurrentOwner() || lastIncident.sessionId === sessionIdRef.current) return;
+    if (Date.parse(lastIncident.expiresAt) <= Date.now()) return;
     const included = new Set(lastIncident.audio.map((audio) => audio.turnId));
     const base = lastIncident.report && typeof lastIncident.report === "object"
       ? lastIncident.report as Record<string, unknown>
@@ -2903,20 +2978,26 @@ export default function TranslatorView({
       reportIntegrity: {
         ...(base.reportIntegrity && typeof base.reportIntegrity === "object"
           ? base.reportIntegrity : {}),
-        sessionComplete: true,
+        sessionComplete: false,
         persistedSnapshotUsed: true,
-        audioManifestConsistent: true,
+        audioManifestConsistent: null,
       },
     };
     const bundle = await createTranslatorDiagnosticBundle({
       report,
+      identity: {
+        sessionId: lastIncident.sessionId,
+        reportId: lastIncident.reportId,
+        snapshot: "previous",
+        turnCount: lastIncident.turnCount,
+      },
       includeAudio: true,
       audioFiles: lastIncident.audio.map((audio) => ({
         ...audio,
         consentEligible: true,
       })),
     });
-    downloadTranslatorDiagnosticBundle(bundle);
+    if (isCurrentOwner()) downloadTranslatorDiagnosticBundle(bundle);
   }
 
   function handleTranscriptCorrection(entry: TranslationEntry, correctedTranscript: string) {

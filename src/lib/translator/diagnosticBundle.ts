@@ -44,80 +44,196 @@ function view(size: number) {
   return new DataView(new ArrayBuffer(size));
 }
 
-function bytesOf(dataView: DataView) {
+function bytesOf(dataView: DataView<ArrayBuffer>) {
   return new Uint8Array(dataView.buffer);
+}
+
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" ? value as Record<string, unknown> : {};
+}
+
+async function hashAudio(bytes: ArrayBuffer) {
+  if (!globalThis.crypto?.subtle) return null;
+  try {
+    const hash = await crypto.subtle.digest("SHA-256", bytes);
+    return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  } catch {
+    return null;
+  }
 }
 
 export async function createTranslatorDiagnosticBundle(input: {
   report: unknown;
   audioFiles: DiagnosticAudioFile[];
   includeAudio: boolean;
+  identity?: { sessionId: string; reportId: string; snapshot: "current" | "previous"; turnCount?: number };
   exportedAt?: string;
 }) {
-  const reportBytes = encoder.encode(JSON.stringify(input.report, null, 2));
-  const eligibleAudio = input.includeAudio
-    ? input.audioFiles.filter((audio) => audio.consentEligible === true)
-    : [];
+  const metadata = record(input.report);
+  const errors = new Set<string>();
+  const validIdentity = typeof metadata.sessionId === "string" && metadata.sessionId !== "" &&
+    typeof metadata.reportId === "string" && metadata.reportId !== "" &&
+    (!input.identity || (input.identity.sessionId === metadata.sessionId &&
+      input.identity.reportId === metadata.reportId));
+  if (!validIdentity) errors.add("report_identity_mismatch");
+  const turns = validIdentity && Array.isArray(metadata.turns) ? metadata.turns.map(record) : [];
+  if (validIdentity && (!Array.isArray(metadata.turns) ||
+    (input.identity?.turnCount !== undefined && input.identity.turnCount !== turns.length))) {
+    errors.add("report_turn_count_mismatch");
+  }
+  const attempts = validIdentity && Array.isArray(metadata.processingAttempts)
+    ? metadata.processingAttempts.map(record) : [];
+  const turnsById = new Map<string, Record<string, unknown>[]>();
+  for (const turn of turns) {
+    if (typeof turn.turnId !== "string" || !turn.turnId) {
+      errors.add("missing_turn_id");
+      continue;
+    }
+    const group = turnsById.get(turn.turnId) ?? [];
+    group.push(turn);
+    turnsById.set(turn.turnId, group);
+  }
+  const attemptIds = new Set<string>();
+  const attemptsByTurn = new Map<string, Record<string, unknown>[]>();
+  for (const attempt of attempts) {
+    if (typeof attempt.attemptId !== "string" || attemptIds.has(attempt.attemptId) ||
+      attempt.sessionId !== metadata.sessionId || typeof attempt.turnId !== "string" ||
+      !turnsById.has(attempt.turnId) || typeof attempt.originalRecordingId !== "string") {
+      errors.add("invalid_attempt_identity");
+      continue;
+    }
+    attemptIds.add(attempt.attemptId);
+    const group = attemptsByTurn.get(attempt.turnId) ?? [];
+    group.push(attempt);
+    attemptsByTurn.set(attempt.turnId, group);
+  }
+  for (const turn of turns) {
+    if (turn.attemptId != null && !attemptsByTurn.get(String(turn.turnId))
+      ?.some((attempt) => turn.attemptId === attempt.attemptId)) errors.add("unknown_turn_attempt");
+  }
+
   const usedFilenames = new Set<string>();
-  const manifestEntries = eligibleAudio.map((audio, index) => {
-    const extension = extensionForMimeType(audio.blob.type);
-    const base = `audio/${safeTurnId(audio.turnId)}`;
-    let filename = `${base}.${extension}`;
-    if (usedFilenames.has(filename)) filename = `${base}-${index + 1}.${extension}`;
-    usedFilenames.add(filename);
-    return {
-      turnId: audio.turnId,
-      filename,
-      mimeType: audio.blob.type || null,
-      sizeBytes: audio.blob.size,
-      durationMs: audio.durationMs ?? null,
-      consentEligible: true,
-      recognitionReviewStatus: audio.recognitionReviewStatus ?? null,
-      audioQualityMetrics: audio.audioQualityMetrics ?? {
-        source: "unavailable",
-        evidence: "unavailable",
-        rmsDbfs: null,
-        peakDbfs: null,
-        clippingRatio: null,
-        silenceRatio: null,
-        speechActivityRatio: null,
-      },
-    };
-  });
-  const reportMetadata = input.report && typeof input.report === "object"
-    ? input.report as Record<string, unknown>
-    : {};
-  const manifestBytes = encoder.encode(JSON.stringify({
-    bundleVersion: "5.2.6",
-    exportedAt: input.exportedAt ?? new Date().toISOString(),
-    sessionId: typeof reportMetadata.sessionId === "string"
-      ? reportMetadata.sessionId : null,
-    reportId: typeof reportMetadata.reportId === "string"
-      ? reportMetadata.reportId : null,
-    createdAt: typeof reportMetadata.startedAt === "string"
-      ? reportMetadata.startedAt : null,
-    expiresAt: typeof reportMetadata.incidentExpiresAt === "string"
-      ? reportMetadata.incidentExpiresAt : null,
-    turnCount: Array.isArray(reportMetadata.turns)
-      ? reportMetadata.turns.length : null,
-    audioCount: manifestEntries.length,
-    audio: manifestEntries,
-  }, null, 2));
-  const files: Array<{ name: string; data: Uint8Array }> = [
-    { name: "report.json", data: reportBytes },
-    { name: "manifest.json", data: manifestBytes },
-  ];
-  if (input.includeAudio) {
-    for (const [index, audio] of eligibleAudio.entries()) {
-      files.push({
-        name: manifestEntries[index].filename,
-        data: new Uint8Array(await audio.blob.arrayBuffer()),
+  const included = new Set<string>();
+  const manifestEntries = [];
+  const audioFiles: Array<{ name: string; data: Uint8Array<ArrayBuffer> }> = [];
+  if (input.includeAudio && validIdentity) {
+    const eligible = input.audioFiles.filter((audio) => audio.consentEligible === true);
+    const seen = new Set<string>();
+    const duplicates = new Set<string>();
+    for (const { turnId } of eligible) {
+      if (seen.has(turnId)) duplicates.add(turnId);
+      seen.add(turnId);
+    }
+    for (const [index, audio] of eligible.entries()) {
+      const group = turnsById.get(audio.turnId);
+      if (!group || !group.some((turn) => turn.speechAudioEligibleForTurn === true)) {
+        errors.add("unlinked_or_ineligible_audio");
+        continue;
+      }
+      if (duplicates.has(audio.turnId)) {
+        errors.add("duplicate_audio_turn");
+        continue;
+      }
+      const linkedAttempts = attemptsByTurn.get(audio.turnId) ?? [];
+      const originalIds = new Set(linkedAttempts.map((attempt) => attempt.originalRecordingId));
+      if (originalIds.size > 1 || group.some((turn) =>
+        (typeof turn.audioSize === "number" && turn.audioSize !== audio.blob.size) ||
+        (typeof turn.audioMimeType === "string" && turn.audioMimeType !== audio.blob.type))) {
+        errors.add("audio_metadata_mismatch");
+        continue;
+      }
+      let buffer: ArrayBuffer;
+      try {
+        buffer = await audio.blob.arrayBuffer();
+      } catch {
+        errors.add("audio_read_failed");
+        continue;
+      }
+      const sha256 = await hashAudio(buffer);
+      if (!sha256) errors.add("audio_hash_unavailable");
+      if (buffer.byteLength !== audio.blob.size || linkedAttempts.some((attempt) => {
+        const payload = record(record(attempt.transcription).uploadPayload);
+        return (typeof payload.sizeBytes === "number" && payload.sizeBytes !== buffer.byteLength) ||
+          (typeof payload.sha256 === "string" && payload.sha256 !== sha256);
+      })) {
+        errors.add("audio_payload_mismatch");
+        continue;
+      }
+      const extension = extensionForMimeType(audio.blob.type);
+      const base = `audio/${safeTurnId(audio.turnId)}`;
+      let filename = `${base}.${extension}`;
+      let suffix = index + 1;
+      while (usedFilenames.has(filename)) filename = `${base}-${suffix++}.${extension}`;
+      usedFilenames.add(filename);
+      included.add(audio.turnId);
+      audioFiles.push({ name: filename, data: new Uint8Array(buffer) });
+      manifestEntries.push({
+        turnId: audio.turnId,
+        originalRecordingId: originalIds.values().next().value ?? null,
+        attemptIds: linkedAttempts.map((attempt) => attempt.attemptId),
+        filename,
+        mimeType: audio.blob.type || null,
+        sizeBytes: buffer.byteLength,
+        sha256,
+        durationMs: audio.durationMs ?? null,
+        consentEligible: true,
+        recognitionReviewStatus: audio.recognitionReviewStatus ?? null,
+        audioQualityMetrics: audio.audioQualityMetrics ?? {
+          source: "unavailable", evidence: "unavailable",
+          rmsDbfs: null, peakDbfs: null, clippingRatio: null, silenceRatio: null, speechActivityRatio: null,
+        },
       });
     }
   }
 
-  const localParts: Uint8Array[] = [];
-  const centralParts: Uint8Array[] = [];
+  const missingAudio = Array.from(turnsById, ([turnId, group]) => {
+    if (included.has(turnId)) return null;
+    const eligible = group.some((turn) => turn.speechAudioEligibleForTurn === true);
+    if (!input.includeAudio || !eligible) return null;
+    const expected = group.some((turn) => turn.audioIncludedInDiagnosticBundle === true || turn.audioBlobAvailable === true);
+    if (expected) errors.add("expected_audio_missing");
+    return { turnId, reason: expected ? "missing_or_failed_validation" : "not_retained_or_expired" };
+  }).filter((entry) => entry !== null);
+  const snapshot = input.identity?.snapshot ?? null;
+  const consistent = errors.size === 0;
+  const exportedReport = {
+    ...(validIdentity ? metadata : {}),
+    sessionId: validIdentity ? metadata.sessionId : input.identity?.sessionId ?? null,
+    reportId: validIdentity ? metadata.reportId : input.identity?.reportId ?? null,
+    turns: turns.map((turn) => ({
+      ...turn, audioIncludedInDiagnosticBundle: included.has(String(turn.turnId)),
+    })),
+    audioIncludedTurnCount: included.size,
+    reportIntegrity: {
+      ...(validIdentity ? record(metadata.reportIntegrity) : {}),
+      snapshot,
+      audioManifestConsistent: consistent,
+      manifestIssues: [...errors],
+    },
+  };
+  const manifest = {
+    bundleVersion: "5.2.7",
+    exportedAt: input.exportedAt ?? new Date().toISOString(),
+    sessionId: exportedReport.sessionId,
+    reportId: exportedReport.reportId,
+    snapshot,
+    createdAt: validIdentity ? metadata.startedAt ?? null : null,
+    expiresAt: validIdentity ? metadata.incidentExpiresAt ?? null : null,
+    turnCount: turns.length,
+    audioCount: manifestEntries.length,
+    audioManifestConsistent: consistent,
+    issues: [...errors],
+    missingAudio,
+    audio: manifestEntries,
+  };
+  const files = [
+    { name: "report.json", data: encoder.encode(JSON.stringify(exportedReport, null, 2)) },
+    { name: "manifest.json", data: encoder.encode(JSON.stringify(manifest, null, 2)) },
+    ...audioFiles,
+  ];
+
+  const localParts: Uint8Array<ArrayBuffer>[] = [];
+  const centralParts: Uint8Array<ArrayBuffer>[] = [];
   let offset = 0;
   for (const file of files) {
     const name = encoder.encode(file.name);
@@ -154,9 +270,7 @@ export async function createTranslatorDiagnosticBundle(input: {
   end.setUint16(10, files.length, true);
   end.setUint32(12, centralSize, true);
   end.setUint32(16, offset, true);
-  const blobParts = [...localParts, ...centralParts, bytesOf(end)].map((part) =>
-    part.slice().buffer as ArrayBuffer,
-  );
+  const blobParts = [...localParts, ...centralParts, bytesOf(end)];
   return new Blob(blobParts, {
     type: "application/zip",
   });

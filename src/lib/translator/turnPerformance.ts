@@ -146,6 +146,12 @@ function duration(start: number | undefined, end: number | undefined) {
 }
 
 export class TranslatorTurnPerformance {
+  private originalRecordingDurationMs: number | null | undefined;
+
+  setOriginalRecordingDuration(durationMs: number | null) {
+    this.originalRecordingDurationMs = durationMs;
+  }
+
   private readonly timepoints: TurnTimepoints = {};
   private readonly timestamps: TurnTimestamps = {};
   private transcriptionPath?: TranscriptionPath;
@@ -424,10 +430,9 @@ export class TranslatorTurnPerformance {
       this.timepoints.translationClientResponseCompleted,
       this.timepoints.translationVisible,
     );
-    const recordingDurationMs = duration(
-      this.timepoints.recordingStarted,
-      this.timepoints.recordingStopped,
-    );
+    const recordingDurationMs = this.originalRecordingDurationMs === undefined
+      ? duration(this.timepoints.recordingStarted, this.timepoints.recordingStopped)
+      : this.originalRecordingDurationMs ?? undefined;
     const transcriptFinalToTranslationReadyMs =
       duration(
         this.timepoints.transcriptFinal,

@@ -126,11 +126,7 @@ describe("OpenAI translator diagnostics", () => {
       "[translator][openai transcription error]",
       {
         status: 400,
-        code: "invalid_value",
-        type: "invalid_request_error",
-        param: "file",
-        message: "Request failed with [REDACTED]",
-        name: "Error",
+        reason: "transcription_error",
       },
     );
   });
@@ -144,7 +140,7 @@ describe("OpenAI translator diagnostics", () => {
     openAiMocks.transcriptionCreate.mockResolvedValue({ text: "Hallo" });
 
     const gateway = createOpenAITranslatorGateway("configured-secret");
-    await expect(gateway.transcribe(transcriptionInput)).resolves.toEqual({
+    await expect(gateway.transcribe(transcriptionInput)).resolves.toMatchObject({
       text: "Hallo",
       detectedLanguage: "de",
       model: "gpt-4o-mini-transcribe",
@@ -156,7 +152,7 @@ describe("OpenAI translator diagnostics", () => {
       file: expect.anything(),
       model: "gpt-4o-mini-transcribe",
       language: "de",
-    });
+    }, { maxRetries: 0 });
     expect(
       openAiMocks.transcriptionCreate.mock.calls.map(([request]) => request.model),
     ).not.toContain("gpt-4o-transcribe");
@@ -179,7 +175,7 @@ describe("OpenAI translator diagnostics", () => {
       .mockResolvedValueOnce({ text: "Hallo" });
 
     const gateway = createOpenAITranslatorGateway("configured-secret");
-    await expect(gateway.transcribe(transcriptionInput)).resolves.toEqual({
+    await expect(gateway.transcribe(transcriptionInput)).resolves.toMatchObject({
       text: "Hallo",
       detectedLanguage: "de",
       model: "whisper-1",
@@ -190,10 +186,12 @@ describe("OpenAI translator diagnostics", () => {
     expect(openAiMocks.transcriptionCreate).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({ model: "gpt-4o-mini-transcribe" }),
+      { maxRetries: 0 },
     );
     expect(openAiMocks.transcriptionCreate).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({ model: "whisper-1", language: "de" }),
+      { maxRetries: 0 },
     );
     expect(infoSpy).toHaveBeenCalledWith(
       "[translator][transcription fallback]",
@@ -233,6 +231,7 @@ describe("OpenAI translator diagnostics", () => {
     expect(openAiMocks.transcriptionCreate).toHaveBeenCalledOnce();
     expect(openAiMocks.transcriptionCreate).toHaveBeenCalledWith(
       expect.objectContaining({ model: "gpt-4o-mini-transcribe" }),
+      { maxRetries: 0 },
     );
     expect(openAiMocks.transcriptionCreate.mock.calls.map(([request]) => request.model))
       .not.toContain("whisper-1");
@@ -249,7 +248,7 @@ describe("OpenAI translator diagnostics", () => {
       ...transcriptionInput,
       language: null,
       benchmarkModel: "whisper-1",
-    })).resolves.toEqual({
+    })).resolves.toMatchObject({
       text: "Habari yako leo?",
       detectedLanguage: null,
       model: "whisper-1",
@@ -260,7 +259,26 @@ describe("OpenAI translator diagnostics", () => {
       file: expect.anything(),
       model: "whisper-1",
       response_format: "verbose_json",
+    }, { maxRetries: 0 });
+  });
+
+  it("runs a single product quality alternative and distinguishes reported and requested models", async () => {
+    openAiMocks.transcriptionCreate.mockResolvedValueOnce({
+      text: "Habari za asubuhi.", language: "Kiswahili", model: "whisper-1-snapshot",
     });
+    const gateway = createOpenAITranslatorGateway("configured-secret");
+    await expect(gateway.transcribe({
+      ...transcriptionInput, language: null, qualityAlternative: true,
+    })).resolves.toMatchObject({
+      fallbackUsed: true,
+      detectedLanguage: "sw",
+      models: [{ requestedModel: "whisper-1", providerReportedModel: "whisper-1-snapshot" }],
+    });
+    expect(openAiMocks.transcriptionCreate).toHaveBeenCalledOnce();
+    expect(openAiMocks.transcriptionCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ model: "whisper-1", response_format: "verbose_json" }),
+      { maxRetries: 0 },
+    );
   });
 
   it("keeps explicit Whisper benchmark language semantics without a prompt", async () => {
@@ -276,7 +294,7 @@ describe("OpenAI translator diagnostics", () => {
       file: expect.anything(),
       model: "whisper-1",
       language: "sw",
-    });
+    }, { maxRetries: 0 });
   });
 
   it("falls back when the primary returns no usable transcript", async () => {
@@ -285,7 +303,7 @@ describe("OpenAI translator diagnostics", () => {
       .mockResolvedValueOnce({ text: "Guten Morgen" });
 
     const gateway = createOpenAITranslatorGateway("configured-secret");
-    await expect(gateway.transcribe(transcriptionInput)).resolves.toEqual({
+    await expect(gateway.transcribe(transcriptionInput)).resolves.toMatchObject({
       text: "Guten Morgen",
       detectedLanguage: "de",
       model: "whisper-1",
@@ -296,6 +314,7 @@ describe("OpenAI translator diagnostics", () => {
     expect(openAiMocks.transcriptionCreate).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({ model: "whisper-1" }),
+      { maxRetries: 0 },
     );
   });
 
@@ -305,7 +324,7 @@ describe("OpenAI translator diagnostics", () => {
     const gateway = createOpenAITranslatorGateway("configured-secret");
     await expect(
       gateway.transcribe({ ...transcriptionInput, language: null }),
-    ).resolves.toEqual({
+    ).resolves.toMatchObject({
       text: "Habari yako?",
       detectedLanguage: null,
       model: "gpt-4o-mini-transcribe",
@@ -317,7 +336,7 @@ describe("OpenAI translator diagnostics", () => {
       file: expect.anything(),
       model: "gpt-4o-mini-transcribe",
       prompt: expect.stringMatching(/German or Tanzanian Kiswahili/i),
-    });
+    }, { maxRetries: 0 });
     const prompt = openAiMocks.transcriptionCreate.mock.calls[0][0].prompt;
     expect(prompt).toMatch(/Transcribe the spoken words faithfully/i);
     expect(prompt).toMatch(/Do not translate, infer, complete, or add words/i);
@@ -334,7 +353,7 @@ describe("OpenAI translator diagnostics", () => {
         file: expect.anything(),
         model: "gpt-4o-mini-transcribe",
         language,
-      });
+      }, { maxRetries: 0 });
     }
   });
 
@@ -472,7 +491,7 @@ describe("OpenAI translator diagnostics", () => {
     const gateway = createOpenAITranslatorGateway("configured-secret");
     await expect(
       gateway.transcribe({ ...transcriptionInput, language: null }),
-    ).resolves.toEqual({
+    ).resolves.toMatchObject({
       text: "Habari",
       detectedLanguage: "sw",
       model: "whisper-1",
@@ -485,6 +504,7 @@ describe("OpenAI translator diagnostics", () => {
         model: "whisper-1",
         response_format: "verbose_json",
       }),
+      { maxRetries: 0 },
     );
     expect(normalizeDetectedLanguage("de")).toBe("de");
     expect(normalizeDetectedLanguage("German")).toBe("de");
@@ -495,7 +515,7 @@ describe("OpenAI translator diagnostics", () => {
     expect(normalizeDetectedLanguage("English")).toBeNull();
   });
 
-  it("logs raw and normalized AUTO language without transcript content", async () => {
+  it("logs normalized AUTO language without provider text or transcript content", async () => {
     vi.stubEnv("NODE_ENV", "development");
     const infoSpy = vi.spyOn(console, "info").mockImplementation(() => undefined);
     vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -512,7 +532,6 @@ describe("OpenAI translator diagnostics", () => {
     expect(infoSpy).toHaveBeenCalledWith(
       "[translator][language detection debug]",
       {
-        rawDetectedLanguage: "swa",
         normalizedDetectedLanguage: "sw",
         transcriptLength: 20,
       },
@@ -723,7 +742,7 @@ describe("OpenAI translator diagnostics", () => {
 
     await expect(gateway.transcribe(transcriptionInput)).rejects.toMatchObject({ name: "AbortError" });
     expect(openAiMocks.transcriptionCreate).toHaveBeenCalledOnce();
-    expect(openAiMocks.transcriptionCreate).toHaveBeenCalledWith(expect.anything(), { signal: controller.signal });
+    expect(openAiMocks.transcriptionCreate).toHaveBeenCalledWith(expect.anything(), { signal: controller.signal, maxRetries: 0 });
   });
 
 });

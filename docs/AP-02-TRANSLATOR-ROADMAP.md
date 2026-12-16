@@ -4,10 +4,12 @@
 
 | Paket | Umfang | Stand |
 | --- | --- | --- |
-| AP-02.1 | Recording Cancellation & Lifecycle | Lokal umgesetzt. Aufnahmeverwerfen in Chromium und WebKit bestätigt. Ein-Befehl-Runner aus AP-02.1c lokal bereit. Browser- und Geräteabnahme offen. |
-| AP-02.2 | Long Recording Reliability & Payload Management | Offen |
-| AP-02.3 | Translation & TTS Recovery | Offen |
-| AP-02.4 | Transcription Quality | Offen |
+| AP-02.1 | Recording Cancellation & Lifecycle | Lokal technisch abgeschlossen. Browser QA 10/10 und SEC-01 9/9 für `bbd68c2` bestätigt. |
+| AP-02.Q1 | Language Quality & Root Cause Audit | Abgeschlossen. [Auditbefunde und Benchmark-Plan](AP-02-Q1-TRANSLATOR-AUDIT.md). |
+| AP-02.Q2 | Transcription Integrity, Quality Protection & Privacy | Lokal implementiert. Native SEC-01-Abnahme 9/9. Browserabnahme 9/12. AP-02.Q2a korrigiert die Dauer-Assertion und die Beobachtung des tabübergreifenden Abbruchs. Erneute Browserabnahme offen. |
+| AP-02.2 | Long Recording Reliability & Payload Management | Bis zum Qualitätsbenchmark zurückgestellt. Vollständigkeit von Aufnahme und Transport separat prüfen. |
+| AP-02.3 | Translation & TTS Recovery | Nach Q2 die TTS-Fehlerphasen korrelieren. Übersetzungs- und TTS-Vergleiche mit festen Eingaben durchführen. |
+| AP-02.4 | Transcription Quality | Reproduzierbaren Benchmark mit bestätigten Referenzen durchführen. Modellentscheidungen anhand der Ergebnisse und Modellverfügbarkeit treffen. |
 | AP-02.5 | Translator UI/UX | Offen |
 | AP-02.6 | Integrated Acceptance | Offen |
 
@@ -35,6 +37,15 @@ Für AP-02.5 vorgemerkt
 - `recording_discarded` erscheint als lokales Sitzungsereignis mit Zeitpunkt und Phase. Der Testreport und der Diagnoseexport enthalten dieses Ereignis ohne Turn-ID, Text oder Audio. Es löst keinen Recovery-Vorgang und keinen Fehler im Health Center aus. Technische Bereinigungsfehler erscheinen separat mit einem festen Ressourcencode und können im lokalen Bericht den Status auf degradiert setzen. Ein an einen externen Dienst übertragener Audio- oder Textanteil kann durch Browser-Abbruch oder Verbindungsende nicht zurückgerufen werden.
 
 Die Browserabnahme vom 16.12.2026 nach AP-02.1a ergab fünf bestandene von acht Fällen. AP-02.1b ergänzt die fehlenden AUTO-Diagnostikfelder im Übersetzungs-Mock. In WebKit speichert der bestehende Pending-Audio-Store neue Aufnahmen als `ArrayBuffer` mit dem ursprünglichen Blob-MIME-Type. Beim Lesen entsteht daraus wieder ein Blob. Bereits gespeicherte Blobs bleiben lesbar. Datenbankversion, Turn-Schlüssel und Löschumfang bleiben gleich. Die Korrekturen sind lokal umgesetzt. Die erneute Browserabnahme umfasst auch einen isolierten IndexedDB-Test mit nicht persistentem Kontext in beiden Engines und persistentem WebKit-Kontext.
+
+## AP-02.Q2 Integrität und Kontentrennung
+
+- Realtime ordnet genau einen offenen Commit der bestätigten `item_id` zu. Ein früh eintreffendes Final wird begrenzt gepuffert. Duplikate, fremde Items und Fehler werden kategorisiert. Ein verlorener Commit-Ack erfordert eine neue Verbindung. Nach bekanntem Item kann der Transport verspätete Finals auf derselben Verbindung sicher ignorieren. Live V2 nutzt denselben Transport und Guard. Die Live-Ansicht hat keinen Originaldatei-Rescue.
+- Realtime-Text und Audio-Upload nutzen denselben Guard vor der Übersetzung. Verdacht bleibt vom blockierten Ergebnis und von der sprachlichen Prüfung getrennt. Bei blockiertem Realtime-Text versucht Classic einmal den Upload des Originals. Innerhalb des Uploads ist höchstens eine Alternative über den bestehenden Whisper-Pfad möglich. Ein erneut auffälliges Ergebnis nach Qualitäts-Recovery wird blockiert. Das Audio bleibt bei einem Fehlschlag für eine bewusste Wiederholung erhalten, sofern es erfolgreich gespeichert werden konnte.
+- Retry behält Dauer, Richtung und Originalaufnahme-ID. Verarbeitungsversuche haben eigene IDs. Der Datei-Hash bezieht sich auf die dem Datei-Gateway übergebenen Bytes. Er bestätigt weder Empfang beim Provider noch die übertragene WebRTC-Audiofolge. Ein gemeldetes Modell wird separat geführt. Bei Realtime bezeichnet es die gemeldete Session-Konfiguration, keine unabhängige Bestätigung der Modellausführung. Fehlende Angaben bleiben unbekannt.
+- Pending Audio und Incidents sind an den verifizierten Benutzer gebunden. Logout und Accountwechsel invalidieren die Arbeitsansicht. Die Speicher-Namensräume behalten die Datensätze für eine spätere Anmeldung desselben Kontos. Die früheren ownerlosen Datenbanken bleiben unangetastet und sind aus der normalen UI weder lesbar noch wiederherstellbar. Blob- und ArrayBuffer-Formate werden innerhalb des jeweiligen Namensraums unterstützt.
+- Browserprofil, Developer Tools, Erweiterungen und Code mit Origin-Zugriff können lokale Daten grundsätzlich lesen. Die Trennung ist keine Festplattenverschlüsselung. Ownerlose Altdaten brauchen für eine Wiederherstellung ein separates Verfahren mit nachweisbarer Zuordnung. Eine Rückkehr zu `bbd68c2` macht neue kontoabhängige Daten in der alten UI unsichtbar und öffnet dort wieder den alten gemeinsamen Datenbestand. Ein partieller Rollback sollte die Kontentrennung beibehalten.
+- Der ZIP-Export kennzeichnet aktuellen oder früheren Snapshot und validiert Session-, Report-, Turn- und Versuchszusammenhänge. Gelesene Originaldateien werden mit Bytegröße und SHA-256 verzeichnet. Unzuordenbare Audiofiles werden ausgelassen und Inkonsistenzen ausgewiesen. Diagnose-Hashes bleiben lokal im Bericht. Die Ergebnisqualität ist bis zur menschlichen Prüfung offen.
 
 ## Lokale Validierung
 
@@ -67,11 +78,11 @@ Vorausgesetzt sind Node 22, die vorhandenen Projektabhängigkeiten, Docker Deskt
 npm run test:translator:local
 ```
 
-Der Runner startet Docker Desktop bei Bedarf und wartet bis zu zwei Minuten auf den lokalen Daemon. Er erstellt ein temporäres Supabase-Projekt mit eigenen Ports und lädt das versionierte Bootstrap-Schema und die Migrationen. Das synthetische Konto entsteht über den verifizierten lokalen Auth-Endpunkt. Next.js startet aus einer temporären Kopie ohne Projekt-`.env.local`. Playwright prüft Chromium und WebKit mit einem Worker ohne Retries. Die zehn Fälle nutzen die vorhandenen Translator-Mocks.
+Der Runner startet Docker Desktop bei Bedarf und wartet bis zu zwei Minuten auf den lokalen Daemon. Er erstellt ein temporäres Supabase-Projekt mit eigenen Ports und lädt das versionierte Bootstrap-Schema und die Migrationen. Die zwei synthetischen Konten entstehen über den verifizierten lokalen Auth-Endpunkt. Next.js startet aus einer temporären Kopie ohne Projekt-`.env.local`. Playwright prüft Chromium und WebKit mit einem Worker ohne Retries. Die zwölf Fälle nutzen die vorhandenen Translator-Mocks und prüfen den Kontowechsel in beiden Engines.
 
 Das Ergebnisverzeichnis steht am Ende der Ausgabe. `summary.json` enthält die bereinigten Ergebnisse je Browser und Testposition. Dieser Runner schaltet Traces aus, damit Login-Requests und Cookies aus den Berichten bleiben. Bei einem regulären Ende werden App und Supabase-Projekt geschlossen und das Arbeitsverzeichnis entfernt. Das Ergebnisverzeichnis und Docker Desktop bleiben verfügbar.
 
-- `PASS` erfordert zehn bestandene Fälle und erfolgreiches Cleanup. Exitcode 0.
+- `PASS` erfordert zwölf bestandene Fälle und erfolgreiches Cleanup. Exitcode 0.
 - `FAIL` kennzeichnet gescheiterte Browserfälle. Exitcode 1.
 - `BLOCKED` kennzeichnet fehlende Voraussetzungen, unvollständige Tests, übersprungene Fälle oder fehlgeschlagenes Cleanup. Einzelne übersprungene Fälle stehen als `SKIP` im Bericht. Exitcode 2.
 - Bei Ctrl+C bricht der Runner die laufenden Prozesse ab und führt das Cleanup aus. Exitcode 130.

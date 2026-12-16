@@ -23,6 +23,36 @@ const result = {
 
 describe("classic post-stop translation path", () => {
   afterEach(() => vi.unstubAllGlobals());
+  it("blocks a 205-fold realtime result locally and links the one failed upload rescue", async () => {
+    const original = new Blob([new Uint8Array(4_096)], { type: "audio/webm" });
+    const requestText = vi.fn();
+    const error = new TranslatorClientError({
+      category: "TRANSCRIPTION", message: "inconclusive", healthStatus: "healthy",
+      httpStatus: 422, apiErrorCode: "stt_transcript_implausible", retryable: false,
+      retryAfterMs: null, authFailureType: null,
+    });
+    const requestAudio = vi.fn().mockRejectedValue(error);
+    const onAttemptCompleted = vi.fn();
+    const getAudioBlob = vi.fn().mockResolvedValue(original);
+    await expect(requestClassicTranslation({
+      realtimeResult: { ok: true, authoritativeTranscript: "Es ist schon morgen ".repeat(205) },
+      transcriptionMs: 200, getAudioBlob, direction,
+      signal: new AbortController().signal, recordedAudioDiagnostics: { recordingDurationMs: 54_000 },
+      onAttemptCompleted,
+    }, { requestText, requestAudio })).rejects.toBe(error);
+    expect(requestText).not.toHaveBeenCalled();
+    expect(getAudioBlob).toHaveBeenCalledOnce();
+    expect(requestAudio).toHaveBeenCalledOnce();
+    expect(requestAudio).toHaveBeenCalledWith(original, direction, expect.objectContaining({
+      requestPhase: "quality_rescue", recordedAudioDiagnostics: { recordingDurationMs: 54_000 },
+    }));
+    const [primary, rescue] = onAttemptCompleted.mock.calls.map(([attempt]) => attempt);
+    expect(primary).toMatchObject({ phase: "primary", outcome: "failed", errorCode: "stt_transcript_implausible" });
+    expect(rescue).toMatchObject({ phase: "quality_rescue", outcome: "failed" });
+    expect(primary.attemptId).not.toBe(rescue.attemptId);
+    expect(original.size).toBe(4_096);
+  });
+
   it("never uploads or retries an invalid multi-second backup recording", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);

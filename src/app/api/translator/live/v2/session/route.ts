@@ -1,11 +1,16 @@
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/api/auth";
+import { reportedTranscriptionModel } from "@/lib/translator/transcriptionProvenance";
 import { LIVE_V2_CONFIG } from "@/lib/translator/live/v2/config";
 
 export const runtime = "nodejs";
 
-type ClientSecretResponse = { value?: unknown; expires_at?: unknown };
+type ClientSecretResponse = {
+  value?: unknown;
+  expires_at?: unknown;
+  session?: { audio?: { input?: { transcription?: { model?: unknown } } } };
+};
 
 export async function POST() {
   const { user, response } = await requireUser();
@@ -81,6 +86,7 @@ export async function POST() {
         clientSecret: body.value,
         expiresAt: body.expires_at,
         transcriptionModel: LIVE_V2_CONFIG.transcriptionModel,
+        providerReportedTranscriptionModel: reportedTranscriptionModel(body.session?.audio?.input?.transcription?.model),
       },
       { headers: { "Cache-Control": "no-store" } },
     );

@@ -410,7 +410,7 @@ describe("POST /api/translator/translate", () => {
     );
 
     expect(response.status).toBe(422);
-    await expect(response.json()).resolves.toEqual({
+    await expect(response.json()).resolves.toMatchObject({
       code: "unsupported_language",
       error:
         "Ich konnte die Sprache nicht sicher erkennen. Bitte sprich den Satz noch einmal.",
@@ -465,11 +465,25 @@ describe("POST /api/translator/translate", () => {
     translateMock.mockRejectedValue(new Error("temporary upstream failure"));
     const response = await post(createFormData());
     expect(response.status).toBe(502);
-    await expect(response.json()).resolves.toEqual({
+    await expect(response.json()).resolves.toMatchObject({
       code: "translation_failed",
       error: "Die Übersetzung konnte nicht erstellt werden.",
       recognizedTranscript: "Nyumba hii ni kubwa.",
     });
+  });
+
+  it("rejects a stale owner's upload before STT after an account switch", async () => {
+    requireUserMock.mockResolvedValueOnce({ response: null, user: { id: "owner-b" } });
+    const { POST } = await import("../route");
+    const response = await POST(new Request("http://localhost/api/translator/translate", {
+      method: "POST",
+      body: createFormData(),
+      headers: { "X-Translator-Owner-Id": "owner-a" },
+    }));
+    expect(response.status).toBe(401);
+    expect(await response.json()).toMatchObject({ code: "auth_required" });
+    expect(transcribeMock).not.toHaveBeenCalled();
+    expect(createGatewayMock).not.toHaveBeenCalled();
   });
 
   it("does not leak raw OpenAI errors", async () => {
@@ -480,7 +494,7 @@ describe("POST /api/translator/translate", () => {
     const body = await response.json();
 
     expect(response.status).toBe(502);
-    expect(body).toEqual({
+    expect(body).toMatchObject({
       code: "transcription_failed",
       error: "Die Aufnahme konnte nicht verarbeitet werden.",
     });

@@ -1,3 +1,4 @@
+import { reportedTranscriptionModel } from "../transcriptionProvenance";
 import { synthesizeRealtime } from "./realtimeSpeech";
 import { legacySpeech, type SpeechVoice } from "../speechConfig";
 import OpenAI, { toFile } from "openai";
@@ -243,8 +244,9 @@ export function createOpenAITranslatorGateway(
   return {
     async transcribe(input) {
       options.signal?.throwIfAborted();
-      const requestOptions: [] | [{ signal: AbortSignal }] =
-        options.signal ? [{ signal: options.signal }] : [];
+      const requestOptions = { ...(options.signal ? { signal: options.signal } : {}), maxRetries: 0 };
+      const reportedModel = (response: object) =>
+        reportedTranscriptionModel("model" in response ? response.model : null);
       const file = await toFile(input.bytes, input.fileName, {
         type: input.normalizedMimeType,
       });
@@ -288,22 +290,20 @@ export function createOpenAITranslatorGateway(
 
       const logTranscriptionError = (error: unknown) => {
         if (process.env.NODE_ENV !== "development") return;
-        console.error(
-          "[translator][openai transcription error]",
-          getSafeOpenAIErrorDetails(error),
-        );
+        const status = getProperty(error, "status");
+        console.error("[translator][openai transcription error]", {
+          status: typeof status === "number" ? status : null,
+          reason: getTranscriptionFallbackReason(error),
+        });
       };
 
       const logLanguageDetection = (
-        rawDetectedLanguage: string | null,
         normalizedDetectedLanguage: "de" | "sw" | null,
         transcriptLength: number,
       ) => {
         if (process.env.NODE_ENV !== "development" || input.language) return;
         console.info("[translator][language detection debug]", {
-          rawDetectedLanguage,
-          normalizedDetectedLanguage:
-            normalizedDetectedLanguage ?? "unknown",
+          normalizedDetectedLanguage: normalizedDetectedLanguage ?? "unknown",
           transcriptLength,
         });
       };
@@ -321,44 +321,48 @@ export function createOpenAITranslatorGateway(
         });
       };
 
-      // Whisper's prompt should match the audio language. In Auto mode the
-      // language is intentionally unknown, so its direct QA comparison uses
-      // the same no-prompt semantics as the existing Product Whisper fallback.
-      const autoContext = input.language || input.benchmarkModel === FALLBACK_TRANSCRIPTION_MODEL
-        ? {}
-        : { prompt: AUTO_TRANSCRIPTION_CONTEXT };
-
-      const requestedModel = input.benchmarkModel ?? PRIMARY_TRANSCRIPTION_MODEL;
-      logTranscriptionDebug(requestedModel, false);
+      const requestedModel = input.qualityAlternative
+        ? FALLBACK_TRANSCRIPTION_MODEL
+        : input.benchmarkModel ?? PRIMARY_TRANSCRIPTION_MODEL;
       let fallbackReason: "model_access" | "transcription_error";
 
-      try {
+      async function run(model: TranscriptionModel, fallbackUsed: boolean) {
+        logTranscriptionDebug(model, fallbackUsed);
         const startedAt = Date.now();
-        const primary = await client.audio.transcriptions.create({
+        input.onModelRequested?.(model);
+        const response = await client.audio.transcriptions.create({
           file,
-          model: requestedModel,
+          model,
           ...(input.language ? { language: input.language } : {}),
-          ...(input.benchmarkModel === FALLBACK_TRANSCRIPTION_MODEL && !input.language
+          ...(model === FALLBACK_TRANSCRIPTION_MODEL && !input.language
             ? { response_format: "verbose_json" as const }
             : {}),
-          ...autoContext,
-        }, ...requestOptions);
+          ...(!input.language && model !== FALLBACK_TRANSCRIPTION_MODEL
+            ? { prompt: AUTO_TRANSCRIPTION_CONTEXT } : {}),
+        }, requestOptions);
         options.signal?.throwIfAborted();
-        logTranscriptionQualityDebug(
-          requestedModel,
-          false,
-          primary.text,
-          startedAt,
-        );
-        if (containsUsableTranscript(primary.text)) {
-          logLanguageDetection(null, null, primary.text.length);
-          return {
-            text: primary.text,
-            detectedLanguage: input.language,
-            model: requestedModel,
-            fallbackUsed: false,
-          };
-        }
+        const rawLanguage = "language" in response && typeof response.language === "string"
+          ? response.language : null;
+        const detectedLanguage = rawLanguage ? normalizeDetectedLanguage(rawLanguage) : input.language;
+        logTranscriptionQualityDebug(model, fallbackUsed, response.text, startedAt);
+        logLanguageDetection(detectedLanguage, response.text.length);
+        return {
+          text: response.text,
+          detectedLanguage: input.benchmarkModel ? input.language : detectedLanguage,
+          unsupportedDetectedLanguage: rawLanguage !== null && rawLanguage.trim() !== "" &&
+            rawLanguage.trim().toLowerCase() !== "unknown" && detectedLanguage === null,
+          model,
+          fallbackUsed,
+          models: [{ requestedModel: model, providerReportedModel: reportedModel(response) }],
+        };
+      }
+
+      if (input.qualityAlternative) return run(requestedModel, true);
+      let primaryEvidence = { requestedModel, providerReportedModel: null as string | null };
+      try {
+        const primary = await run(requestedModel, false);
+        primaryEvidence = primary.models[0];
+        if (containsUsableTranscript(primary.text)) return primary;
         fallbackReason = "transcription_error";
       } catch (error) {
         options.signal?.throwIfAborted();
@@ -376,57 +380,9 @@ export function createOpenAITranslatorGateway(
       }
 
       logFallback(PRIMARY_TRANSCRIPTION_MODEL, FALLBACK_TRANSCRIPTION_MODEL, fallbackReason);
-      logTranscriptionDebug(FALLBACK_TRANSCRIPTION_MODEL, true);
-
       try {
-        const startedAt = Date.now();
-        if (!input.language) {
-          const fallback = await client.audio.transcriptions.create({
-            file,
-            model: FALLBACK_TRANSCRIPTION_MODEL,
-            response_format: "verbose_json",
-          }, ...requestOptions);
-          options.signal?.throwIfAborted();
-          const detectedLanguage = normalizeDetectedLanguage(
-            fallback.language,
-          );
-          logTranscriptionQualityDebug(
-            FALLBACK_TRANSCRIPTION_MODEL,
-            true,
-            fallback.text,
-            startedAt,
-          );
-          logLanguageDetection(
-            fallback.language,
-            detectedLanguage,
-            fallback.text.length,
-          );
-          return {
-            text: fallback.text,
-            detectedLanguage,
-            model: FALLBACK_TRANSCRIPTION_MODEL,
-            fallbackUsed: true,
-          };
-        }
-
-        const fallback = await client.audio.transcriptions.create({
-          file,
-          model: FALLBACK_TRANSCRIPTION_MODEL,
-          language: input.language,
-        }, ...requestOptions);
-        options.signal?.throwIfAborted();
-        logTranscriptionQualityDebug(
-          FALLBACK_TRANSCRIPTION_MODEL,
-          true,
-          fallback.text,
-          startedAt,
-        );
-        return {
-          text: fallback.text,
-          detectedLanguage: input.language,
-          model: FALLBACK_TRANSCRIPTION_MODEL,
-          fallbackUsed: true,
-        };
+        const fallback = await run(FALLBACK_TRANSCRIPTION_MODEL, true);
+        return { ...fallback, providerFallbackReason: fallbackReason, models: [primaryEvidence, ...fallback.models] };
       } catch (error) {
         options.signal?.throwIfAborted();
         logTranscriptionError(error);

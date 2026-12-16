@@ -5,15 +5,15 @@ import { basename, join } from "node:path";
 import { test } from "node:test";
 import { runProcess } from "./local-qa-process.mjs";
 import { prepareSupabaseProject, readLocalSupabaseConfig } from "./local-supabase.mjs";
-import { browserResult, ensureDocker, localEnvironment, runTranslatorLocal } from "./test-translator-local.mjs";
+import { browserResult, ensureDocker, expectedPerProject, localEnvironment, runTranslatorLocal } from "./test-translator-local.mjs";
 
 const ok = { code: 0, stdout: "", stderr: "" };
 const offline = { ...ok, code: 1, stderr: "Cannot connect to the Docker daemon" };
 
-function report(statuses = Array(10).fill("passed")) {
+function report(statuses = Array(2 * expectedPerProject).fill("passed")) {
   let index = 0;
   const suites = ["mobile-chromium", "translator-webkit"].map((projectName) => ({
-    specs: Array.from({ length: 5 }, (_, n) => {
+    specs: Array.from({ length: expectedPerProject }, (_, n) => {
       const status = statuses[index++];
       return {
         line: n + 1,
@@ -87,13 +87,13 @@ test("reports open failure, a missing executable and a readiness timeout", async
   }), /nicht betriebsbereit/);
 });
 
-test("requires ten expected passes and recognises failures, skips and missing results", () => {
+test("requires all expected passes and recognises failures, skips and missing results", () => {
   assert.equal(browserResult(report()).outcome, "PASS");
   assert.equal(browserResult(report(["failed"])).outcome, "FAIL");
   assert.equal(browserResult(report(["skipped"])).totals.SKIP, 1);
   assert.equal(browserResult(report(["skipped"])).outcome, "BLOCKED");
   assert.equal(browserResult(ok).outcome, "BLOCKED");
-  assert.equal(browserResult(report(Array(9).fill("passed"))).outcome, "BLOCKED");
+  assert.equal(browserResult(report(Array(2 * expectedPerProject - 1).fill("passed"))).outcome, "BLOCKED");
   assert.equal(browserResult({ ...report(), timedOut: true }).outcome, "BLOCKED");
   const encoded = JSON.parse(report(["failed"]).stdout);
   encoded.suites[0].specs[0].tests[0].results[0].errors = [{ message: "browserType.launch: Executable doesn't exist" }];
@@ -135,9 +135,10 @@ async function scenario(t, options = {}) {
       return { stop: async () => { appStopped = true; } };
     },
     createUser: async () => {
+      const email = userAttempted ? "second@example.invalid" : "fixture@example.invalid";
       userAttempted = true;
       if (options.accountFailure) throw new Error("Synthetisches Testkonto konnte nicht erstellt werden");
-      return { email: "fixture@example.invalid", password: "synthetic-password" };
+      return { email, password: "synthetic-password" };
     },
     command: async (binary, args, config) => {
       commandCalls.push([basename(binary), args[0]]);
@@ -148,6 +149,7 @@ async function scenario(t, options = {}) {
       if (args[0] === "port") return { ...ok, stdout: `0.0.0.0:${options.boundPort ?? apiPort}\n` };
       if (basename(binary) === "playwright") {
         assert.equal(config.env.PLAYWRIGHT_TEST_PASSWORD, "synthetic-password");
+        assert.equal(config.env.PLAYWRIGHT_SECOND_TEST_EMAIL, "second@example.invalid");
         assert.ok(!JSON.stringify(args).includes("synthetic-password"));
         assert.ok(args.includes("--workers=1") && args.includes("--retries=0") && args.includes("--trace=off"));
         assert.equal(config.env.PLAYWRIGHT_SKIP_WEBSERVER, "1");

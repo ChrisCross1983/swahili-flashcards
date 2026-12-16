@@ -28,6 +28,15 @@ function createEntry(id: string): TranslationEntry {
 }
 
 describe("translator turn performance", () => {
+  it("preserves original duration on retry while leaving a missing legacy duration unknown", () => {
+    const retry = new TranslatorTurnPerformance({ recordingStarted: 10 });
+    retry.markRecordingStopped(11);
+    retry.setOriginalRecordingDuration(54_000);
+    expect(retry.getDiagnostics().recordingDurationMs).toBe(54_000);
+    retry.setOriginalRecordingDuration(null);
+    expect(retry.getDiagnostics().recordingDurationMs).toBeUndefined();
+  });
+
   it("derives one turn's client durations from a single performance clock", () => {
     const turn = new TranslatorTurnPerformance({ recordButtonClicked: 0 });
 

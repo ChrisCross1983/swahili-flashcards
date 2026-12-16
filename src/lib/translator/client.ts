@@ -26,6 +26,7 @@ import {
   isUsableRecordedAudio,
   type RecordedAudioDiagnostics,
 } from "@/lib/translator/recordedAudio";
+import type { TranscriptionProvenance, TranslatorProcessingAttempt } from "./transcriptionProvenance";
 import type { TranscriptAnomalyMetrics } from "@/lib/translator/transcriptAnomaly";
 
 const NETWORK_ERROR =
@@ -55,7 +56,7 @@ const API_ERROR_MESSAGES: Record<TranslatorApiErrorCode, string> = {
   unsupported_language:
     "Ich konnte die Sprache nicht sicher erkennen. Bitte sprich den Satz noch einmal.",
   stt_transcript_implausible:
-    "Ich konnte dich nicht zuverlässig verstehen. Bitte sprich den Satz noch einmal.",
+    "Das Transkript war nicht zuverlässig genug für eine Übersetzung. Du kannst die Aufnahme anhören oder es erneut versuchen.",
   transcription_failed: "Die Aufnahme konnte nicht verarbeitet werden.",
   translation_failed: "Die Übersetzung konnte nicht erstellt werden.",
   service_unavailable: "Die Übersetzung konnte nicht erstellt werden.",
@@ -69,6 +70,7 @@ export class TranslatorClientError extends TranslatorOperationError {
     failure: ConstructorParameters<typeof TranslatorOperationError>[0],
     recognizedTranscript: string | null = null,
     transcriptAnomaly: TranscriptAnomalyMetrics | null = null,
+    readonly transcriptionProvenance: TranscriptionProvenance | null = null,
   ) {
     super(failure);
     this.name = "TranslatorClientError";
@@ -96,7 +98,9 @@ type RequestOptions = {
   correlationId?: string;
   onResponseCompleted?: (now: number) => void;
   requestAttempt?: number;
-  requestPhase?: "primary" | "semantic_rescue";
+  attemptId?: string;
+  ownerId?: string;
+  requestPhase?: TranslatorProcessingAttempt["phase"];
   recordedAudioDiagnostics?: RecordedAudioDiagnostics;
 };
 
@@ -114,6 +118,8 @@ export type AudioTranscriptionBenchmarkOptions = {
   correlationId?: string;
   recordedAudioDiagnostics?: RecordedAudioDiagnostics;
   requestAttempt?: number;
+  attemptId?: string;
+  ownerId?: string;
   /** Internal model-quality benchmark only; omitted by product and parity requests. */
   benchmarkModel?: string;
 };
@@ -206,6 +212,7 @@ function createSafeAudioFormData(
     typeof quality.speechActivityRatio === "number") {
     formData.append("audioSilenceRatio", String(quality.silenceRatio));
     formData.append("audioSpeechActivityRatio", String(quality.speechActivityRatio));
+    if (typeof quality.clippingRatio === "number") formData.append("audioClippingRatio", String(quality.clippingRatio));
   }
   return formData;
 }
@@ -305,9 +312,11 @@ async function readTranslationResponse(
           ? API_ERROR_MESSAGES[code]
           : failure.message,
     }, authFailureType), recognizedTranscript,
-    code === "stt_transcript_implausible" && errorBody?.transcriptAnomaly &&
+    errorBody?.transcriptAnomaly &&
       typeof errorBody.transcriptAnomaly === "object"
-      ? errorBody.transcriptAnomaly as TranscriptAnomalyMetrics : null);
+      ? errorBody.transcriptAnomaly as TranscriptAnomalyMetrics : null,
+    errorBody?.transcriptionProvenance && typeof errorBody.transcriptionProvenance === "object"
+      ? errorBody.transcriptionProvenance as TranscriptionProvenance : null);
   }
 
   if (!isTranslationResult(body)) {
@@ -415,6 +424,8 @@ export async function requestAudioTranslation(
       headers: {
         [TRANSLATOR_CORRELATION_HEADER]: correlationId,
         "X-Translator-Request-Attempt": String(options.requestAttempt ?? 0),
+        ...(options.attemptId ? { "X-Translator-Attempt-Id": options.attemptId } : {}),
+        ...(options.ownerId ? { "X-Translator-Owner-Id": options.ownerId } : {}),
         "X-Translator-Request-Phase": options.requestPhase ?? "primary",
       },
       body: formData,
@@ -459,6 +470,8 @@ export async function requestAudioTranscriptionBenchmark(
       headers: {
         "X-Translator-Request-Phase": "internal_benchmark",
         "X-Translator-Request-Attempt": String(options.requestAttempt ?? 0),
+        ...(options.attemptId ? { "X-Translator-Attempt-Id": options.attemptId } : {}),
+        ...(options.ownerId ? { "X-Translator-Owner-Id": options.ownerId } : {}),
         [TRANSLATOR_CORRELATION_HEADER]: correlationId,
       },
       body: formData,
@@ -505,6 +518,8 @@ export async function requestTextTranslation(
         "Content-Type": "application/json",
         [TRANSLATOR_CORRELATION_HEADER]: correlationId,
         "X-Translator-Request-Attempt": String(options.requestAttempt ?? 0),
+        ...(options.attemptId ? { "X-Translator-Attempt-Id": options.attemptId } : {}),
+        ...(options.ownerId ? { "X-Translator-Owner-Id": options.ownerId } : {}),
         "X-Translator-Request-Phase": options.requestPhase ?? "primary",
       },
       body: JSON.stringify({
@@ -512,6 +527,11 @@ export async function requestTextTranslation(
         sourceLanguage: direction.sourceLanguage,
         targetLanguage: direction.targetLanguage,
         transcriptionMs,
+        ...(options.recordedAudioDiagnostics?.audioQuality?.evidence === "measured" ? {
+          audioSilenceRatio: options.recordedAudioDiagnostics.audioQuality.silenceRatio,
+          audioSpeechActivityRatio: options.recordedAudioDiagnostics.audioQuality.speechActivityRatio,
+          audioClippingRatio: options.recordedAudioDiagnostics.audioQuality.clippingRatio,
+        } : {}),
         ...(typeof options.recordedAudioDiagnostics?.recordingDurationMs === "number"
           ? {
               recordingDurationMs:

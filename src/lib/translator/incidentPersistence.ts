@@ -1,3 +1,6 @@
+import { isWebKitCaptureEnvironment } from "./capturePolicy";
+import { translatorOwnerNamespace } from "./browserOwnerScope";
+
 export const TRANSLATOR_INCIDENT_TTL_MS = 45 * 60 * 1_000;
 export const TRANSLATOR_INCIDENT_MAX_SESSIONS = 2;
 export const TRANSLATOR_INCIDENT_MAX_AUDIO_TURNS = 20;
@@ -94,9 +97,9 @@ export class TranslatorIncidentStore {
 const DB_NAME = "translator-incidents-v1";
 const STORE_NAME = "incidents";
 
-function openIncidentDatabase() {
+function openIncidentDatabase(databaseName: string) {
   return new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 1);
+    const request = indexedDB.open(databaseName, 1);
     request.onupgradeneeded = () => {
       const database = request.result;
       if (!database.objectStoreNames.contains(STORE_NAME)) {
@@ -115,29 +118,66 @@ function requestResult<T>(request: IDBRequest<T>) {
   });
 }
 
-export function createBrowserTranslatorIncidentStore() {
-  if (typeof indexedDB === "undefined") return null;
+type StoredIncident = Omit<PersistedTranslatorIncident, "audio"> & {
+  audio: Array<PersistedTranslatorIncidentAudio | (Omit<PersistedTranslatorIncidentAudio, "blob"> & {
+    audioBytes: ArrayBuffer;
+    audioType: string;
+  })>;
+};
+
+function transactionCompleted(transaction: IDBTransaction) {
+  return new Promise<void>((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error ?? new Error("indexeddb_transaction_aborted"));
+  });
+}
+
+export function createBrowserTranslatorIncidentStore(ownerId: string | null) {
+  const databaseName = translatorOwnerNamespace(DB_NAME, ownerId);
+  if (!databaseName || typeof indexedDB === "undefined") return null;
+  const storeBytes = typeof navigator !== "undefined" &&
+    isWebKitCaptureEnvironment(navigator.userAgent);
   const adapter: TranslatorIncidentAdapter = {
     async getAll() {
-      const database = await openIncidentDatabase();
+      const database = await openIncidentDatabase(databaseName);
       try {
-        return await requestResult(database.transaction(STORE_NAME).objectStore(STORE_NAME).getAll());
+        const rows: StoredIncident[] = await requestResult(
+          database.transaction(STORE_NAME).objectStore(STORE_NAME).getAll(),
+        );
+        return rows.map((row) => ({
+          ...row,
+          audio: row.audio.map((item) => {
+            if ("blob" in item) return item;
+            const { audioBytes, audioType, ...metadata } = item;
+            return { ...metadata, blob: new Blob([audioBytes], { type: audioType }) };
+          }),
+        }));
       } finally {
         database.close();
       }
     },
     async put(incident) {
-      const database = await openIncidentDatabase();
+      const row: StoredIncident = storeBytes ? {
+        ...incident,
+        audio: await Promise.all(incident.audio.map(async ({ blob, ...metadata }) => ({
+          ...metadata, audioBytes: await blob.arrayBuffer(), audioType: blob.type,
+        }))),
+      } : incident;
+      const database = await openIncidentDatabase(databaseName);
       try {
-        await requestResult(database.transaction(STORE_NAME, "readwrite").objectStore(STORE_NAME).put(incident));
+        const transaction = database.transaction(STORE_NAME, "readwrite");
+        transaction.objectStore(STORE_NAME).put(row);
+        await transactionCompleted(transaction);
       } finally {
         database.close();
       }
     },
     async delete(sessionId) {
-      const database = await openIncidentDatabase();
+      const database = await openIncidentDatabase(databaseName);
       try {
-        await requestResult(database.transaction(STORE_NAME, "readwrite").objectStore(STORE_NAME).delete(sessionId));
+        const transaction = database.transaction(STORE_NAME, "readwrite");
+        transaction.objectStore(STORE_NAME).delete(sessionId);
+        await transactionCompleted(transaction);
       } finally {
         database.close();
       }

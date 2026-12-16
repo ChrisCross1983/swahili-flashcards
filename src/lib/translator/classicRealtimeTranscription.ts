@@ -1,3 +1,5 @@
+import type { RealtimeCommitEvidence } from "./transcriptionProvenance";
+
 export type ClassicTranscriptionFallbackReason =
   | "connection_failure"
   | "connection_timeout"
@@ -14,5 +16,5 @@ export type ClassicTranscriptionFallbackReason =
   | "timeout";
 
 export type ClassicRealtimeTranscriptionResult =
-  | { ok: true; authoritativeTranscript: string }
+  | { ok: true; authoritativeTranscript: string; realtimeCommit?: RealtimeCommitEvidence }
   | { ok: false; fallbackReason: ClassicTranscriptionFallbackReason };

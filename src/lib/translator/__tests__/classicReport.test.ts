@@ -4,6 +4,7 @@ import {
   classicTranslatorReportFilename,
   downloadClassicTranslatorReport,
 } from "@/lib/translator/classicReport";
+import { analyzeTranscriptAnomaly } from "@/lib/translator/transcriptAnomaly";
 import type { TranslationEntry } from "@/lib/translator/types";
 import {
   acceptSpeechQualityRecord,
@@ -337,6 +338,32 @@ describe("classic translator QA report", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
+  });
+
+  it("reports quality suspicion separately from technically successful unreviewed translation", () => {
+    const turn = entry("turn-suspect", "realtime");
+    const quality = analyzeTranscriptAnomaly({
+      transcript: turn.originalText, autoMode: true, durationMs: 54_000,
+    });
+    Object.assign(turn.diagnostics!, quality);
+    const report = buildClassicTranslatorReport({
+      startedAt: "2023-11-14T22:13:19.900Z", sessionId: "session",
+      userAgent: "test", platform: "test", currentMode: "auto", ttsSpeed: 0.85,
+      entries: [turn], failedTurns: [],
+      transcriptionIntegrityEvents: { stale_transcription_event: 1 },
+      processingAttempts: [{
+        attemptId: "accepted-unreviewed", previousAttemptId: null, originalRecordingId: "recording-a",
+        sessionId: "session", turnId: turn.id, durationMs: 54_000,
+        direction: { sourceLanguage: "auto", targetLanguage: "auto" }, localAudio: null,
+        phase: "primary", outcome: "success", errorCode: null, transcription: null, quality,
+      }],
+    });
+    expect(report.executiveSummary).toMatchObject({ overallHealth: "healthy", successful: 1 });
+    expect(report.transcriptionQuality).toMatchObject({ unreviewedTurns: 1, suspectAttempts: 1 });
+    expect(report.transcriptionIntegrityEvents).toEqual({ stale_transcription_event: 1 });
+    expect(report.turns[0]).toMatchObject({
+      transcriptionGuardStatus: "suspect", transcriptionLanguageReview: "unreviewed",
+    });
   });
 
   it("exports mixed realtime, fallback and failed turns with correct timings", () => {

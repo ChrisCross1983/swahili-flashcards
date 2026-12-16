@@ -13,6 +13,14 @@ const input = {
   direction: { sourceLanguage: "sw", targetLanguage: "de" } as const,
 };
 
+const longSwahili = [
+  "Kesho nitaamka mapema ili niende sokoni kabla mvua haijaanza.",
+  "Dada yangu atabaki nyumbani na kuandaa chakula cha mchana kwa ajili ya wageni.",
+  "Baadaye tutatembea pamoja hadi kituoni kununua tiketi za basi.",
+  "Tukipata muda wa kutosha, tutapitia dukani kuchukua daftari jipya la mtoto.",
+  "Jioni tutaongea kuhusu mipango ya wiki ijayo na kazi zinazohitaji kumalizwa.",
+].join(" ");
+
 function createGateway(): TranslatorAiGateway {
   return {
     transcribe: vi.fn(async () => ({
@@ -38,6 +46,92 @@ describe("translator server pipeline", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
+  });
+
+  it("blocks an exact 205-fold realtime transcript before translation", async () => {
+    const gateway = createGateway();
+    await expect(translateAuthoritativeText({
+      authoritativeTranscript: "Tunaenda sokoni leo ".repeat(205),
+      direction: input.direction, transcriptionModel: "gpt-live-transcribe", transcriptionMs: 200,
+      recordingDurationMs: 54_000,
+    }, gateway)).rejects.toMatchObject({
+      code: "stt_transcript_implausible",
+      recognizedTranscript: null,
+      transcriptAnomaly: { transcriptionGuardStatus: "blocked", transcriptAnomalyReason: "repeated_phrase_loop" },
+      transcriptionProvenance: { path: "realtime", uploadPayload: null },
+    });
+    expect(gateway.translate).not.toHaveBeenCalled();
+    expect(gateway.transcribe).not.toHaveBeenCalled();
+  });
+
+  it("uses the same upload bytes for exactly one quality alternative and blocks a second suspect result", async () => {
+    const gateway = createGateway();
+    const text = Array.from({ length: 205 }, (_, i) =>
+      i % 5 === 0 ? "Tunaenda leo mjini." : "Tunaenda leo sokoni.").join(" ");
+    const transcribe = vi.mocked(gateway.transcribe);
+    transcribe.mockResolvedValueOnce({
+      text, detectedLanguage: "sw", model: "gpt-4o-mini-transcribe", fallbackUsed: false,
+    }).mockResolvedValueOnce({
+      text: "Tunaenda sokoni.", detectedLanguage: "sw", model: "whisper-1", fallbackUsed: true,
+    });
+    await expect(translateRecordedAudio({ ...input, recordingDurationMs: 54_000 }, gateway)).rejects.toMatchObject({
+      code: "stt_transcript_implausible",
+      transcriptAnomaly: { transcriptionGuardStatus: "suspect", transcriptAnomalyReason: "possible_incomplete_transcript" },
+      transcriptionProvenance: {
+        recoveryReason: "quality", recoveryOutcome: "unresolved", blockedPrimaryReason: "varied_phrase_loop",
+        uploadPayload: { sizeBytes: input.audio.size, sha256: expect.stringMatching(/^[a-f0-9]{64}$/) },
+      },
+    });
+    expect(transcribe).toHaveBeenCalledTimes(2);
+    expect(transcribe.mock.calls[0][0].bytes).toBe(transcribe.mock.calls[1][0].bytes);
+    expect(transcribe.mock.calls[1][0].qualityAlternative).toBe(true);
+    expect(gateway.translate).not.toHaveBeenCalled();
+  });
+
+  it("translates only the clear alternative after an unusable upload primary", async () => {
+    const gateway = createGateway();
+    const text = "Tutakuja sokoni kesho baada ya chakula cha asubuhi.";
+    vi.mocked(gateway.transcribe).mockResolvedValueOnce({
+      text: "asante sana ".repeat(205), detectedLanguage: "sw", model: "gpt-4o-mini-transcribe", fallbackUsed: false,
+    }).mockResolvedValueOnce({
+      text, detectedLanguage: "sw", model: "whisper-1", fallbackUsed: true,
+    });
+    const output = await translateRecordedAudio(input, gateway);
+    expect(gateway.transcribe).toHaveBeenCalledTimes(2);
+    expect(gateway.translate).toHaveBeenCalledOnce();
+    expect(gateway.translate).toHaveBeenCalledWith(text, input.direction);
+    expect(output.diagnostics).toMatchObject({
+      transcriptionLanguageReview: "unreviewed",
+      transcriptionProvenance: { recoveryReason: "quality", recoveryOutcome: "accepted_unreviewed" },
+    });
+  });
+
+  it("translates a short plausible primary after a long turn as unreviewed and suspect", async () => {
+    const gateway = createGateway();
+    const text = "Tutakuja asubuhi.";
+    vi.mocked(gateway.transcribe).mockResolvedValueOnce({
+      text, detectedLanguage: "sw", model: "gpt-4o-mini-transcribe", fallbackUsed: false,
+    });
+    const output = await translateRecordedAudio({ ...input, recordingDurationMs: 54_000 }, gateway);
+    expect(output.originalText).toBe(text);
+    expect(output.diagnostics).toMatchObject({
+      transcriptionGuardStatus: "suspect",
+      transcriptionLanguageReview: "unreviewed",
+    });
+    expect(gateway.transcribe).toHaveBeenCalledOnce();
+  });
+
+  it("does not start an alternate STT request after discard", async () => {
+    const gateway = createGateway();
+    const controller = new AbortController();
+    const transcribe = vi.mocked(gateway.transcribe).mockImplementationOnce(async () => {
+      controller.abort();
+      return { text: "asante sana ".repeat(205), detectedLanguage: "sw", model: "gpt-4o-mini-transcribe", fallbackUsed: false };
+    });
+    await expect(translateRecordedAudio({ ...input, signal: controller.signal }, gateway))
+      .rejects.toMatchObject({ name: "AbortError" });
+    expect(transcribe).toHaveBeenCalledOnce();
+    expect(gateway.translate).not.toHaveBeenCalled();
   });
 
   it("runs transcription before translation and returns trimmed text", async () => {
@@ -379,8 +473,7 @@ describe("translator server pipeline", () => {
 
   it("returns full translation and essence in one Terra call for a long turn", async () => {
     const gateway = createGateway();
-    const longText = Array.from({ length: 50 }, (_, index) =>
-      index === 0 ? "Nahitaji" : "maelezo").join(" ");
+    const longText = longSwahili;
     vi.mocked(gateway.translateWithSummary!).mockResolvedValue({
       translatedText: "Dies ist die vollständige, nicht gekürzte Übersetzung mit allen wiederholten Einzelheiten und wichtigen Nebeninformationen aus der Aussage.",
       essenceSummary: "Er braucht eine kurze Klärung.",
@@ -412,7 +505,7 @@ describe("translator server pipeline", () => {
 
   it("keeps a valid full translation when an eligible summary is missing", async () => {
     const gateway = createGateway();
-    const longText = Array.from({ length: 50 }, () => "maelezo").join(" ");
+    const longText = longSwahili;
     vi.mocked(gateway.translateWithSummary!).mockResolvedValue({
       translatedText: "Vollständige Übersetzung.",
     });
@@ -473,10 +566,11 @@ describe("translator server pipeline", () => {
 
     const transcribe = vi.mocked(gateway.transcribe);
     expect(transcribe).toHaveBeenCalledTimes(2);
-    const normalizedCalls = transcribe.mock.calls.map(([value]) => ({
-      ...value,
-      bytes: Array.from(value.bytes),
-    }));
+    const normalizedCalls = transcribe.mock.calls.map(([{ onModelRequested, ...value }], index) => {
+      if (index === 0) expect(typeof onModelRequested).toBe("function");
+      else expect(onModelRequested).toBeUndefined();
+      return { ...value, bytes: Array.from(value.bytes) };
+    });
     expect(normalizedCalls[1]).toEqual(normalizedCalls[0]);
     expect(normalizedCalls[0]).toMatchObject({
       language: null,
@@ -487,7 +581,7 @@ describe("translator server pipeline", () => {
 
   it("drops only an insufficiently compressed essence", async () => {
     const gateway = createGateway();
-    const longText = Array.from({ length: 50 }, () => "maelezo").join(" ");
+    const longText = longSwahili;
     const translation = "Er erklärt ausführlich, dass er für seine Familie eine Wohnung mit zwei Zimmern benötigt und diese Größe für alle ausreichen würde.";
     vi.mocked(gateway.translateWithSummary!).mockResolvedValue({
       translatedText: translation,

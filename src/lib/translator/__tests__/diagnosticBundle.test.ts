@@ -21,7 +21,7 @@ describe("translator diagnostic ZIP", () => {
     const text = await archiveText(bundle);
     expect(text).toContain("report.json");
     expect(text).toContain("manifest.json");
-    expect(text).toContain('"bundleVersion": "5.2.6"');
+    expect(text).toContain('"bundleVersion": "5.2.7"');
     expect(text).toContain('"reportVersion": 5');
     expect(text).toContain('"sessionId": "session-1"');
     expect(text).toContain('"reportId": "report-1"');
@@ -31,7 +31,12 @@ describe("translator diagnostic ZIP", () => {
 
   it("includes multiple audio files with safe names when explicitly allowed", async () => {
     const bundle = await createTranslatorDiagnosticBundle({
-      report: { reportVersion: 5, audioIncludedTurnCount: 3 },
+      report: {
+        reportVersion: 5, reportId: "report", sessionId: "session",
+        turns: ["turn-1", "turn/2", "turn?2"].map((turnId) => ({
+          turnId, speechAudioEligibleForTurn: true, audioIncludedInDiagnosticBundle: true,
+        })),
+      },
       includeAudio: true,
       audioFiles: [
         {
@@ -61,9 +66,44 @@ describe("translator diagnostic ZIP", () => {
     expect(text).toContain('"recognitionReviewStatus": "corrected"');
     expect(text).toContain('"audioIncludedTurnCount": 3');
     expect(text).toContain('"audioCount": 3');
+    expect(text).toContain('"audioManifestConsistent": true');
+    expect(text).toContain("7692c3ad3540bb803c020b3aee66cd8887123234ea0c6e7143c0add73ff431ed");
     expect(text).not.toContain("turn-without-consent");
     expect(text).not.toContain("private");
     expect(text).not.toContain("../");
+  });
+
+  it("omits a mismatched report snapshot and its audio", async () => {
+    const text = await archiveText(await createTranslatorDiagnosticBundle({
+      report: { sessionId: "foreign-session", reportId: "report", privateMarker: "unexpected content", turns: [] },
+      identity: { sessionId: "expected-session", reportId: "report", snapshot: "previous" },
+      includeAudio: true,
+      audioFiles: [{ turnId: "a", blob: new Blob(["foreign audio"]), consentEligible: true }],
+    }));
+    expect(text).toContain('"audioManifestConsistent": false');
+    expect(text).toContain("report_identity_mismatch");
+    expect(text).not.toContain("unexpected content");
+    expect(text).not.toContain("foreign audio");
+  });
+
+  it("flags mismatched payloads and an expected recording which is absent", async () => {
+    const text = await archiveText(await createTranslatorDiagnosticBundle({
+      report: {
+        sessionId: "session", reportId: "report",
+        turns: [{ turnId: "a", attemptId: "attempt", speechAudioEligibleForTurn: true, audioBlobAvailable: true }],
+        processingAttempts: [{
+          attemptId: "attempt", originalRecordingId: "recording-a", turnId: "a", sessionId: "session",
+          transcription: { uploadPayload: { sizeBytes: 3, sha256: "wrong" } },
+        }],
+      },
+      includeAudio: true,
+      audioFiles: [{ turnId: "a", blob: new Blob(["abc"]), consentEligible: true }],
+    }));
+    expect(text).toContain('"audioCount": 0');
+    expect(text).toContain('"audioManifestConsistent": false');
+    expect(text).toContain("audio_payload_mismatch");
+    expect(text).toContain("expected_audio_missing");
+    expect(text).toContain("missing_or_failed_validation");
   });
 
   it("uses the required local filename format", () => {

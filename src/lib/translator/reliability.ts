@@ -166,6 +166,8 @@ export function failureFromHttp(input: {
     category = "RATE_LIMIT";
   } else if (status === 502 || status === 503 || status === 504) {
     category = "SERVICE_UNAVAILABLE";
+  } else if (apiErrorCode === "stt_transcript_implausible") {
+    category = "TRANSCRIPTION";
   } else if (status >= 400 && status < 500) {
     category = "VALIDATION";
   } else {

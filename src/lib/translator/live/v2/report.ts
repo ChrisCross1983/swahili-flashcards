@@ -15,6 +15,7 @@ export function buildLiveV2Report(input: {
   platform: string;
   ttsSpeed: number;
   realtimeRequestIds: string[];
+  transcriptionIntegrityEvents?: Record<string, number>;
   turns: LiveV2Turn[];
 }): LiveV2SessionReport {
   const turns = input.turns.map((turn) => ({ ...turn }));
@@ -33,6 +34,12 @@ export function buildLiveV2Report(input: {
       ttsModel: LIVE_V2_CONFIG.ttsModel,
       ttsSpeed: input.ttsSpeed,
       realtimeRequestIds: [...input.realtimeRequestIds],
+      transcriptionIntegrityEvents: { ...input.transcriptionIntegrityEvents },
+      transcriptionQuality: {
+        unreviewedTurns: turns.filter((turn) => turn.status === "success").length,
+        suspectTurns: turns.filter((turn) => turn.transcriptionGuardStatus === "suspect").length,
+        blockedTurns: turns.filter((turn) => turn.errorCode === "stt_transcript_implausible").length,
+      },
       totalTurns: turns.length,
       successfulTurns,
       failedTurns: turns.length - successfulTurns,

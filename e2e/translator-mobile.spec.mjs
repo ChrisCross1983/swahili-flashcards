@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 
 const requireFixture = createRequire(import.meta.url);
@@ -13,10 +13,10 @@ const testPassword =
   process.env.SECURITY_TEST_PASSWORD || process.env.PLAYWRIGHT_TEST_PASSWORD;
 const hasAuth = Boolean(testEmail && testPassword);
 
-async function login(page) {
+async function login(page, email = testEmail, password = testPassword) {
   test.skip(!hasAuth, "Translator E2E requires configured Playwright credentials.");
   const response = await page.request.post("/api/dev/login", {
-    data: { email: testEmail, password: testPassword },
+    data: { email, password },
   });
   expect(response.ok()).toBeTruthy();
 }
@@ -78,6 +78,8 @@ async function installMediaMocks(page, { delayedPermission = false } = {}) {
       }
 
       pause() {}
+
+      removeAttribute(name) { if (name === "src") this.src = ""; }
     }
 
     Object.defineProperty(navigator, "mediaDevices", {
@@ -85,10 +87,14 @@ async function installMediaMocks(page, { delayedPermission = false } = {}) {
       value: {
         getUserMedia: async () => {
           const track = {
+            testId: crypto.randomUUID(),
             enabled: true,
             readyState: "live",
             muted: false,
-            stop() { this.readyState = "ended"; },
+            stop() {
+              this.readyState = "ended";
+              sessionStorage.setItem(`translator-qa:track-stopped:${this.testId}`, "true");
+            },
           };
           const stream = { getTracks: () => [track], getAudioTracks: () => [track] };
           window.captureTracks.push(track);
@@ -113,11 +119,16 @@ async function installMediaMocks(page, { delayedPermission = false } = {}) {
 async function mockTranslatorApis(page, { failTranslation = false, delaySecondTranslation = false } = {}) {
   const speechRequests = [];
   const translationRequests = [];
+  const delayedResponse = delaySecondTranslation ? Promise.withResolvers() : null;
+  if (delayedResponse) {
+    await page.exposeBinding("waitForTestTranslationResponse", () => delayedResponse.promise);
+  }
   // WebKit's intercepted request can omit the File bytes. Record the original
   // FormData at fetch so both engines verify the same upload contract.
   await page.addInitScript(({ delaySecondTranslation, response }) => {
     const fetchNext = window.fetch.bind(window);
     window.testTranslationUploads = [];
+    if (delaySecondTranslation) window.testTranslationDocumentId = crypto.randomUUID();
     window.fetch = (input, options) => {
       if (input !== "/api/translator/translate") return fetchNext(input, options);
       const formData = options?.body instanceof FormData ? options.body : null;
@@ -129,13 +140,30 @@ async function mockTranslatorApis(page, { failTranslation = false, delaySecondTr
         targetLanguage: formData?.get("targetLanguage"),
         chunkCount: formData?.get("chunkCount"),
         totalChunkBytes: formData?.get("totalChunkBytes"),
+        recordingDurationMs: formData?.get("recordingDurationMs"),
       });
       if (!delaySecondTranslation || window.testTranslationUploads.length !== 2) {
         return fetchNext(input, options);
       }
-      window.testTranslationSignal = options.signal;
-      return new Promise((resolve) => {
-        window.completeTestTranslation = () => resolve(Response.json(response));
+      const observation = {
+        documentId: window.testTranslationDocumentId,
+        events: [],
+      };
+      const record = (event) => {
+        observation.events.push(event);
+        sessionStorage.setItem("translator-qa:delayed-translation", JSON.stringify(observation));
+      };
+      if (!(options.signal instanceof AbortSignal) || options.signal.aborted) {
+        throw new Error("Expected an active signal for the delayed upload");
+      }
+      record("request-held");
+      options.signal.addEventListener("abort", () => record("abort"), { once: true });
+      window.addEventListener("pagehide", () => record("pagehide"), { once: true });
+      // Deliberately deliver a late success even after an explicit abort.
+      return window.waitForTestTranslationResponse().then(() => {
+        const lateResponse = Response.json(response);
+        record("response-delivered");
+        return lateResponse;
       });
     };
   }, { delaySecondTranslation, response: autoAudioResponse });
@@ -162,7 +190,36 @@ async function mockTranslatorApis(page, { failTranslation = false, delaySecondTr
       body: "mock-speech-audio",
     });
   });
-  return { speechRequests, translationRequests };
+  return { speechRequests, translationRequests, releaseDelayedResponse: delayedResponse?.resolve };
+}
+
+async function expectDelayedTranslationEvent(page, event) {
+  const observation = await page.waitForFunction((name) => {
+    const current = JSON.parse(sessionStorage.getItem("translator-qa:delayed-translation"));
+    return current?.events.includes(name) ? current : false;
+  }, event, { polling: 100 });
+  return observation.jsonValue();
+}
+
+async function releaseAfterObservedAbort(page, release) {
+  const aborted = await expectDelayedTranslationEvent(page, "abort");
+  expect(aborted.events[0]).toBe("request-held");
+  expect(aborted.events).not.toContain("response-delivered");
+  release();
+
+  // An old JavaScript document cannot receive the response after navigation.
+  // Require either an actual delivery or positive evidence of context replacement.
+  const result = await page.waitForFunction((documentId) => {
+    const observation = JSON.parse(sessionStorage.getItem("translator-qa:delayed-translation"));
+    if (observation?.documentId !== documentId) return false;
+    const replaced = typeof window.testTranslationDocumentId === "string" &&
+      window.testTranslationDocumentId !== documentId;
+    if (observation.events.includes("response-delivered") || replaced) {
+      return { events: observation.events, documentReplaced: replaced };
+    }
+    return false;
+  }, aborted.documentId, { polling: 100 });
+  return result.jsonValue();
 }
 
 async function recordAndTranslate(page) {
@@ -171,10 +228,13 @@ async function recordAndTranslate(page) {
   await page.getByRole("button", { name: /^Übersetzen/ }).click();
 }
 
-async function readPendingAudioRows(page) {
-  return page.evaluate(async () => {
+async function readPendingAudioRows(page, databaseName) {
+  return page.evaluate(async (specifiedName) => {
+    const name = specifiedName ?? (await indexedDB.databases())
+      .find((db) => db.name?.startsWith("translator-pending-audio-v1-owner-"))?.name;
+    if (!name) return [];
     const db = await new Promise((resolve, reject) => {
-      const open = indexedDB.open("translator-pending-audio-v1", 1);
+      const open = indexedDB.open(name, 1);
       open.onerror = () => reject(open.error);
       open.onsuccess = () => resolve(open.result);
     });
@@ -191,7 +251,7 @@ async function readPendingAudioRows(page) {
     } finally {
       db.close();
     }
-  });
+  }, databaseName);
 }
 
 async function probeIndexedDBAudio(page) {
@@ -323,7 +383,9 @@ test("AUTO recording result exposes entry-bound play pause and stop", async ({
   await expect(page.getByText(`${formatSpeechSpeed(selectedSpeed)}×`, { exact: true })).toBeVisible();
   await page.getByRole("combobox", { name: "Stimme" }).selectOption("marin");
 
+  const beforeRecording = await page.evaluate(() => performance.now());
   await recordAndTranslate(page);
+  const elapsedMs = await page.evaluate((startedAt) => performance.now() - startedAt, beforeRecording);
 
   const entry = page.getByTestId("translation-entry");
   await expect(entry).toHaveCount(1);
@@ -344,14 +406,20 @@ test("AUTO recording result exposes entry-bound play pause and stop", async ({
   await entry.getByRole("button", { name: "Abspielen" }).click();
   await entry.getByRole("button", { name: "Stop" }).click();
   await expect(entry).toHaveCount(1);
-  expect(await page.evaluate(() => window.testTranslationUploads)).toEqual([{
+  const uploads = await page.evaluate(() => window.testTranslationUploads);
+  expect(uploads).toEqual([{
     audioSize: mockRecordingSize,
     audioType: expect.stringMatching(/^audio\/(?:webm|mp4)(?:;|$)/),
     sourceLanguage: "auto",
     targetLanguage: "auto",
     chunkCount: "1",
     totalChunkBytes: String(mockRecordingSize),
+    recordingDurationMs: expect.stringMatching(/^\d+(?:\.\d+)?$/),
   }]);
+  const durationMs = Number(uploads[0].recordingDurationMs);
+  expect(Number.isFinite(durationMs)).toBe(true);
+  expect(durationMs).toBeGreaterThan(0);
+  expect(durationMs).toBeLessThanOrEqual(Math.ceil(elapsedMs));
   expect(translationRequests).toHaveLength(1);
   expect(speechRequests).toHaveLength(1);
   await expect.poll(() => readPendingAudioRows(page)).toEqual([]);
@@ -405,7 +473,7 @@ test("discard during microphone setup and capture permits immediate restart", as
 test("discard during translation ignores late success and retains other Pending Audio", async ({ page }) => {
   await login(page);
   await installMediaMocks(page);
-  const { speechRequests, translationRequests } = await mockTranslatorApis(page, {
+  const { speechRequests, translationRequests, releaseDelayedResponse } = await mockTranslatorApis(page, {
     failTranslation: true,
     delaySecondTranslation: true,
   });
@@ -439,10 +507,10 @@ test("discard during translation ignores late success and retains other Pending 
   expect(activeRecording.bytes[0]).toBe(2);
 
   await page.getByRole("button", { name: /^Verwerfen.*Futa rekodi$/ }).click();
-  await page.evaluate(async () => {
-    if (!window.testTranslationSignal.aborted) throw new Error("Translation signal is still active");
-    window.completeTestTranslation();
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  const delivery = await releaseAfterObservedAbort(page, releaseDelayedResponse);
+  expect(delivery).toEqual({
+    events: ["request-held", "abort", "response-delivered"],
+    documentReplaced: false,
   });
   await expect(page.getByRole("button", { name: /^Aufnahme starten/ })).toBeEnabled();
   await expect(page.getByTestId("translation-entry")).toHaveCount(0);
@@ -452,4 +520,108 @@ test("discard during translation ignores late success and retains other Pending 
   await page.reload();
   await expect(retryButton).toHaveCount(1);
   expect(await readPendingAudioRows(page)).toEqual([olderRecording]);
+});
+
+test("isolates pending audio and prior incident exports across account switches and tabs", async ({ page }, testInfo) => {
+  const emailB = process.env.PLAYWRIGHT_SECOND_TEST_EMAIL;
+  const passwordB = process.env.PLAYWRIGHT_SECOND_TEST_PASSWORD;
+  test.skip(!emailB || !passwordB, "Requires two isolated synthetic translator accounts.");
+  await login(page);
+  await installMediaMocks(page);
+  const { speechRequests, releaseDelayedResponse } = await mockTranslatorApis(page, {
+    failTranslation: true, delaySecondTranslation: true,
+  });
+  await page.goto("/translator");
+  await recordAndTranslate(page);
+  const retry = page.getByRole("button", { name: "Erneut übersetzen" });
+  await expect(retry).toHaveCount(1);
+
+  const ownerPendingDatabase = await page.evaluate(async () =>
+    (await indexedDB.databases()).find((db) =>
+      db.name?.startsWith("translator-pending-audio-v1-owner-"))?.name);
+  expect(ownerPendingDatabase).toBeDefined();
+  const ownerIncidentDatabase = ownerPendingDatabase.replace("translator-pending-audio", "translator-incidents");
+  const [original] = await readPendingAudioRows(page, ownerPendingDatabase);
+  const readIncidentTurns = () => page.evaluate(async (name) => {
+    if (!(await indexedDB.databases()).some((db) => db.name === name)) return [];
+    return new Promise((resolve, reject) => {
+      const open = indexedDB.open(name, 1);
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        const read = db.transaction("incidents").objectStore("incidents").getAll();
+        read.onerror = () => { db.close(); reject(read.error); };
+        read.onsuccess = () => {
+          db.close();
+          resolve(read.result.flatMap((incident) => incident.report.turns.map(({ turnId, status }) =>
+            ({ turnId, status }))));
+        };
+      };
+    });
+  }, ownerIncidentDatabase);
+  await expect.poll(readIncidentTurns).toContainEqual({ turnId: original.turnId, status: "failed" });
+
+  // Reload proves both IndexedDB stores restore A's data by account.
+  await page.reload();
+  const previous = page.getByRole("button", { name: "Letzte Diagnose exportieren" });
+  await expect(retry).toHaveCount(1);
+  await expect(previous).toBeVisible();
+
+  await retry.click();
+  await expect.poll(() => page.evaluate(() => window.testTranslationUploads.length)).toBe(1);
+  await expect(retry).toBeEnabled();
+  const firstRetry = await page.evaluate(() => window.testTranslationUploads[0]);
+  expect(firstRetry.recordingDurationMs).toBe(String(original.durationMs));
+
+  const autoRead = page.getByRole("switch", { name: "Übersetzung automatisch vorlesen" });
+  await expect(autoRead).toHaveAttribute("aria-checked", "false");
+  await autoRead.click();
+  await expect(autoRead).toHaveAttribute("aria-checked", "true");
+  await recordAndTranslate(page);
+  expect((await expectDelayedTranslationEvent(page, "request-held")).events).toEqual(["request-held"]);
+  const pendingBeforeLogout = await readPendingAudioRows(page, ownerPendingDatabase);
+  expect(pendingBeforeLogout).toHaveLength(2);
+  const activeRecording = pendingBeforeLogout.find((recording) => recording.turnId !== original.turnId);
+  expect(activeRecording).toMatchObject({ status: "processing" });
+
+  const authTab = await page.context().newPage();
+  const signOut = async () => {
+    await authTab.goto("/");
+    await authTab.getByRole("button", { name: "Logout", exact: true }).click();
+    await expect(authTab).toHaveURL(/\/login/);
+  };
+  await signOut();
+  const delivery = await releaseAfterObservedAbort(page, releaseDelayedResponse);
+  const lifecyclePath = testInfo.outputPath("translation-lifecycle.json");
+  await writeFile(lifecyclePath, JSON.stringify(delivery, null, 2));
+  await testInfo.attach("translation-lifecycle", { path: lifecyclePath, contentType: "application/json" });
+  await expect(page.getByTestId("translation-entry")).toHaveCount(0);
+  await expect(retry).toHaveCount(0);
+  await expect(previous).toHaveCount(0);
+
+  await login(authTab, emailB, passwordB);
+  await page.goto("/translator");
+  await expect(page.getByRole("button", { name: /^Aufnahme starten/ })).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  await expect(previous).toHaveCount(0);
+  await expect(page.getByTestId("translation-entry")).toHaveCount(0);
+  expect(speechRequests).toHaveLength(0);
+
+  await page.getByRole("button", { name: /^Aufnahme starten/ }).click();
+  await expect(page.getByText("Aufnahme läuft …")).toBeVisible();
+  const trackId = await page.evaluate(() => window.captureTracks.at(-1).testId);
+  await signOut();
+  await page.waitForFunction((id) =>
+    sessionStorage.getItem(`translator-qa:track-stopped:${id}`) === "true", trackId, { polling: 100 });
+  await login(authTab);
+  await page.goto("/translator");
+  await expect(retry).toHaveCount(2);
+  await expect(previous).toBeVisible();
+  expect(await readPendingAudioRows(page, ownerPendingDatabase)).toEqual(pendingBeforeLogout);
+  const incidentTurns = await readIncidentTurns();
+  expect(incidentTurns).toContainEqual({ turnId: original.turnId, status: "failed" });
+  expect(incidentTurns).not.toContainEqual(expect.objectContaining({ turnId: activeRecording.turnId }));
+  await expect(page.getByTestId("translation-entry")).toHaveCount(0);
+  expect(speechRequests).toHaveLength(0);
+  await authTab.close();
 });

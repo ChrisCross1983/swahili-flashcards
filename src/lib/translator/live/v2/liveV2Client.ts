@@ -1,3 +1,4 @@
+import { analyzeTranscriptAnomaly } from "@/lib/translator/transcriptAnomaly";
 import { requestTranslatorSpeech } from "@/lib/translator/speechClient";
 import { LIVE_TURN_DETECTION } from "../config";
 import { shouldDiscardNoiseTurn, shouldFinishLiveTurn } from "../turnDetection";
@@ -5,7 +6,7 @@ import { targetForSource } from "../languageDetection";
 import type { LiveLanguage } from "../types";
 import { detectLiveV2Language, translateLiveV2Text } from "./apiClient";
 import { LIVE_V2_CONFIG, isLiveV2TtsSpeed } from "./config";
-import { RealtimeTranscriptionClientV2 } from "./realtimeTranscriptionClient";
+import { RealtimeTranscriptionClientV2, type RealtimeTranscriptionDiagnosticEvent } from "./realtimeTranscriptionClient";
 import { buildLiveV2Report, liveV2ReportFilename } from "./report";
 import { liveV2DevelopmentLog } from "./diagnostics";
 import type { LiveV2Snapshot, LiveV2Turn } from "./types";
@@ -15,6 +16,7 @@ type Listener = (snapshot: LiveV2Snapshot) => void;
 type TranscriptionTransport = {
   connect: (stream: MediaStream) => Promise<void>;
   finalizeTurn: () => Promise<string>;
+  getFinalizedItem?: () => NonNullable<LiveV2Turn["realtimeCommit"]> | null;
   clearTurn: () => void;
   disconnect: () => void;
 };
@@ -30,6 +32,7 @@ type LiveV2Dependencies = {
   createTransport: (handlers: {
     onDelta: (delta: string) => void;
     onError: () => void;
+    onDiagnosticEvent?: (event: RealtimeTranscriptionDiagnosticEvent) => void;
     onConnectionAttempt: (details: {
       attempt: number;
       httpStatus: number;
@@ -138,6 +141,7 @@ export class LiveV2Client {
   private sessionEndedAt: string | null = null;
   private expectedNext: LiveLanguage | null = null;
   private realtimeRequestIds: string[] = [];
+  private transcriptionIntegrityEvents: Record<string, number> = {};
 
   constructor(dependencies: Partial<LiveV2Dependencies> = {}) {
     this.dependencies = { ...defaultDependencies(), ...dependencies };
@@ -173,6 +177,7 @@ export class LiveV2Client {
       platform: typeof navigator === "undefined" ? "" : navigator.platform,
       ttsSpeed: this.snapshot.ttsSpeed,
       realtimeRequestIds: this.realtimeRequestIds,
+      transcriptionIntegrityEvents: this.transcriptionIntegrityEvents,
       turns: this.snapshot.turns,
     });
   }
@@ -214,6 +219,7 @@ export class LiveV2Client {
       this.sessionEndedAt = null;
       this.expectedNext = null;
       this.realtimeRequestIds = [];
+      this.transcriptionIntegrityEvents = {};
       this.update({ turns: [], sessionId, expectedLanguage: null });
     }
     this.update({
@@ -246,6 +252,11 @@ export class LiveV2Client {
       const transport = this.dependencies.createTransport({
         onDelta: (delta) => this.receiveTranscriptDelta(delta),
         onError: () => this.handleConnectionError(),
+        onDiagnosticEvent: ({ stage, errorCode }) => {
+          if (operation === this.operation && stage === "transcription_integrity" && errorCode) {
+            this.transcriptionIntegrityEvents[errorCode] = (this.transcriptionIntegrityEvents[errorCode] ?? 0) + 1;
+          }
+        },
         onConnectionAttempt: ({ requestId }) => {
           if (operation !== this.operation || !requestId) return;
           if (!this.realtimeRequestIds.includes(requestId)) {
@@ -374,19 +385,30 @@ export class LiveV2Client {
     try {
       const authoritativeTranscript = (await transport.finalizeTurn()).trim();
       const transcriptFinalMs = this.dependencies.now();
+      const realtimeCommit = transport.getFinalizedItem?.() ?? undefined;
       if (operation !== this.operation || this.turn !== turn) return;
-      this.update({ authoritativeTranscript });
-      if (!authoritativeTranscript || !/[\p{L}\p{N}]/u.test(authoritativeTranscript)) {
+      const quality = analyzeTranscriptAnomaly({
+        transcript: authoritativeTranscript,
+        autoMode: true,
+        durationMs: duration(turn.speechStartMs, turn.speechEndMs),
+      });
+      if (quality.transcriptionGuardStatus === "blocked") {
+        const empty = quality.transcriptAnomalyReason === "empty_transcript";
+        this.update({ authoritativeTranscript: "" });
         this.appendTurn(this.makeTurn(turn, {
-          status: "empty",
-          errorCode: "empty_authoritative_transcript",
-          authoritativeTranscript,
+          status: empty ? "empty" : "technical_error",
+          errorCode: empty ? "empty_authoritative_transcript" : "stt_transcript_implausible",
+          realtimeCommit,
+          transcriptionGuardStatus: quality.transcriptionGuardStatus,
+          authoritativeTranscript: "",
           transcriptFinalMs,
         }));
-        this.resumeListening("Kein verwertbares Transkript empfangen.");
+        this.resumeListening(empty ? "Kein verwertbares Transkript empfangen."
+          : "Das Transkript war nicht zuverlässig genug für eine Übersetzung.");
         return;
       }
 
+      this.update({ authoritativeTranscript });
       this.requestController = new AbortController();
       const language = await this.dependencies.detectLanguage(
         authoritativeTranscript,
@@ -399,6 +421,8 @@ export class LiveV2Client {
         this.appendTurn(this.makeTurn(turn, {
           status: "unknown",
           errorCode: "unknown_language",
+          realtimeCommit,
+          transcriptionGuardStatus: quality.transcriptionGuardStatus,
           authoritativeTranscript,
           transcriptFinalMs,
           languageResolvedMs,
@@ -429,6 +453,8 @@ export class LiveV2Client {
       if (operation !== this.operation || this.turn !== turn) return;
       const pendingRecord = this.makeTurn(turn, {
         status: "success",
+        realtimeCommit,
+        transcriptionGuardStatus: quality.transcriptionGuardStatus,
         errorCode: null,
         authoritativeTranscript,
         transcriptFinalMs,
@@ -541,6 +567,8 @@ export class LiveV2Client {
     turn: ActiveTurn,
     values: {
       status: LiveV2Turn["status"];
+      transcriptionGuardStatus?: LiveV2Turn["transcriptionGuardStatus"];
+      realtimeCommit?: LiveV2Turn["realtimeCommit"];
       errorCode: string | null;
       authoritativeTranscript: string;
       transcriptFinalMs?: number | null;
@@ -563,6 +591,8 @@ export class LiveV2Client {
       status: values.status,
       errorCode: values.errorCode,
       authoritativeTranscript: values.authoritativeTranscript,
+      transcriptionGuardStatus: values.transcriptionGuardStatus,
+      realtimeCommit: values.realtimeCommit,
       expectedLanguage: turn.expectedLanguage,
       detectedLanguage: values.detectedLanguage ?? "unknown",
       classificationSource: values.classificationSource ?? "none",

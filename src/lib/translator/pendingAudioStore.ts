@@ -1,3 +1,4 @@
+import { translatorOwnerNamespace } from "./browserOwnerScope";
 import { isWebKitCaptureEnvironment } from "@/lib/translator/capturePolicy";
 import type { TranslationMode, TranslationRequestDirection } from "@/lib/translator/types";
 
@@ -10,6 +11,8 @@ export type PendingTranslatorAudioStatus = "pending" | "processing" | "failed";
 
 export type PendingTranslatorAudio = {
   turnId: string;
+  originalRecordingId?: string;
+  lastAttemptId?: string;
   correlationId: string;
   blob: Blob;
   mimeType: string | null;
@@ -24,7 +27,7 @@ export type PendingTranslatorAudio = {
   lastErrorCode: string | null;
 };
 
-type PendingAudioPatch = Partial<Pick<PendingTranslatorAudio, "status" | "retryAttempt" | "lastErrorCode">>;
+type PendingAudioPatch = Partial<Pick<PendingTranslatorAudio, "status" | "retryAttempt" | "lastErrorCode" | "lastAttemptId">>;
 type PendingAudioUpdate = PendingAudioPatch & Pick<PendingTranslatorAudio, "updatedAt">;
 
 type StoredPendingAudio = PendingTranslatorAudio | (Omit<PendingTranslatorAudio, "blob"> & {
@@ -52,7 +55,7 @@ export class PendingTranslatorAudioStore {
   private readonly discarded = new Set<string>();
 
   private discardKey(turnId: string) {
-    return `translator-pending-audio-discarded:${turnId}`;
+    return `${this.discardNamespace}:${turnId}`;
   }
 
   private isDiscarded(turnId: string) {
@@ -68,6 +71,7 @@ export class PendingTranslatorAudioStore {
     private readonly adapter: PendingTranslatorAudioAdapter,
     private readonly now: () => number = Date.now,
     private readonly discardJournal?: Pick<Storage, "getItem" | "setItem" | "removeItem">,
+    private readonly discardNamespace = "translator-pending-audio-discarded",
   ) {}
 
   async save(recording: Omit<PendingTranslatorAudio, "updatedAt">) {
@@ -125,9 +129,9 @@ function transactionCompleted(transaction: IDBTransaction) {
   });
 }
 
-function openDatabase() {
+function openDatabase(databaseName: string) {
   return new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 1);
+    const request = indexedDB.open(databaseName, 1);
     request.onupgradeneeded = () => {
       if (!request.result.objectStoreNames.contains(STORE_NAME)) {
         request.result.createObjectStore(STORE_NAME, { keyPath: "turnId" });
@@ -138,15 +142,16 @@ function openDatabase() {
   });
 }
 
-export function createBrowserPendingTranslatorAudioStore() {
-  if (typeof indexedDB === "undefined") return null;
+export function createBrowserPendingTranslatorAudioStore(ownerId: string | null) {
+  const databaseName = translatorOwnerNamespace(DB_NAME, ownerId);
+  if (!databaseName || typeof indexedDB === "undefined") return null;
   // WebKit can reject Blob writes in ephemeral sessions. Convert before
   // opening the transaction so it stays active during the actual write.
   const storeBytes = typeof navigator !== "undefined" &&
     isWebKitCaptureEnvironment(navigator.userAgent);
   const adapter: PendingTranslatorAudioAdapter = {
     async getAll() {
-      const db = await openDatabase();
+      const db = await openDatabase(databaseName);
       try {
         const recordings: StoredPendingAudio[] = await requestResult(
           db.transaction(STORE_NAME).objectStore(STORE_NAME).getAll(),
@@ -159,7 +164,7 @@ export function createBrowserPendingTranslatorAudioStore() {
       const stored: StoredPendingAudio = storeBytes
         ? { ...metadata, audioBytes: await blob.arrayBuffer(), audioType: blob.type }
         : recording;
-      const db = await openDatabase();
+      const db = await openDatabase(databaseName);
       try {
         const transaction = db.transaction(STORE_NAME, "readwrite");
         transaction.objectStore(STORE_NAME).put(stored);
@@ -167,7 +172,7 @@ export function createBrowserPendingTranslatorAudioStore() {
       } finally { db.close(); }
     },
     async update(turnId, getPatch) {
-      const db = await openDatabase();
+      const db = await openDatabase(databaseName);
       try {
         const transaction = db.transaction(STORE_NAME, "readwrite");
         const store = transaction.objectStore(STORE_NAME);
@@ -185,7 +190,7 @@ export function createBrowserPendingTranslatorAudioStore() {
       } finally { db.close(); }
     },
     async delete(turnId) {
-      const db = await openDatabase();
+      const db = await openDatabase(databaseName);
       try {
         const transaction = db.transaction(STORE_NAME, "readwrite");
         transaction.objectStore(STORE_NAME).delete(turnId);
@@ -197,7 +202,7 @@ export function createBrowserPendingTranslatorAudioStore() {
     getItem: (key) => localStorage.getItem(key),
     setItem: (key, value) => localStorage.setItem(key, value),
     removeItem: (key) => localStorage.removeItem(key),
-  });
+  }, `${databaseName}-discarded`);
 }
 
 export function isPendingTranslatorAudioStale(recording: PendingTranslatorAudio, now = Date.now()) {

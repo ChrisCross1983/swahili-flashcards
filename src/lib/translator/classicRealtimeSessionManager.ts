@@ -1,3 +1,4 @@
+import type { RealtimeCommitEvidence } from "./transcriptionProvenance";
 import type {
   ClassicRealtimeTranscriptionResult,
   ClassicTranscriptionFallbackReason,
@@ -66,7 +67,8 @@ export type ClassicRealtimeConnectionAttempt = {
 
 type RealtimeTransport = {
   connect: (stream: MediaStream, captureGeneration?: number) => Promise<void>;
-  finalizeTurn: () => Promise<string>;
+  finalizeTurn: (signal?: AbortSignal) => Promise<string>;
+  getFinalizedItem?: () => RealtimeCommitEvidence | null;
   clearTurn: () => void;
   setInputEnabled: (enabled: boolean, expectedGeneration?: number) => Promise<void>;
   replaceInputStream: (stream: MediaStream, captureGeneration: number) => Promise<void>;
@@ -422,12 +424,13 @@ export class ClassicRealtimeSessionManager {
       this.assertActive(handle);
       const transcript = (
         await this.withTimeout(
-          transport.finalizeTurn(),
+          transport.finalizeTurn(finalization.signal),
           timeout,
           finalization.signal,
         )
       ).trim();
       this.assertActive(handle);
+      const realtimeCommit = transport.getFinalizedItem?.() ?? undefined;
       transport.clearTurn();
       this.activeTurn = null;
       this.state = "ready";
@@ -440,7 +443,7 @@ export class ClassicRealtimeSessionManager {
         return { ok: false, fallbackReason: "empty_transcript" };
       }
       this.consecutiveFinalizationFailures = 0;
-      return { ok: true, authoritativeTranscript: transcript };
+      return { ok: true, authoritativeTranscript: transcript, ...(realtimeCommit ? { realtimeCommit } : {}) };
     } catch (error) {
       this.assertActive(handle);
       const fallbackReason: ClassicTranscriptionFallbackReason =
@@ -458,6 +461,8 @@ export class ClassicRealtimeSessionManager {
     }
   }
 
+  private readonly transcriptionIntegrityEvents: Record<string, number> = {};
+
   getConnectionDiagnostics() {
     const attempts = this.attempts.map((attempt) => {
       const reportAttempt: Partial<InternalAttempt> = { ...attempt };
@@ -465,6 +470,7 @@ export class ClassicRealtimeSessionManager {
       return reportAttempt as ClassicRealtimeConnectionAttempt;
     });
     return {
+      transcriptionIntegrityEvents: { ...this.transcriptionIntegrityEvents },
       connectionAttempts: attempts,
       connectionAttemptsTotal: attempts.length,
       connectionSuccesses: attempts.filter((attempt) => attempt.status === "success").length,
@@ -779,6 +785,10 @@ export class ClassicRealtimeSessionManager {
     event: RealtimeTranscriptionDiagnosticEvent,
   ) {
     if (!this.isCurrentGeneration(generation)) return;
+    if (event.stage === "transcription_integrity" && event.errorCode) {
+      const code = event.errorCode;
+      this.transcriptionIntegrityEvents[code] = (this.transcriptionIntegrityEvents[code] ?? 0) + 1;
+    }
     const at = event.at ?? this.isoNow();
     if (
       event.connectionState &&

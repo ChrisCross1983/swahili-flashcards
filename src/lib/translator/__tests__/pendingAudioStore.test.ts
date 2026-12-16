@@ -1,3 +1,4 @@
+import { createBrowserTranslatorIncidentStore } from "@/lib/translator/incidentPersistence";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createBrowserPendingTranslatorAudioStore,
@@ -111,15 +112,17 @@ describe("PendingTranslatorAudioStore", () => {
 
 });
 
-type StoredRow = { turnId: string; blob?: Blob; audioBytes?: ArrayBuffer };
+type StoredRow = { turnId?: string; sessionId?: string; blob?: Blob; audioBytes?: ArrayBuffer };
 
 // A transaction double for the browser adapter. Native IndexedDB is exercised
 // separately by Playwright in both browser engines.
 function installIndexedDB(...initial: StoredRow[]) {
-  const rows = new Map(initial.map((row) => [row.turnId, structuredClone(row)]));
+  const keyOf = (row: StoredRow) => row.turnId ?? row.sessionId!;
+  const rows = new Map(initial.map((row) => [keyOf(row), structuredClone(row)]));
+  const databases = new Map([["translator-pending-audio-v1-owner-owner-a", rows]]);
   const close = vi.fn();
   let nextWriteError: DOMException | null = null;
-  const transaction = vi.fn((_: string, mode = "readonly") => {
+  const transaction = (rows: Map<string, StoredRow>, _store: string, mode = "readonly") => {
     const events = { oncomplete: () => {}, onabort: () => {}, error: null as DOMException | null };
     let commit = () => {};
     const request = <T>(read: () => T) => {
@@ -144,19 +147,24 @@ function installIndexedDB(...initial: StoredRow[]) {
       objectStore: () => ({
         getAll: () => request(() => [...rows.values()]),
         get: (turnId: string) => request(() => rows.get(turnId)),
-        put: (row: StoredRow) => { commit = () => { rows.set(row.turnId, structuredClone(row)); }; },
+        put: (row: StoredRow) => { commit = () => { rows.set(keyOf(row), structuredClone(row)); }; },
         delete: (turnId: string) => { commit = () => { rows.delete(turnId); }; },
       }),
     });
-  });
-  const open = vi.fn(() => {
-    const request = { result: { transaction, close }, onsuccess: () => {} };
+  };
+  const open = vi.fn((name: string) => {
+    const databaseRows = databases.get(name) ?? new Map<string, StoredRow>();
+    databases.set(name, databaseRows);
+    const request = {
+      result: { transaction: (store: string, mode?: string) => transaction(databaseRows, store, mode), close },
+      onsuccess: () => {},
+    };
     queueMicrotask(() => request.onsuccess());
     return request;
   });
   vi.stubGlobal("indexedDB", { open });
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() });
-  return { rows, open, close, failNextWrite: (error: DOMException) => { nextWriteError = error; } };
+  return { rows, open, close, databases, failNextWrite: (error: DOMException) => { nextWriteError = error; } };
 }
 
 describe("browser Pending Audio storage", () => {
@@ -175,13 +183,13 @@ describe("browser Pending Audio storage", () => {
       createdAt: "2026-11-23T00:00:00.000Z",
       size: 4,
     });
-    const store = createBrowserPendingTranslatorAudioStore()!;
+    const store = createBrowserPendingTranslatorAudioStore("owner-a")!;
     const saved = await store.save(original);
     const stored = rows.get(saved.turnId)!;
     expect(stored.audioBytes instanceof ArrayBuffer).toBe(storesBytes);
     expect(stored.blob instanceof Blob).toBe(!storesBytes);
 
-    const reopened = createBrowserPendingTranslatorAudioStore()!;
+    const reopened = createBrowserPendingTranslatorAudioStore("owner-a")!;
     const { blob, ...metadata } = saved;
     const [recovered, recoveredLegacy] = await reopened.list();
     expect(recovered).toMatchObject(metadata);
@@ -200,12 +208,58 @@ describe("browser Pending Audio storage", () => {
     expect(await rows.get(legacy.turnId)?.blob?.bytes()).toEqual(await legacy.blob.bytes());
   });
 
+  it("isolates pending audio and incident snapshots through an A → B → A switch", async () => {
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Safari/604.1" });
+    const { databases, open } = installIndexedDB();
+    const legacy = recording({ turnId: "ownerless" });
+    databases.set("translator-pending-audio-v1", new Map([[legacy.turnId, legacy]]));
+    databases.set("translator-incidents-v1", new Map([["ownerless-session", { sessionId: "ownerless-session" }]]));
+    const a = createBrowserPendingTranslatorAudioStore("owner-a")!;
+    const b = createBrowserPendingTranslatorAudioStore("owner-b")!;
+    const aIncident = createBrowserTranslatorIncidentStore("owner-a")!;
+    const bIncident = createBrowserTranslatorIncidentStore("owner-b")!;
+    expect(createBrowserPendingTranslatorAudioStore(null)).toBeNull();
+    expect(createBrowserTranslatorIncidentStore(null)).toBeNull();
+    const original = recording({ originalRecordingId: "recording-a", durationMs: 54_000 });
+    const saveA = a.save(original);
+    const saveIncidentA = aIncident.save({
+      sessionId: "session-a", reportId: "report-a", createdAt: new Date().toISOString(),
+      turnCount: 1, report: { turns: [{ turnId: original.turnId, speechAudioEligibleForTurn: true }] },
+      audio: [{
+        turnId: original.turnId, blob: original.blob, durationMs: 54_000, recognitionReviewStatus: null,
+        audioQualityMetrics: { source: "unavailable", rmsDbfs: null, peakDbfs: null,
+          clippingRatio: null, silenceRatio: null, speechActivityRatio: null },
+      }],
+    });
+    // A's writes may finish after B starts using the same browser.
+    await Promise.all([saveA, saveIncidentA]);
+    expect(await b.list()).toEqual([]);
+    expect(await bIncident.latest()).toBeNull();
+    expect(await b.update(original.turnId, { status: "failed" })).toBeNull();
+    await b.discard(original.turnId);
+    await bIncident.remove("session-a");
+
+    await a.update(original.turnId, { status: "failed", lastAttemptId: "attempt-1" });
+    const recovered = (await createBrowserPendingTranslatorAudioStore("owner-a")!.list())[0];
+    expect(recovered).toMatchObject({
+      turnId: original.turnId, durationMs: 54_000, originalRecordingId: "recording-a",
+      direction: original.direction, lastAttemptId: "attempt-1",
+    });
+    expect(await recovered.blob.bytes()).toEqual(await original.blob.bytes());
+    const snapshot = await createBrowserTranslatorIncidentStore("owner-a")!.latest();
+    expect(snapshot).toMatchObject({ sessionId: "session-a", reportId: "report-a" });
+    expect(await snapshot?.audio[0].blob.bytes()).toEqual(await original.blob.bytes());
+    expect(open.mock.calls.flat()).not.toContain("translator-pending-audio-v1");
+    expect(open.mock.calls.flat()).not.toContain("translator-incidents-v1");
+    expect(databases.get("translator-pending-audio-v1")?.get(legacy.turnId)).toBe(legacy);
+  });
+
   it("propagates a failed write or delete without modifying unrelated rows", async () => {
     vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 AppleWebKit/605.1.15 Safari/605.1.15" });
     const older = recording({ turnId: "older" });
     const newRecording = recording({ turnId: "new" });
     const { rows, failNextWrite, close } = installIndexedDB(older, newRecording);
-    const store = createBrowserPendingTranslatorAudioStore()!;
+    const store = createBrowserPendingTranslatorAudioStore("owner-a")!;
 
     failNextWrite(new DOMException("storage full", "QuotaExceededError"));
     await expect(store.save(recording())).rejects.toHaveProperty("name", "QuotaExceededError");

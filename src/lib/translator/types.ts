@@ -354,6 +354,11 @@ export type TranslationDiagnostics = {
   rescueTranscriptToTranslationReadyMs?: number | null;
   semanticRescueTotalMs?: number | null;
   transcriptScriptAnomalyDetected?: boolean;
+  transcriptionGuardStatus?: import("./transcriptAnomaly").TranscriptionGuardStatus;
+  transcriptionLanguageReview?: "unreviewed";
+  transcriptionAudioEvidence?: import("./transcriptAnomaly").TranscriptAnomalyMetrics["transcriptionAudioEvidence"];
+  processingAttemptId?: string;
+  transcriptionProvenance?: import("./transcriptionProvenance").TranscriptionProvenance;
   transcriptAnomalyDetected?: boolean;
   transcriptAnomalyReason?: import("@/lib/translator/transcriptAnomaly").TranscriptAnomalyReason | null;
   transcriptWordCount?: number;

@@ -1,3 +1,4 @@
+import type { TranslatorProcessingAttempt } from "./transcriptionProvenance";
 import { speechModel } from "@/lib/translator/speechConfig";
 import type {
   ClassicRealtimeConnectionAttempt,
@@ -503,6 +504,10 @@ export type ClassicTranslatorReportTurn = {
   rescueTranscriptToTranslationReadyMs: number | null;
   semanticRescueTotalMs: number | null;
   transcriptScriptAnomalyDetected: boolean;
+  attemptId: string | null;
+  transcriptionGuardStatus: TranslationDiagnostics["transcriptionGuardStatus"] | null;
+  transcriptionLanguageReview: "unreviewed" | "reviewed" | null;
+  transcriptAnomalyReason: TranslationDiagnostics["transcriptAnomalyReason"];
   trackRebindStartedAt: string | null;
   trackRebindCompletedAt: string | null;
   trackRebindMs: number | null;
@@ -1367,6 +1372,12 @@ function turnFromValues(input: {
     ),
     semanticRescueTotalMs: finite(d.semanticRescueTotalMs),
     transcriptScriptAnomalyDetected: d.transcriptScriptAnomalyDetected === true,
+    attemptId: d.processingAttemptId ?? null,
+    transcriptionGuardStatus: d.transcriptionGuardStatus ?? null,
+    transcriptionLanguageReview: input.quality?.recognitionReviewStatus === "accepted" ||
+      input.quality?.recognitionReviewStatus === "corrected" ? "reviewed"
+      : input.status === "success" || d.transcriptionLanguageReview ? "unreviewed" : null,
+    transcriptAnomalyReason: d.transcriptAnomalyReason ?? null,
     trackRebindStartedAt: d.trackRebindStartedAt ?? null,
     trackRebindCompletedAt: d.trackRebindCompletedAt ?? null,
     trackRebindMs: finite(d.trackRebindMs),
@@ -1618,6 +1629,8 @@ export function buildClassicTranslatorReport(input: {
   ttsSpeed: number;
   entries: TranslationEntry[];
   failedTurns: ClassicTranslatorFailedTurn[];
+  processingAttempts?: readonly TranslatorProcessingAttempt[];
+  transcriptionIntegrityEvents?: Record<string, number>;
   audioMetadataByTurn?: ReadonlyMap<string, ClassicTranslatorAudioMetadata>;
   feedbackByTurn?: ReadonlyMap<string, ClassicTranslatorLocalFeedback>;
   connectionAttempts?: ClassicRealtimeConnectionAttempt[];
@@ -1763,6 +1776,15 @@ export function buildClassicTranslatorReport(input: {
   const turns = [...successfulTurns, ...failedTurns].sort((left, right) =>
     left.createdAt.localeCompare(right.createdAt),
   );
+  const processingAttempts = [...(input.processingAttempts ?? [])];
+  const qualityRecoveryAttempts = processingAttempts.filter((attempt) =>
+    attempt.phase === "quality_rescue" || attempt.transcription?.recoveryReason === "quality");
+  const qualityAttempts = processingAttempts.filter((attempt) => attempt.quality?.transcriptionGuardStatus === "blocked" ||
+    attempt.quality?.transcriptionGuardStatus === "suspect" || attempt.transcription?.blockedPrimaryReason);
+  const unresolvedQualityTurnIds = new Set(qualityAttempts
+    .filter((attempt) => attempt.outcome === "failed" && !turns.some((turn) =>
+      turn.turnId === attempt.turnId && turn.status === "success"))
+    .map((attempt) => attempt.turnId));
   const successful = turns.filter((turn) => turn.status === "success");
   const realtime = successful.filter((turn) => turn.transcriptionPath === "realtime");
   const fallback = successful.filter(
@@ -2623,6 +2645,17 @@ export function buildClassicTranslatorReport(input: {
           turn.apiErrorCode === "unsupported_language")).length,
     },
     incidentTimeline,
+    processingAttempts,
+    transcriptionIntegrityEvents: input.transcriptionIntegrityEvents ?? {},
+    transcriptionQuality: {
+      unreviewedTurns: turns.filter((turn) => turn.transcriptionLanguageReview === "unreviewed").length,
+      reviewedTurns: turns.filter((turn) => turn.transcriptionLanguageReview === "reviewed").length,
+      suspectAttempts: qualityAttempts.filter((attempt) => attempt.quality?.transcriptionGuardStatus === "suspect").length,
+      blockedAttempts: qualityAttempts.filter((attempt) => attempt.outcome === "failed" ||
+        attempt.transcription?.blockedPrimaryReason).length,
+      qualityRecoveryAttempts: qualityRecoveryAttempts.length,
+      unresolvedQualityTurns: unresolvedQualityTurnIds.size,
+    },
     reportIntegrity: {
       schemaVersion: "translator-report-v5.2.7",
       reportRevision: CLASSIC_TRANSLATOR_REPORT_REVISION,

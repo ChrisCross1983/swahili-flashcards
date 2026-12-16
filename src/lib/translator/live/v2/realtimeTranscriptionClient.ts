@@ -1,3 +1,4 @@
+import { reportedTranscriptionModel, type RealtimeCommitEvidence } from "../../transcriptionProvenance";
 import { LIVE_V2_CONFIG } from "./config";
 import {
   getOpenAIRequestId,
@@ -40,7 +41,8 @@ export type RealtimeTranscriptionDiagnosticEvent = {
     | "track_rebind_started"
     | "track_rebind_completed"
     | "input_enabled"
-    | "connection_error";
+    | "connection_error"
+    | "transcription_integrity";
   at?: string;
   attempt?: number;
   durationMs?: number;
@@ -69,7 +71,19 @@ type TranscriptionEvent = {
   type?: unknown;
   delta?: unknown;
   transcript?: unknown;
+  item_id?: unknown;
+  previous_item_id?: unknown;
+  content_index?: unknown;
+  event_id?: unknown;
+  error?: { event_id?: unknown };
+  session?: { audio?: { input?: { transcription?: { model?: unknown } } } };
 };
+
+type TerminalTranscription = { transcript: string } | { error: Error };
+
+const MAX_EARLY_ITEMS = 8;
+const MAX_EARLY_TRANSCRIPT_LENGTH = 64_000;
+const MAX_COMMITTED_ITEMS = 1_024;
 
 type PeerAttempt = {
   peer: RTCPeerConnection;
@@ -170,7 +184,17 @@ export class RealtimeTranscriptionClientV2 {
     recovered: boolean;
   } | null = null;
   private rebindOperationGeneration = 0;
+  private sessionReportedModel: string | null = null;
+  private finalizedItem: RealtimeCommitEvidence | null = null;
+  private lastCommittedItemId: string | null = null;
+  private readonly committedItems = new Set<string>();
+  private commitStateUncertain = false;
   private finalWaiter: {
+    itemId: string | null;
+    commitEventId: string;
+    early: Map<string, TerminalTranscription>;
+    deltaEvents: Set<string>;
+    unlisten: () => void;
     resolve: (transcript: string) => void;
     reject: (error: Error) => void;
     timeout: ReturnType<typeof setTimeout>;
@@ -199,6 +223,7 @@ export class RealtimeTranscriptionClientV2 {
         (event) => this.emitDiagnostic(event),
       );
       this.ensureCurrent(abortController, connectionAttemptId);
+      this.sessionReportedModel = reportedTranscriptionModel(credential.providerReportedTranscriptionModel);
       liveV2DevelopmentLog("connection", {
         step: "client_secret_received",
         connectionAttemptId,
@@ -435,29 +460,85 @@ export class RealtimeTranscriptionClientV2 {
     }
   }
 
-  finalizeTurn() {
-    if (!this.events || this.events.readyState !== "open") {
+  finalizeTurn(signal?: AbortSignal) {
+    const channel = this.events;
+    if (signal?.aborted) return Promise.reject(new DOMException("Turn stopped", "AbortError"));
+    if (!channel || channel.readyState !== "open" || this.commitStateUncertain) {
       return Promise.reject(new Error("transcription_channel_unavailable"));
     }
     if (this.finalWaiter) {
       return Promise.reject(new Error("transcription_commit_in_progress"));
     }
+    // Never forget committed IDs on an active connection: a later duplicate
+    // acknowledgement could otherwise be accepted as a fresh turn.
+    if (this.committedItems.size >= MAX_COMMITTED_ITEMS) {
+      const error = new Error("transcription_session_item_limit");
+      this.notifyConnectionFailure(error);
+      return Promise.reject(error);
+    }
 
+    this.finalizedItem = null;
     return new Promise<string>((resolve, reject) => {
+      const commitEventId = crypto.randomUUID();
+      const cancel = () => this.cancelCommit(new DOMException("Turn stopped", "AbortError"));
       const timeout = setTimeout(() => {
-        this.finalWaiter = null;
-        reject(new Error("transcript_final_timeout"));
+        const error = new Error(this.finalWaiter?.itemId
+          ? "transcript_final_timeout" : "transcription_commit_ack_timeout");
+        this.integrityEvent(error.message);
+        this.cancelCommit(error);
+        if (this.commitStateUncertain) this.notifyConnectionFailure(error);
       }, LIVE_V2_CONFIG.transcriptFinalTimeoutMs);
-      this.finalWaiter = { resolve, reject, timeout };
-      this.events?.send(JSON.stringify({ type: "input_audio_buffer.commit" }));
-      liveV2DevelopmentLog("connection", {
-        step: "input_audio_buffer_committed",
-        connectionAttemptId: this.connectionAttemptId,
-      });
+      this.finalWaiter = {
+        resolve, reject, timeout, commitEventId, itemId: null,
+        early: new Map(), deltaEvents: new Set(),
+        unlisten: () => signal?.removeEventListener("abort", cancel),
+      };
+      signal?.addEventListener("abort", cancel, { once: true });
+      try {
+        channel.send(JSON.stringify({ type: "input_audio_buffer.commit", event_id: commitEventId }));
+      } catch {
+        this.cancelCommit(new Error("transcription_commit_send_failed"));
+      }
     });
   }
 
+  private settleCommit(result: TerminalTranscription) {
+    const waiter = this.finalWaiter;
+    if (!waiter) return;
+    this.finalWaiter = null;
+    clearTimeout(waiter.timeout);
+    waiter.unlisten();
+    if ("error" in result) {
+      if (result.error.message === "realtime_item_transcription_failed") this.integrityEvent(result.error.message);
+      waiter.reject(result.error);
+    }
+    else {
+      this.finalizedItem = waiter.itemId ? {
+        itemId: waiter.itemId,
+        commitEventId: waiter.commitEventId,
+        sessionReportedModel: this.sessionReportedModel,
+      } : null;
+      waiter.resolve(result.transcript);
+    }
+  }
+
+  private cancelCommit(error: Error) {
+    // An unacknowledged commit cannot be distinguished from the next one.
+    if (this.finalWaiter && !this.finalWaiter.itemId) this.commitStateUncertain = true;
+    this.settleCommit({ error });
+  }
+
+  private integrityEvent(errorCode: string) {
+    this.emitDiagnostic({ stage: "transcription_integrity", errorCode });
+  }
+
+  getFinalizedItem(): RealtimeCommitEvidence | null {
+    return this.finalizedItem;
+  }
+
   clearTurn() {
+    this.finalizedItem = null;
+    this.cancelCommit(new DOMException("Turn cleared", "AbortError"));
     if (!this.events || this.events.readyState !== "open") return;
     this.events.send(JSON.stringify({ type: "input_audio_buffer.clear" }));
     liveV2DevelopmentLog("connection", {
@@ -585,11 +666,12 @@ export class RealtimeTranscriptionClientV2 {
     this.connectionAttemptId = null;
     this.abortController?.abort();
     this.abortController = null;
-    if (this.finalWaiter) {
-      clearTimeout(this.finalWaiter.timeout);
-      this.finalWaiter.reject(new DOMException("Session stopped", "AbortError"));
-      this.finalWaiter = null;
-    }
+    this.cancelCommit(new DOMException("Session stopped", "AbortError"));
+    this.commitStateUncertain = false;
+    this.finalizedItem = null;
+    this.sessionReportedModel = null;
+    this.committedItems.clear();
+    this.lastCommittedItemId = null;
     const peer = this.peer;
     const events = this.events;
     this.peer = null;
@@ -837,33 +919,104 @@ export class RealtimeTranscriptionClientV2 {
     } catch {
       return;
     }
-    if (
-      event.type === "conversation.item.input_audio_transcription.delta" &&
-      typeof event.delta === "string"
-    ) {
-      this.handlers.onDelta(event.delta);
+    if (!event || typeof event !== "object") return;
+    if (event.type === "session.created" || event.type === "session.updated") {
+      const reported = reportedTranscriptionModel(event.session?.audio?.input?.transcription?.model);
+      if (reported) this.sessionReportedModel = reported;
       return;
     }
-    if (event.type === "conversation.item.input_audio_transcription.completed") {
-      const transcript = typeof event.transcript === "string" ? event.transcript.trim() : "";
-      const waiter = this.finalWaiter;
-      if (!waiter) return;
-      this.finalWaiter = null;
-      clearTimeout(waiter.timeout);
-      waiter.resolve(transcript);
+    const waiter = this.finalWaiter;
+    const itemId = typeof event.item_id === "string" && /^[A-Za-z0-9_-]{1,256}$/.test(event.item_id)
+      ? event.item_id : null;
+    if (event.type === "input_audio_buffer.committed") {
+      if (!itemId || !waiter || waiter.itemId || this.committedItems.has(itemId) ||
+        (typeof event.previous_item_id === "string" && event.previous_item_id !== this.lastCommittedItemId)) {
+        this.integrityEvent(itemId && this.committedItems.has(itemId)
+          ? "duplicate_commit_ack" : "unexpected_commit_ack");
+        // A fresh second/unsolicited ack makes further turns ambiguous.
+        if (itemId && !this.committedItems.has(itemId)) {
+          this.commitStateUncertain = true;
+          this.notifyConnectionFailure(new Error("unexpected_commit_ack"));
+        }
+        return;
+      }
+      waiter.itemId = itemId;
+      this.lastCommittedItemId = itemId;
+      this.committedItems.add(itemId);
+      const early = waiter.early.get(itemId);
+      waiter.early.clear();
+      if (early) this.settleCommit(early);
+      return;
+    }
+    if (
+      event.type === "conversation.item.input_audio_transcription.completed" ||
+      event.type === "conversation.item.input_audio_transcription.failed" ||
+      event.type === "conversation.item.input_audio_transcription.delta"
+    ) {
+      if (!itemId || (event.content_index !== undefined && event.content_index !== 0)) {
+        this.integrityEvent("invalid_transcription_item");
+        return;
+      }
+      const delta = event.type === "conversation.item.input_audio_transcription.delta";
+      if (!waiter || (waiter.itemId !== itemId && this.committedItems.has(itemId))) {
+        this.integrityEvent("stale_transcription_event");
+        return;
+      }
+      if (waiter.itemId && waiter.itemId !== itemId) {
+        this.integrityEvent("foreign_transcription_item");
+        return;
+      }
+      if (delta) {
+        // Partial text is only displayed once it belongs to a known item.
+        const eventId = typeof event.event_id === "string" && event.event_id.length <= 256
+          ? event.event_id : null;
+        if (!waiter.itemId || !eventId || typeof event.delta !== "string") return;
+        if (waiter.deltaEvents.has(eventId)) {
+          this.integrityEvent("duplicate_transcription_delta");
+          return;
+        }
+        if (waiter.deltaEvents.size >= 256 || event.delta.length > 1_024) return;
+        waiter.deltaEvents.add(eventId);
+        this.handlers.onDelta(event.delta);
+        return;
+      }
+      const result: TerminalTranscription =
+        event.type === "conversation.item.input_audio_transcription.failed"
+          ? { error: new Error("realtime_item_transcription_failed") }
+          : typeof event.transcript === "string" && event.transcript.length <= MAX_EARLY_TRANSCRIPT_LENGTH
+            ? { transcript: event.transcript.trim() }
+            : { error: new Error("invalid_realtime_transcript") };
+      if (waiter.itemId) {
+        this.settleCommit(result);
+        return;
+      }
+      const existing = waiter.early.get(itemId);
+      if (existing) {
+        const match = ("transcript" in existing && "transcript" in result && existing.transcript === result.transcript) ||
+          ("error" in existing && "error" in result && existing.error.message === result.error.message);
+        if (match) this.integrityEvent("duplicate_early_transcription_event");
+        else {
+          this.integrityEvent("conflicting_early_transcription_event");
+          waiter.early.set(itemId, { error: new Error("conflicting_realtime_terminal_events") });
+        }
+      } else if (waiter.early.size < MAX_EARLY_ITEMS) {
+        waiter.early.set(itemId, result);
+      } else {
+        this.integrityEvent("early_transcription_event_limit");
+      }
       return;
     }
     if (event.type === "error") {
+      if (event.error?.event_id && event.error.event_id !== waiter?.commitEventId) {
+        this.integrityEvent("stale_realtime_error");
+        return;
+      }
       this.notifyConnectionFailure(new Error("realtime_transcription_error"));
     }
   }
 
   private fail(error: Error) {
-    if (this.finalWaiter) {
-      clearTimeout(this.finalWaiter.timeout);
-      this.finalWaiter.reject(error);
-      this.finalWaiter = null;
-    }
+    this.cancelCommit(error);
     this.handlers.onError();
   }
 

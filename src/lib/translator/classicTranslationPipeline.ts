@@ -4,6 +4,9 @@ import {
   TranslatorClientError,
 } from "@/lib/translator/client";
 import type { ClassicRealtimeTranscriptionResult } from "@/lib/translator/classicRealtimeTranscription";
+import { analyzeTranscriptAnomaly, type TranscriptAnomalyMetrics } from "./transcriptAnomaly";
+import type { TranslatorProcessingAttempt } from "./transcriptionProvenance";
+import { LIVE_V2_CONFIG } from "./live/v2/config";
 import type { TranslationRequestDirection, TranslationResult } from "@/lib/translator/types";
 import { isUserAbort, TranslatorOperationError } from "@/lib/translator/reliability";
 import type { RecordedAudioDiagnostics } from "@/lib/translator/recordedAudio";
@@ -60,6 +63,25 @@ function notify<T>(callback: ((context: T) => void) | undefined, context: T) {
   }
 }
 
+function qualityFromDiagnostics(diagnostics: TranslationResult["diagnostics"]): TranscriptAnomalyMetrics | null {
+  if (!diagnostics.transcriptionGuardStatus) return null;
+  return {
+    transcriptionGuardStatus: diagnostics.transcriptionGuardStatus,
+    transcriptionLanguageReview: "unreviewed",
+    transcriptionAudioEvidence: diagnostics.transcriptionAudioEvidence ?? "unavailable",
+    transcriptAnomalyDetected: diagnostics.transcriptAnomalyDetected === true,
+    transcriptAnomalyReason: diagnostics.transcriptAnomalyReason ?? null,
+    transcriptWordCount: diagnostics.transcriptWordCount ?? 0,
+    transcriptUniqueWordCount: diagnostics.transcriptUniqueWordCount ?? 0,
+    transcriptUniqueWordRatio: diagnostics.transcriptUniqueWordRatio ?? 0,
+    transcriptMaxRepeatedTokenRun: diagnostics.transcriptMaxRepeatedTokenRun ?? 0,
+    transcriptDominantTokenRatio: diagnostics.transcriptDominantTokenRatio ?? 0,
+    transcriptRepeatedPhraseDetected: diagnostics.transcriptRepeatedPhraseDetected === true,
+    transcriptUnexpectedScriptDetected: diagnostics.transcriptUnexpectedScriptDetected === true,
+    transcriptAudioSpeechMismatchDetected: diagnostics.transcriptAudioSpeechMismatchDetected === true,
+  };
+}
+
 export async function requestClassicTranslation(
   input: {
     realtimeResult: ClassicRealtimeTranscriptionResult;
@@ -68,6 +90,9 @@ export async function requestClassicTranslation(
     direction: TranslationRequestDirection;
     signal: AbortSignal;
     correlationId?: string;
+    ownerId?: string;
+    onAttemptCompleted?: (attempt: Pick<TranslatorProcessingAttempt,
+      "attemptId" | "phase" | "outcome" | "errorCode" | "transcription" | "quality">) => void;
     onResponseCompleted?: (now: number) => void;
     recordedAudioDiagnostics?: RecordedAudioDiagnostics;
     simulatePrimaryUnsupportedLanguage?: boolean;
@@ -87,9 +112,63 @@ export async function requestClassicTranslation(
   const wait = dependencies.wait ?? waitForRetry;
   const now = dependencies.now ?? (() => performance.now());
 
-  const requestPrimary = async (requestAttempt: number) => {
+  const attachRealtimeEvidence = (provenance: TranslatorProcessingAttempt["transcription"]) => {
+    const evidence = input.realtimeResult.ok ? input.realtimeResult.realtimeCommit : undefined;
+    if (!evidence || provenance?.path !== "realtime") return provenance;
+    return {
+      ...provenance,
+      realtimeCommit: evidence,
+      models: provenance.models.map((model) => ({ ...model, providerReportedModel: evidence.sessionReportedModel ?? model.providerReportedModel })),
+    };
+  };
+
+  const attempt = async (phase: TranslatorProcessingAttempt["phase"], run: (id: string) => Promise<TranslationResult>) => {
+    const attemptId = crypto.randomUUID();
+    try {
+      const result = await run(attemptId);
+      input.signal.throwIfAborted();
+      const transcription = attachRealtimeEvidence(result.diagnostics.transcriptionProvenance ?? null);
+      notify(input.onAttemptCompleted, {
+        attemptId, phase, outcome: "success", errorCode: null,
+        transcription,
+        quality: qualityFromDiagnostics(result.diagnostics),
+      });
+      result.diagnostics.processingAttemptId = attemptId;
+      if (transcription) result.diagnostics.transcriptionProvenance = transcription;
+      return result;
+    } catch (error) {
+      input.signal.throwIfAborted();
+      notify(input.onAttemptCompleted, {
+        attemptId, phase, outcome: "failed",
+        errorCode: error instanceof TranslatorOperationError ? error.failure.apiErrorCode : null,
+        transcription: attachRealtimeEvidence(error instanceof TranslatorClientError ? error.transcriptionProvenance : null),
+        quality: error instanceof TranslatorClientError ? error.transcriptAnomaly : null,
+      });
+      throw error;
+    }
+  };
+
+  const requestPrimary = (requestAttempt: number) => attempt("primary", async (attemptId) => {
     input.signal.throwIfAborted();
     if (input.realtimeResult.ok && input.transcriptionMs !== undefined) {
+      const quality = analyzeTranscriptAnomaly({
+        transcript: input.realtimeResult.authoritativeTranscript,
+        autoMode: input.direction.sourceLanguage === "auto",
+        durationMs: input.recordedAudioDiagnostics?.recordingDurationMs,
+        audioQuality: input.recordedAudioDiagnostics?.audioQuality,
+      });
+      if (quality.transcriptionGuardStatus === "blocked") {
+        throw new TranslatorClientError({
+          category: "TRANSCRIPTION", healthStatus: "healthy",
+          message: "Das Transkript war nicht zuverlässig genug für eine Übersetzung.",
+          httpStatus: 422, apiErrorCode: "stt_transcript_implausible",
+          retryable: false, retryAfterMs: null, authFailureType: null,
+        }, null, quality, {
+          path: "realtime", uploadPayload: null,
+          models: [{ requestedModel: LIVE_V2_CONFIG.transcriptionModel, providerReportedModel: null }],
+          recoveryReason: null, recoveryOutcome: null,
+        });
+      }
       if (input.simulatePrimaryUnsupportedLanguage) {
         throw new TranslatorClientError({
           category: "VALIDATION",
@@ -105,8 +184,10 @@ export async function requestClassicTranslation(
       return requestText(input.realtimeResult.authoritativeTranscript, input.direction, input.transcriptionMs, {
         signal: input.signal,
         correlationId: input.correlationId,
+        ownerId: input.ownerId,
         onResponseCompleted: input.onResponseCompleted,
         requestAttempt,
+        attemptId,
         requestPhase: "primary",
         recordedAudioDiagnostics: input.recordedAudioDiagnostics,
       });
@@ -116,12 +197,14 @@ export async function requestClassicTranslation(
     return requestAudio(audio, input.direction, {
       signal: input.signal,
       correlationId: input.correlationId,
+      ownerId: input.ownerId,
       onResponseCompleted: input.onResponseCompleted,
       requestAttempt,
+      attemptId,
       requestPhase: "primary",
       recordedAudioDiagnostics: input.recordedAudioDiagnostics,
     });
-  };
+  });
 
   let primaryError: unknown;
   try {
@@ -133,6 +216,27 @@ export async function requestClassicTranslation(
   }
   input.signal.throwIfAborted();
   const primaryFailedAt = now();
+
+  if (input.realtimeResult.ok && primaryError instanceof TranslatorOperationError &&
+    primaryError.failure.apiErrorCode === "stt_transcript_implausible") {
+    return attempt("quality_rescue", async (attemptId) => {
+      const audio = await input.getAudioBlob();
+      input.signal.throwIfAborted();
+      const result = await requestAudio(audio, input.direction, {
+        signal: input.signal,
+        correlationId: input.correlationId,
+        ownerId: input.ownerId,
+        attemptId,
+        onResponseCompleted: input.onResponseCompleted,
+        requestPhase: "quality_rescue",
+        recordedAudioDiagnostics: input.recordedAudioDiagnostics,
+      });
+      return {
+        ...result,
+        diagnostics: { ...result.diagnostics, transcriptionPath: "audio_upload_fallback" },
+      };
+    });
+  }
 
   if (
     input.realtimeResult.ok &&
@@ -150,14 +254,16 @@ export async function requestClassicTranslation(
       // This call is intentionally not wrapped in generic HTTP retry.
       const audio = await input.getAudioBlob();
       input.signal.throwIfAborted();
-      const rescueResult = await requestAudio(audio, input.direction, {
+      const rescueResult = await attempt("semantic_rescue", (attemptId) => requestAudio(audio, input.direction, {
         signal: input.signal,
         correlationId: input.correlationId,
+        ownerId: input.ownerId,
         onResponseCompleted: input.onResponseCompleted,
         requestAttempt: 0,
+        attemptId,
         requestPhase: "semantic_rescue",
         recordedAudioDiagnostics: input.recordedAudioDiagnostics,
-      });
+      }));
       input.signal.throwIfAborted();
       const context: SemanticRescueContext = {
         primaryTranscript: input.realtimeResult.authoritativeTranscript,
@@ -233,7 +339,7 @@ export async function requestClassicTranslation(
   } catch (retryError) {
     input.signal.throwIfAborted();
     if (recognizedTranscript && retryError instanceof TranslatorClientError && !retryError.recognizedTranscript) {
-      throw new TranslatorClientError(retryError.failure, recognizedTranscript);
+      throw new TranslatorClientError(retryError.failure, recognizedTranscript, retryError.transcriptAnomaly, retryError.transcriptionProvenance);
     }
     throw retryError;
   }

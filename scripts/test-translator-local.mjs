@@ -11,7 +11,7 @@ import { waitHttp } from "./sec01-health.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const projects = ["mobile-chromium", "translator-webkit"];
-const expectedPerProject = 5;
+export const expectedPerProject = 6;
 
 export function localEnvironment(source, home, platform) {
   const env = Object.fromEntries(["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL"]
@@ -154,6 +154,7 @@ export async function runTranslatorLocal({
     await wait(`${api}/auth/v1/health`, { timeout: 60_000, signal });
     stage = "Synthetisches Testkonto";
     const account = await createUser(api, service, signal);
+    const secondAccount = await createUser(api, service, signal);
 
     stage = "Frischen Next.js-Server starten";
     const appDir = await prepareApp(root, work, { browserTests: true });
@@ -201,6 +202,8 @@ export async function runTranslatorLocal({
         PLAYWRIGHT_SKIP_WEBSERVER: "1",
         PLAYWRIGHT_TEST_EMAIL: account.email,
         PLAYWRIGHT_TEST_PASSWORD: account.password,
+        PLAYWRIGHT_SECOND_TEST_EMAIL: secondAccount.email,
+        PLAYWRIGHT_SECOND_TEST_PASSWORD: secondAccount.password,
       },
     });
     summary = browserResult(result);

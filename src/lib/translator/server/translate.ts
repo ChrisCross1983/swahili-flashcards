@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type {
   TranslationDirection,
   TranslationDiagnostics,
@@ -11,12 +12,13 @@ import {
   getTranslatorPipelineErrorCode,
   TranslatorPipelineError,
 } from "@/lib/translator/server/errors";
-import { TRANSLATION_MODEL } from "@/lib/translator/server/models";
+import { FALLBACK_TRANSCRIPTION_MODEL, PRIMARY_TRANSCRIPTION_MODEL, TRANSLATION_MODEL } from "@/lib/translator/server/models";
 import {
   isEssenceSummaryEligible,
   validateEssenceSummary,
 } from "@/lib/translator/essenceSummary";
-import { analyzeTranscriptAnomaly } from "@/lib/translator/transcriptAnomaly";
+import type { SttModelProvenance, TranscriptionProvenance } from "@/lib/translator/transcriptionProvenance";
+import { analyzeTranscriptAnomaly, type TranscriptAnomalyMetrics } from "@/lib/translator/transcriptAnomaly";
 import type { TranslatorAudioQualityMetrics } from "@/lib/translator/audioQuality";
 
 export type TranscriptionInput = {
@@ -28,6 +30,8 @@ export type TranscriptionInput = {
   language: TranslationLanguage | null;
   /** Internal QA only. Omitted on every product Safe-STT request. */
   benchmarkModel?: SafeSttModelBenchmarkCandidate;
+  qualityAlternative?: boolean;
+  onModelRequested?: (model: string) => void;
 };
 
 export type TranscriptionOutput = {
@@ -35,6 +39,9 @@ export type TranscriptionOutput = {
   detectedLanguage: TranslationLanguage | null;
   model: string;
   fallbackUsed: boolean;
+  unsupportedDetectedLanguage?: boolean;
+  providerFallbackReason?: "model_access" | "transcription_error";
+  models?: SttModelProvenance[];
 };
 
 export type AutoTranslationOutput =
@@ -78,6 +85,8 @@ type TranslateRecordedAudioInput = {
   direction: TranslationRequestDirection;
   recordingDurationMs?: number | null;
   audioQuality?: TranslatorAudioQualityMetrics | null;
+  requireClearTranscript?: boolean;
+  signal?: AbortSignal;
 };
 
 export type SafeAudioTranscriptionInput = Pick<
@@ -106,6 +115,7 @@ type TranslateAuthoritativeTextInput = {
   transcriptionModel: string;
   transcriptionMs: number;
   recordingDurationMs?: number | null;
+  audioQuality?: TranslatorAudioQualityMetrics | null;
 };
 
 export type TranslationPipelineInstrumentation = {
@@ -129,20 +139,34 @@ export async function transcribeSafeAudio(
   input: SafeAudioTranscriptionInput,
   gateway: TranslatorAiGateway,
 ): Promise<SafeAudioTranscriptionResult> {
+  const prepared = await prepareAudio(input);
+  const result = await runAudioTranscription(prepared, gateway);
+  if (!containsSpeechText(result.transcript)) {
+    throw new TranslatorPipelineError("no_speech", "No speech detected");
+  }
+  return result;
+}
+
+async function prepareAudio(input: SafeAudioTranscriptionInput): Promise<TranscriptionInput> {
+  return {
+    bytes: new Uint8Array(await input.audio.arrayBuffer()),
+    fileName: `recording.${input.format.extension}`,
+    extension: input.format.extension,
+    originalMimeType: input.audio.type,
+    normalizedMimeType: input.format.mimeType,
+    language: input.direction.sourceLanguage === "auto" ? null : input.direction.sourceLanguage,
+    ...(input.benchmarkModel ? { benchmarkModel: input.benchmarkModel } : {}),
+  };
+}
+
+async function runAudioTranscription(
+  input: TranscriptionInput,
+  gateway: TranslatorAiGateway,
+): Promise<SafeAudioTranscriptionResult> {
   const transcriptionStartedAt = Date.now();
   let output: TranscriptionOutput;
   try {
-    output = await gateway.transcribe({
-      bytes: new Uint8Array(await input.audio.arrayBuffer()),
-      fileName: `recording.${input.format.extension}`,
-      extension: input.format.extension,
-      originalMimeType: input.audio.type,
-      normalizedMimeType: input.format.mimeType,
-      language: input.direction.sourceLanguage === "auto"
-        ? null
-        : input.direction.sourceLanguage,
-      ...(input.benchmarkModel ? { benchmarkModel: input.benchmarkModel } : {}),
-    });
+    output = await gateway.transcribe(input);
   } catch (error) {
     const code = getTranslatorPipelineErrorCode(error);
     if (code === "unsupported_language" ||
@@ -154,12 +178,8 @@ export async function transcribeSafeAudio(
       "Audio transcription failed",
     );
   }
-  const transcript = output.text.trim();
-  if (!transcript || !containsSpeechText(transcript)) {
-    throw new TranslatorPipelineError("no_speech", "No speech detected");
-  }
   return {
-    transcript,
+    transcript: output.text.trim(),
     output,
     transcriptionMs: Date.now() - transcriptionStartedAt,
     transcriptFinalAt: new Date().toISOString(),
@@ -337,6 +357,29 @@ async function translateTranscript(
   return { ...result, diagnostics };
 }
 
+function assertUsableTranscript(
+  assessment: TranscriptAnomalyMetrics,
+  provenance: TranscriptionProvenance,
+  requireClear = false,
+) {
+  if (assessment.transcriptAnomalyReason === "empty_transcript" && !requireClear) {
+    throw new TranslatorPipelineError("no_speech", "No speech detected", null, assessment, provenance);
+  }
+  if (assessment.transcriptionGuardStatus === "blocked" ||
+    (requireClear && assessment.transcriptionGuardStatus === "suspect")) {
+    throw new TranslatorPipelineError(
+      "stt_transcript_implausible", "STT transcript is implausible", null, assessment, provenance,
+    );
+  }
+}
+
+function modelEvidence(result: SafeAudioTranscriptionResult): SttModelProvenance[] {
+  return result.output.models ?? [{
+    requestedModel: result.output.model,
+    providerReportedModel: null,
+  }];
+}
+
 export async function translateAuthoritativeText(
   input: TranslateAuthoritativeTextInput,
   gateway: TranslatorAiGateway,
@@ -345,19 +388,25 @@ export async function translateAuthoritativeText(
   instrumentation.onAuthoritativeTextBranchEntered?.();
   const startedAt = Date.now();
   const originalText = input.authoritativeTranscript.trim();
-  if (!originalText || !containsSpeechText(originalText)) {
-    throw new TranslatorPipelineError("no_speech", "No speech detected");
-  }
+  const assessment = analyzeTranscriptAnomaly({
+    transcript: originalText,
+    autoMode: input.direction.sourceLanguage === "auto",
+    durationMs: input.recordingDurationMs,
+    audioQuality: input.audioQuality,
+  });
+  const provenance: TranscriptionProvenance = {
+    path: "realtime", uploadPayload: null,
+    models: [{ requestedModel: input.transcriptionModel, providerReportedModel: null }],
+    recoveryReason: null, recoveryOutcome: null,
+  };
+  assertUsableTranscript(assessment, provenance);
 
-  return translateTranscript(
+  const result = await translateTranscript(
     originalText,
     input.direction,
     {
       text: originalText,
-      detectedLanguage:
-        input.direction.sourceLanguage === "auto"
-          ? null
-          : input.direction.sourceLanguage,
+      detectedLanguage: input.direction.sourceLanguage === "auto" ? null : input.direction.sourceLanguage,
       model: input.transcriptionModel,
       fallbackUsed: false,
     },
@@ -367,7 +416,19 @@ export async function translateAuthoritativeText(
     undefined,
     input.recordingDurationMs,
     instrumentation,
-  );
+  ).catch((error: unknown) => { throw withEvidence(error, assessment, provenance); });
+  Object.assign(result.diagnostics, assessment, { transcriptionProvenance: provenance });
+  return result;
+}
+
+function withEvidence(
+  error: unknown,
+  assessment: TranscriptAnomalyMetrics | null,
+  provenance: TranscriptionProvenance,
+) {
+  return error instanceof TranslatorPipelineError
+    ? new TranslatorPipelineError(error.code, error.message, error.recognizedTranscript, assessment, provenance)
+    : error;
 }
 
 export async function translateRecordedAudio(
@@ -378,34 +439,86 @@ export async function translateRecordedAudio(
   instrumentation.onRecordedAudioBranchEntered?.();
   const startedAt = Date.now();
   instrumentation.onSttStarted?.();
-  const safeTranscription = await transcribeSafeAudio(input, gateway);
-  instrumentation.onSttCompleted?.();
-  const anomaly = analyzeTranscriptAnomaly({
-    transcript: safeTranscription.transcript,
+  const prepared = await prepareAudio(input);
+  input.signal?.throwIfAborted();
+  const provenance: TranscriptionProvenance = {
+    path: "audio_upload",
+    uploadPayload: {
+      scope: "file_given_to_gateway",
+      sha256: createHash("sha256").update(prepared.bytes).digest("hex"),
+      sizeBytes: prepared.bytes.byteLength,
+      mimeType: prepared.normalizedMimeType,
+    },
+    models: [{ requestedModel: PRIMARY_TRANSCRIPTION_MODEL, providerReportedModel: null }],
+    recoveryReason: null,
+    recoveryOutcome: null,
+  };
+  const attemptedModels: SttModelProvenance[] = [];
+  let transcription = await runAudioTranscription({
+    ...prepared,
+    onModelRequested: (requestedModel) => attemptedModels.push({ requestedModel, providerReportedModel: null }),
+  }, gateway).catch((error: unknown) => {
+    if (attemptedModels.length) provenance.models = attemptedModels;
+    if (attemptedModels.length > 1) {
+      provenance.recoveryReason = "provider_fallback";
+      provenance.recoveryOutcome = "unresolved";
+    }
+    throw withEvidence(error, null, provenance);
+  });
+  input.signal?.throwIfAborted();
+  provenance.models = modelEvidence(transcription);
+  const assess = (candidate: SafeAudioTranscriptionResult) => analyzeTranscriptAnomaly({
+    transcript: candidate.transcript,
     autoMode: input.direction.sourceLanguage === "auto",
+    durationMs: input.recordingDurationMs,
+    unsupportedDetectedLanguage: candidate.output.unsupportedDetectedLanguage,
     audioQuality: input.audioQuality,
   });
-  if (anomaly.transcriptAnomalyDetected) {
-    throw new TranslatorPipelineError(
-      "stt_transcript_implausible",
-      "STT transcript is implausible",
-      null,
-      anomaly,
-    );
+  let assessment = assess(transcription);
+  let requireClear = input.requireClearTranscript === true;
+  if (transcription.output.fallbackUsed) {
+    provenance.recoveryReason = transcription.output.providerFallbackReason === "model_access"
+      ? "provider_model_access"
+      : transcription.output.providerFallbackReason === "transcription_error"
+        ? "provider_transcription_error" : "provider_fallback";
+    provenance.recoveryOutcome = "unresolved";
   }
+  if (assessment.transcriptionGuardStatus === "blocked" &&
+    assessment.transcriptAnomalyReason !== "empty_transcript" &&
+    !transcription.output.fallbackUsed &&
+    transcription.output.model === PRIMARY_TRANSCRIPTION_MODEL) {
+    requireClear = true;
+    provenance.recoveryReason = "quality";
+    provenance.blockedPrimaryReason = assessment.transcriptAnomalyReason ?? undefined;
+    provenance.recoveryOutcome = "unresolved";
+    provenance.models.push({ requestedModel: FALLBACK_TRANSCRIPTION_MODEL, providerReportedModel: null });
+    transcription = await runAudioTranscription({ ...prepared, qualityAlternative: true }, gateway)
+      .catch(() => {
+        input.signal?.throwIfAborted();
+        throw new TranslatorPipelineError(
+          "stt_transcript_implausible", "Alternative STT unavailable", null, assessment, provenance,
+        );
+      });
+    input.signal?.throwIfAborted();
+    provenance.models.splice(-1, 1, ...modelEvidence(transcription));
+    assessment = assess(transcription);
+  }
+  instrumentation.onSttCompleted?.();
+  assertUsableTranscript(assessment, provenance, requireClear);
+  if (provenance.recoveryReason) provenance.recoveryOutcome = "accepted_unreviewed";
 
   const result = await translateTranscript(
-    safeTranscription.transcript,
+    transcription.transcript,
     input.direction,
-    safeTranscription.output,
-    safeTranscription.transcriptionMs,
+    transcription.output,
+    Date.now() - startedAt,
     startedAt,
     gateway,
-    safeTranscription.transcriptFinalAt,
+    transcription.transcriptFinalAt,
     input.recordingDurationMs,
     instrumentation,
-  );
-  Object.assign(result.diagnostics, anomaly);
+  ).catch((error: unknown) => { throw withEvidence(error, assessment, provenance); });
+  Object.assign(result.diagnostics, assessment, { transcriptionProvenance: provenance });
   return result;
 }
 

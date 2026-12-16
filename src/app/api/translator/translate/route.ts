@@ -36,6 +36,7 @@ import {
 } from "@/lib/translator/performanceHeaders";
 import { isUsableRecordedAudio } from "@/lib/translator/recordedAudio";
 import type { TranslatorAudioQualityMetrics } from "@/lib/translator/audioQuality";
+import type { TranscriptionProvenance, TranslatorProcessingAttempt } from "@/lib/translator/transcriptionProvenance";
 import type { TranscriptAnomalyMetrics } from "@/lib/translator/transcriptAnomaly";
 
 export const runtime = "nodejs";
@@ -67,13 +68,16 @@ function errorResponse(
   recognizedTranscript: string | null = null,
   correlationId: string | null = null,
   transcriptAnomaly: TranscriptAnomalyMetrics | null = null,
+  transcriptionProvenance: TranscriptionProvenance | null = null,
 ) {
   const response = NextResponse.json({
     error,
     code,
     ...(recognizedTranscript ? { recognizedTranscript } : {}),
     ...(transcriptAnomaly ? { transcriptAnomaly } : {}),
+    ...(transcriptionProvenance ? { transcriptionProvenance } : {}),
   }, { status });
+  response.headers.set("Cache-Control", "private, no-store");
   if (correlationId) response.headers.set(TRANSLATOR_CORRELATION_HEADER, correlationId);
   return response;
 }
@@ -115,6 +119,19 @@ function directionFromValues(
   return isAllowedDirection(direction) ? direction : null;
 }
 
+function measuredAudioQuality(silence: unknown, activity: unknown, clipping: unknown): TranslatorAudioQualityMetrics | null {
+  const ratio = (value: unknown) =>
+    typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1 ? value : null;
+  const silenceRatio = ratio(silence);
+  const speechActivityRatio = ratio(activity);
+  const clippingRatio = ratio(clipping);
+  if (silenceRatio === null && speechActivityRatio === null && clippingRatio === null) return null;
+  return {
+    source: "realtime_analyser", evidence: "measured",
+    rmsDbfs: null, peakDbfs: null, silenceRatio, speechActivityRatio, clippingRatio,
+  };
+}
+
 async function translationResponse(
   request: Request,
   timingContext: TranslationTimingContext,
@@ -127,7 +144,8 @@ async function translationResponse(
     audioBytes: number | null;
     normalizedMimeType: string | null;
     retryAttempt: number;
-    requestPhase: "primary" | "semantic_rescue";
+    requestPhase: TranslatorProcessingAttempt["phase"];
+    attemptId: string | null;
   },
 ) {
   let openAiStartedAt: string | null = null;
@@ -429,6 +447,8 @@ async function translationResponse(
   } catch (error) {
     if (request.signal.aborted) return new Response(null, { status: 499 });
     const code = getTranslatorPipelineErrorCode(error) ?? "translation_failed";
+    const anomaly = error instanceof TranslatorPipelineError ? error.transcriptAnomaly : null;
+    const provenance = error instanceof TranslatorPipelineError ? error.transcriptionProvenance : null;
     const recognizedTranscript = error instanceof TranslatorPipelineError
       ? error.recognizedTranscript
       : null;
@@ -439,14 +459,13 @@ async function translationResponse(
     console.error("[translator] request failed", {
       correlationId,
       apiCode: code,
-      stage: code === "transcription_failed" || code === "stt_transcript_implausible"
+      attemptId: requestMetadata.attemptId,
+      stage: code === "transcription_failed" || code === "stt_transcript_implausible" || code === "no_speech"
         ? "transcription" : "translation",
       httpStatus,
       audioBytes: requestMetadata.audioBytes,
       normalizedMimeType: requestMetadata.normalizedMimeType,
-      transcriptionModel: requestMetadata.audioBytes === null
-        ? null
-        : "gpt-4o-mini-transcribe",
+      transcriptionModel: provenance?.models.at(-1)?.requestedModel ?? null,
       upstreamHttpStatus: null,
       upstreamRequestId: null,
       retryAttempt: requestMetadata.retryAttempt,
@@ -461,7 +480,7 @@ async function translationResponse(
         "no_speech",
         "Es wurde keine Sprache erkannt. Bitte versuche es erneut.",
         null,
-        correlationId,
+        correlationId, anomaly, provenance,
       );
     }
     if (code === "unsupported_language") {
@@ -470,7 +489,7 @@ async function translationResponse(
         "unsupported_language",
         "Ich konnte die Sprache nicht sicher erkennen. Bitte sprich den Satz noch einmal.",
         recognizedTranscript,
-        correlationId,
+        correlationId, anomaly, provenance,
       );
     }
     if (code === "stt_transcript_implausible") {
@@ -480,7 +499,7 @@ async function translationResponse(
         "Ich konnte dich nicht zuverlässig verstehen. Bitte sprich den Satz noch einmal.",
         null,
         correlationId,
-        error instanceof TranslatorPipelineError ? error.transcriptAnomaly : null,
+        anomaly, provenance,
       );
     }
     if (code === "transcription_failed") {
@@ -489,7 +508,7 @@ async function translationResponse(
         "transcription_failed",
         "Die Aufnahme konnte nicht verarbeitet werden.",
         null,
-        correlationId,
+        correlationId, anomaly, provenance,
       );
     }
     if (code === "configuration") {
@@ -498,7 +517,7 @@ async function translationResponse(
         "service_unavailable",
         "Der Übersetzungsdienst ist nicht verfügbar.",
         null,
-        correlationId,
+        correlationId, anomaly, provenance,
       );
     }
     return errorResponse(
@@ -506,7 +525,7 @@ async function translationResponse(
       "translation_failed",
       "Die Übersetzung konnte nicht erstellt werden.",
       recognizedTranscript,
-      correlationId,
+      correlationId, anomaly, provenance,
     );
   }
 }
@@ -529,11 +548,12 @@ export async function POST(request: Request) {
     request.headers.get("X-Translator-Request-Attempt") ?? "0",
     10,
   ) || 0));
-  const requestPhase = request.headers.get("X-Translator-Request-Phase") ===
-    "semantic_rescue" ? "semantic_rescue" as const : "primary" as const;
+  const attemptId = validCorrelationId(request.headers.get("X-Translator-Attempt-Id"));
+  const phase = request.headers.get("X-Translator-Request-Phase");
+  const requestPhase = phase === "semantic_rescue" || phase === "quality_rescue" ? phase : "primary";
   timingContext.stages.start("auth");
   timingContext.stages.markPoint("authStarted");
-  const { response } = await requireUser({
+  const { response, user } = await requireUser({
     onClientPreparationStarted: () => {
       timingContext.stages.start("authClientPreparation");
     },
@@ -557,6 +577,13 @@ export async function POST(request: Request) {
       status: response.status,
       statusText: response.statusText,
       headers,
+    });
+  }
+
+  const expectedOwner = request.headers.get("X-Translator-Owner-Id");
+  if (expectedOwner && expectedOwner !== user?.id) {
+    return NextResponse.json({ code: "auth_required", authFailureType: "invalid_session" }, {
+      status: 401, headers: { "Cache-Control": "private, no-store" },
     });
   }
 
@@ -595,6 +622,9 @@ export async function POST(request: Request) {
         : "";
     const transcriptionMs = values?.transcriptionMs;
     const recordingDurationMs = values?.recordingDurationMs;
+    const audioQuality = measuredAudioQuality(
+      values?.audioSilenceRatio, values?.audioSpeechActivityRatio, values?.audioClippingRatio,
+    );
     const normalizedTranscriptionMs = typeof transcriptionMs === "number"
       ? Math.round(transcriptionMs)
       : transcriptionMs;
@@ -650,6 +680,7 @@ export async function POST(request: Request) {
           direction,
           transcriptionModel: LIVE_V2_CONFIG.transcriptionModel,
           transcriptionMs: normalizedTranscriptionMs as number,
+          audioQuality,
           recordingDurationMs:
             typeof recordingDurationMs === "number" &&
             Number.isFinite(recordingDurationMs) &&
@@ -661,7 +692,7 @@ export async function POST(request: Request) {
         instrumentation,
       );
       },
-      { audioBytes: null, normalizedMimeType: null, retryAttempt, requestPhase },
+      { audioBytes: null, normalizedMimeType: null, retryAttempt, requestPhase, attemptId },
     );
   }
 
@@ -686,17 +717,11 @@ export async function POST(request: Request) {
   const recordingDurationMs = finiteFormNumber(formData.get("recordingDurationMs"));
   const chunkCount = finiteFormNumber(formData.get("chunkCount"));
   const totalChunkBytes = finiteFormNumber(formData.get("totalChunkBytes"));
-  const silenceRatio = finiteFormNumber(formData.get("audioSilenceRatio"));
-  const speechActivityRatio = finiteFormNumber(formData.get("audioSpeechActivityRatio"));
-  const audioQuality: TranslatorAudioQualityMetrics | null =
-    silenceRatio !== null && silenceRatio <= 1 &&
-    speechActivityRatio !== null && speechActivityRatio <= 1
-      ? {
-          source: "realtime_analyser", evidence: "measured",
-          rmsDbfs: null, peakDbfs: null, clippingRatio: null,
-          silenceRatio, speechActivityRatio,
-        }
-      : null;
+  const audioQuality = measuredAudioQuality(
+    finiteFormNumber(formData.get("audioSilenceRatio")),
+    finiteFormNumber(formData.get("audioSpeechActivityRatio")),
+    finiteFormNumber(formData.get("audioClippingRatio")),
+  );
   const autoDirection = sourceValue === "auto" && targetValue === "auto";
   const sourceLanguage = parseLanguage(sourceValue);
   const targetLanguage = parseLanguage(targetValue);
@@ -794,7 +819,8 @@ export async function POST(request: Request) {
         timingContext.stages.markPoint("summaryEligibilityDecisionCompleted"),
     };
     return translateRecordedAudio(
-      { audio, format, direction, recordingDurationMs, audioQuality },
+      { audio, format, direction, recordingDurationMs, audioQuality, signal: request.signal,
+        requireClearTranscript: requestPhase === "quality_rescue" },
       gateway,
       instrumentation,
     );
@@ -804,6 +830,7 @@ export async function POST(request: Request) {
       normalizedMimeType: format.mimeType,
       retryAttempt,
       requestPhase,
+      attemptId,
     },
   );
 }

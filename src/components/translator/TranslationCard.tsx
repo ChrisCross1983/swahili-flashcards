@@ -92,6 +92,11 @@ export default function TranslationCard({
       </div>
 
       <p className="mt-3 text-sm font-semibold text-primary">{directionLabel}</p>
+      {entry.diagnostics?.transcriptionGuardStatus === "suspect" ? (
+        <p className="status-note status-warning mt-2" role="status">
+          Das Transkript kann unvollständig oder fehlerhaft sein. Bitte prüfe den erkannten Text.
+        </p>
+      ) : null}
 
       <div className="mt-4 border-b border-soft pb-4">
         <p className="text-xs font-semibold uppercase text-muted">

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/api/auth";
 import { createOpenAITranslatorGateway } from "@/lib/translator/server/openai";
+import { analyzeTranscriptAnomaly } from "@/lib/translator/transcriptAnomaly";
 import { TRANSLATION_MODEL } from "@/lib/translator/server/models";
 
 const MAX_TEXT_LENGTH = 5_000;
@@ -30,6 +31,10 @@ export async function POST(request: Request) {
     (sourceLanguage === "sw" && targetLanguage === "de");
   if (!text || text.length > MAX_TEXT_LENGTH || !validDirection) {
     return NextResponse.json({ code: "invalid_request" }, { status: 400 });
+  }
+
+  if (analyzeTranscriptAnomaly({ transcript: text, autoMode: true }).transcriptionGuardStatus === "blocked") {
+    return NextResponse.json({ code: "stt_transcript_implausible" }, { status: 422 });
   }
 
   try {

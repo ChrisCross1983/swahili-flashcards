@@ -10,6 +10,7 @@ export type SttRoutingDecision =
   | "audio_fallback_cold"
   | "audio_fallback_connection_loss"
   | "audio_rescue_semantic_failure"
+  | "audio_rescue_quality"
   | "audio_safe_mode_circuit_breaker"
   | "audio_safe_mode_feature_flag";
 

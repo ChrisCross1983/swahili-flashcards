@@ -32,6 +32,30 @@ describe("Safe-Audio transcript plausibility", () => {
     expect(check(transcript).transcriptAnomalyDetected).toBe(false);
   });
 
+  it("detects repeated phrases even with occasional word insertions", () => {
+    const text = Array.from({ length: 205 }, (_, i) =>
+      i % 4 === 0 || i % 7 === 0 ? "Twende sokoni leo asubuhi tena" : "Twende sokoni leo asubuhi").join(" ");
+    expect(check(text)).toMatchObject({
+      transcriptionGuardStatus: "blocked", transcriptAnomalyReason: "varied_phrase_loop",
+    });
+  });
+
+  it("flags a frequent same-script language switch for review only", () => {
+    const text = "Ich möchte heute einen Termin machen. Tafadhali nirudie habari zako kesho. " +
+      "Wir treffen uns aber nicht hier. Kwa hiyo asante sana kwa ujumbe wako.";
+    expect(check(text)).toMatchObject({
+      transcriptionGuardStatus: "suspect", transcriptAnomalyReason: "frequent_language_switches",
+    });
+  });
+
+  it("treats a provider-reported unsupported language as unusable without rewriting the text", () => {
+    expect(analyzeTranscriptAnomaly({
+      transcript: "Bonjour à toutes et à tous", autoMode: true, unsupportedDetectedLanguage: true,
+    })).toMatchObject({
+      transcriptionGuardStatus: "blocked", transcriptAnomalyReason: "unsupported_detected_language",
+    });
+  });
+
   it("ignores live-analyser silence for normal German and Kiswahili", () => {
     const audioQuality = {
       source: "realtime_analyser" as const,
