@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, copyFile, readFile, writeFile, rm, cp, symlink } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { createServer } from 'node:net';
 import { existsSync } from 'node:fs';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@supabase/ssr';
 import { waitHttp } from './sec01-health.mjs';
+import { localPort, prepareLocalApp, prepareSupabaseProject, readLocalSupabaseConfig, supabaseStartArgs } from './local-supabase.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const work = await mkdtemp(join(tmpdir(), 'swahili-sec01-'));
-const env = { ...process.env, HOME: work, SUPABASE_TELEMETRY_DISABLED: '1' };
+const env = { ...process.env, HOME: work, SUPABASE_TELEMETRY_DISABLED: '1', DO_NOT_TRACK: '1' };
 for (const name of Object.keys(env)) if (/^(SUPABASE_|NEXT_PUBLIC_SUPABASE_)/.test(name)) delete env[name];
 env.SUPABASE_TELEMETRY_DISABLED = '1';
 const desktopSocket = process.env.HOME && join(process.env.HOME, '.docker/run/docker.sock');
@@ -34,51 +34,19 @@ function command(bin, args, cwd = work, timeout = 300000) {
   }
   return result.stdout;
 }
-async function port() {
-  return new Promise((ok, fail) => {
-    const server = createServer();
-    server.once('error', fail);
-    server.listen(0, '127.0.0.1', () => { const p = server.address().port; server.close(() => ok(p)); });
-  });
-}
 function check(name, fn) { return Promise.resolve().then(fn).then(() => { passed++; checks.push(`PASS ${name}`); }); }
-function localUrl(value) {
-  const url = new URL(value);
-  assert.equal(url.protocol, 'http:');
-  assert.ok(['127.0.0.1', 'localhost'].includes(url.hostname));
-  return url.origin;
-}
 
 try {
   command(join(root, 'node_modules/.bin/vitest'), ['run', 'src/app/api/cards/media/route.test.ts', 'src/app/api/cards/media/mediaAuthorization.integration.test.ts', 'src/lib/server/cardMediaUrls.test.ts', 'src/lib/server/sec01Health.test.ts'], root, 120000);
   checks.push('PASS SEC-01 unit tests');
   passed++;
   command('supabase', ['init']);
-  const configPath = join(work, 'supabase/config.toml');
-  let config = await readFile(configPath, 'utf8');
-  config = config.replace(/^project_id = .*$/m, `project_id = "sec01-${process.pid}-${Date.now()}"`);
-  const ports = new Set();
-  config = await (async () => {
-    const matches = [...config.matchAll(/^port = (\d+)$/gm)];
-    for (const match of matches) { let p; do { p = await port(); } while (ports.has(p)); ports.add(p); config = config.replace(match[0], `port = ${p}`); }
-    return config;
-  })();
-  config = config.replace(/^enable_confirmations = true$/m, 'enable_confirmations = false');
-  config = config.replace(/^enabled = true$/m, 'enabled = true');
-  await writeFile(configPath, config);
-  const migrations = join(work, 'supabase/migrations');
-  await mkdir(migrations, { recursive: true });
-  await copyFile(join(root, 'supabase/local-bootstrap/20260816000000_core.sql'), join(migrations, '20260816000000_core.sql'));
-  const { readdir } = await import('node:fs/promises');
-  for (const file of (await readdir(join(root, 'supabase/migrations'))).filter(x => x.endsWith('.sql'))) await copyFile(join(root, 'supabase/migrations', file), join(migrations, file));
+  const { apiPort, ports } = await prepareSupabaseProject(root, work, `sec01-${process.pid}-${Date.now()}`);
   started = true;
-  command('supabase', ['start', '--workdir', work, '--exclude', 'studio,imgproxy,logflare,vector,realtime,mailpit,edge-runtime,postgres-meta,supavisor'], work, 600000);
-  const status = command('supabase', ['status', '--workdir', work, '-o', 'env']);
-  const vars = Object.fromEntries(status.split('\n').map(line => line.match(/^([A-Z_]+)="?(.*?)"?$/)).filter(Boolean).map(m => [m[1], m[2].replace(/"$/, '')]));
-  const api = localUrl(vars.API_URL);
-  const anon = vars.ANON_KEY;
-  const service = vars.SERVICE_ROLE_KEY;
-  assert.ok(anon && service);
+  command('supabase', [...supabaseStartArgs, '--workdir', work], work, 600000);
+  const { api, anon, service } = readLocalSupabaseConfig(
+    command('supabase', ['status', '--workdir', work, '-o', 'env']), apiPort,
+  );
   await waitHttp(`${api}/auth/v1/health`);
   const admin = createClient(api, service, { auth: { persistSession: false } });
   const ownerA = '00000000-0000-4000-8000-0000000000a1';
@@ -107,12 +75,9 @@ try {
     { id: cardLegacy, owner_key: ownerA, german_text: 'Test D', swahili_text: 'Test D', image_path: 'legacy-fixture.png', audio_path: `${ownerA}/fixture.wav` },
   ]); assert.ifError(cardsError);
 
-  const appDir = join(work, 'app');
-  await mkdir(appDir);
-  await cp(join(root, 'src'), join(appDir, 'src'), { recursive: true });
-  for (const file of ['package.json', 'tsconfig.json', 'next.config.ts', 'postcss.config.mjs']) await copyFile(join(root, file), join(appDir, file));
-  await symlink(join(root, 'node_modules'), join(appDir, 'node_modules'), 'dir');
-  const appPort = await port();
+  const appDir = await prepareLocalApp(root, work);
+  let appPort;
+  do { appPort = await localPort(); } while (ports.has(appPort));
   const appUrl = `http://127.0.0.1:${appPort}`;
   app = spawn(join(root, 'node_modules/.bin/next'), ['dev', '--webpack', '--hostname', '127.0.0.1', '--port', String(appPort)], {
     cwd: appDir, env: { ...env, NEXT_PUBLIC_SUPABASE_URL: api, NEXT_PUBLIC_SUPABASE_ANON_KEY: anon, SUPABASE_URL: api, SUPABASE_SERVICE_ROLE_KEY: service, SUPABASE_STORAGE_BUCKET: 'card-images', NEXT_TELEMETRY_DISABLED: '1' }, stdio: ['ignore', 'pipe', 'pipe'], detached: true,

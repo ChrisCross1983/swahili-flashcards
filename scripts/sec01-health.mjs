@@ -1,3 +1,5 @@
+import { setTimeout as delay } from "node:timers/promises";
+
 function safeServerDiagnosis(output) {
   const findings = [];
   if (/outside (the )?(filesystem|project) root|symlink.*outside/i.test(output)) findings.push('module symlink is outside the Next.js filesystem root');
@@ -11,21 +13,24 @@ function safeServerDiagnosis(output) {
 
 /**
  * @param {string} url
- * @param {{ timeout?: number, appProcess?: { exitCode: number | null, signalCode: string | null, startupError?: string, output?: string }, method?: string, expectedStatuses?: number[], fetchImpl?: typeof fetch }} [options]
+ * @param {{ timeout?: number, appProcess?: { exitCode: number | null, signalCode: string | null, startupError?: string, output?: string }, method?: string, expectedStatuses?: number[], fetchImpl?: typeof fetch, signal?: AbortSignal }} [options]
  */
-export async function waitHttp(url, { timeout = 120000, appProcess, method = 'GET', expectedStatuses = [200], fetchImpl = fetch } = {}) {
+export async function waitHttp(url, { timeout = 120000, appProcess, method = 'GET', expectedStatuses = [200], fetchImpl = fetch, signal } = {}) {
   const until = Date.now() + timeout;
   let lastNetworkError = 'no response';
   while (Date.now() < until) {
+    signal?.throwIfAborted();
     if (appProcess && (appProcess.exitCode !== null || appProcess.signalCode !== null || appProcess.startupError)) {
       throw new Error(`Local server exited before HTTP response (exit ${appProcess.exitCode ?? 'none'}, signal ${appProcess.signalCode ?? 'none'}, spawn ${appProcess.startupError ?? 'none'}): ${safeServerDiagnosis(appProcess.output ?? '')}`);
     }
     try {
+      const attemptSignal = AbortSignal.timeout(2000);
       const response = await fetchImpl(url, {
+        redirect: "error",
         method,
         headers: method === 'POST' ? { 'content-type': 'application/json' } : undefined,
         body: method === 'POST' ? JSON.stringify({ cardIds: [] }) : undefined,
-        signal: AbortSignal.timeout(2000),
+        signal: signal ? AbortSignal.any([signal, attemptSignal]) : attemptSignal,
       });
       if (expectedStatuses.includes(response.status)) return response.status;
       throw new Error(`Local server responded HTTP ${response.status} at ${new URL(url).pathname}; expected ${expectedStatuses.join('/')} (readiness only). ${safeServerDiagnosis(appProcess?.output ?? '')}`);
@@ -33,7 +38,7 @@ export async function waitHttp(url, { timeout = 120000, appProcess, method = 'GE
       if (error.message.startsWith('Local server responded HTTP')) throw error;
       lastNetworkError = error.cause?.code || error.code || error.name || 'network error';
     }
-    await new Promise(r => setTimeout(r, 500));
+    await delay(500, undefined, { signal });
   }
   throw new Error(`Local server unreachable at ${new URL(url).pathname} after ${timeout / 1000}s (${lastNetworkError}); ${safeServerDiagnosis(appProcess?.output ?? '')}`);
 }

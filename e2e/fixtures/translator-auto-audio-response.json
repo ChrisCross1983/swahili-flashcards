@@ -1,0 +1,15 @@
+{
+  "originalText": "Guten Morgen.",
+  "translatedText": "Habari za asubuhi.",
+  "sourceLanguage": "de",
+  "targetLanguage": "sw",
+  "diagnostics": {
+    "transcriptionModel": "gpt-4o-mini-transcribe",
+    "translationModel": "gpt-5.6-terra",
+    "transcriptionMs": 120,
+    "autoTranslateMs": 80,
+    "serverTranslationTotalMs": 210,
+    "transcriptionFallbackUsed": false,
+    "detectedLanguage": "de"
+  }
+}

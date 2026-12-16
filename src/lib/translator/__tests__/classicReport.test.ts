@@ -15,6 +15,7 @@ import {
 } from "@/lib/translator/speechQuality";
 import { createTranslatorDiagnosticEvent } from "@/lib/translator/diagnosticEvents";
 import type { TranslatorDiagnosticEvent } from "@/lib/translator/diagnosticEvents";
+import { RecordingStartDiagnosticsTracker } from "@/lib/translator/recordingStartDiagnostics";
 import type { SafeSttModelBenchmark } from "@/lib/translator/safeSttModelBenchmark";
 
 function diagnosticEvent(
@@ -1535,4 +1536,61 @@ it("exports an intentional discard without content, failure, recovery or health 
   });
   expect(withCleanupFailure.executiveSummary.overallHealth).toBe("degraded");
   expect(withCleanupFailure.turns).toEqual([]);
+});
+
+it.each([0, 1])("keeps discards before and after capture healthy with %i failed background connections", (connectionFailures) => {
+  const at = "2026-12-15T07:00:00.000Z";
+  const tracker = new RecordingStartDiagnosticsTracker({ isoNow: () => at });
+  const opening = {
+    recorderStatus: "starting",
+    microphoneAcquisitionState: "requesting_permission_or_device",
+    hasPendingAcquisition: true,
+    recordingStartInFlight: true,
+    captureGeneration: null,
+  };
+  const discardedStart = tracker.begin(opening);
+  tracker.mark(discardedStart, "microphone_acquisition_requested", opening);
+  tracker.complete(discardedStart, "discarded", {
+    ...opening,
+    recorderStatus: "idle",
+    microphoneAcquisitionState: "aborted",
+    hasPendingAcquisition: false,
+    recordingStartInFlight: false,
+  });
+  const restarted = tracker.begin(opening);
+  tracker.complete(restarted, "recording_started", {
+    ...opening,
+    recorderStatus: "recording",
+    microphoneAcquisitionState: "acquired",
+    hasPendingAcquisition: false,
+    recordingStartInFlight: false,
+    captureGeneration: 1,
+  });
+
+  const report = buildClassicTranslatorReport({
+    startedAt: at, userAgent: "Chrome", platform: "Mac",
+    currentMode: "auto", ttsSpeed: 1, entries: [], failedTurns: [],
+    recordingStartAttempts: tracker.getAttempts(),
+    activeRecordingStartAttempt: tracker.getActiveAttempt(),
+    recordingLifecycleEvents: [
+      { event: "recording_discarded", phase: "starting", at },
+      { event: "recording_discarded", phase: "recording", at },
+    ],
+    connectionFailures,
+  });
+
+  expect(report).toMatchObject({
+    totalTurns: 0,
+    connectionFailures,
+    recordingStartAttempts: 2,
+    recordingStartSuccesses: 1,
+    recordingStartOutcomeCounts: { discarded: 1, recording_started: 1 },
+    recordingStartFailures: 0,
+    preTurnIncidentCount: 0,
+    executiveSummary: { overallHealth: "healthy" },
+  });
+  expect(report.incidentTimeline.every((event) =>
+    event.eventKind === "info" && event.recoveryAction === "none"
+  )).toBe(true);
+  expect(report.keyFindings).not.toContain("pre_turn_failure");
 });

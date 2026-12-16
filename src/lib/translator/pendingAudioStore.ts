@@ -1,3 +1,4 @@
+import { isWebKitCaptureEnvironment } from "@/lib/translator/capturePolicy";
 import type { TranslationMode, TranslationRequestDirection } from "@/lib/translator/types";
 
 /**
@@ -24,11 +25,23 @@ export type PendingTranslatorAudio = {
 };
 
 type PendingAudioPatch = Partial<Pick<PendingTranslatorAudio, "status" | "retryAttempt" | "lastErrorCode">>;
+type PendingAudioUpdate = PendingAudioPatch & Pick<PendingTranslatorAudio, "updatedAt">;
+
+type StoredPendingAudio = PendingTranslatorAudio | (Omit<PendingTranslatorAudio, "blob"> & {
+  audioBytes: ArrayBuffer;
+  audioType: string;
+});
+
+function restoreRecording(recording: StoredPendingAudio): PendingTranslatorAudio {
+  if ("blob" in recording) return recording;
+  const { audioBytes, audioType, ...metadata } = recording;
+  return { ...metadata, blob: new Blob([audioBytes], { type: audioType }) };
+}
 
 export type PendingTranslatorAudioAdapter = {
   getAll: () => Promise<PendingTranslatorAudio[]>;
   put: (recording: PendingTranslatorAudio) => Promise<void>;
-  update: (turnId: string, change: (recording: PendingTranslatorAudio) => PendingTranslatorAudio | null) =>
+  update: (turnId: string, getPatch: () => PendingAudioUpdate | null) =>
     Promise<PendingTranslatorAudio | null>;
   delete: (turnId: string) => Promise<void>;
 };
@@ -70,9 +83,9 @@ export class PendingTranslatorAudioStore {
   }
 
   async update(turnId: string, patch: PendingAudioPatch) {
-    return this.adapter.update(turnId, (existing) => {
+    return this.adapter.update(turnId, () => {
       if (this.isDiscarded(turnId)) return null;
-      return { ...existing, ...patch, updatedAt: new Date(this.now()).toISOString() };
+      return { ...patch, updatedAt: new Date(this.now()).toISOString() };
     });
   }
 
@@ -127,35 +140,48 @@ function openDatabase() {
 
 export function createBrowserPendingTranslatorAudioStore() {
   if (typeof indexedDB === "undefined") return null;
+  // WebKit can reject Blob writes in ephemeral sessions. Convert before
+  // opening the transaction so it stays active during the actual write.
+  const storeBytes = typeof navigator !== "undefined" &&
+    isWebKitCaptureEnvironment(navigator.userAgent);
   const adapter: PendingTranslatorAudioAdapter = {
     async getAll() {
       const db = await openDatabase();
       try {
-        return await requestResult(db.transaction(STORE_NAME).objectStore(STORE_NAME).getAll());
+        const recordings: StoredPendingAudio[] = await requestResult(
+          db.transaction(STORE_NAME).objectStore(STORE_NAME).getAll(),
+        );
+        return recordings.map(restoreRecording);
       } finally { db.close(); }
     },
     async put(recording) {
+      const { blob, ...metadata } = recording;
+      const stored: StoredPendingAudio = storeBytes
+        ? { ...metadata, audioBytes: await blob.arrayBuffer(), audioType: blob.type }
+        : recording;
       const db = await openDatabase();
       try {
         const transaction = db.transaction(STORE_NAME, "readwrite");
-        transaction.objectStore(STORE_NAME).put(recording);
+        transaction.objectStore(STORE_NAME).put(stored);
         await transactionCompleted(transaction);
       } finally { db.close(); }
     },
-    async update(turnId, change) {
+    async update(turnId, getPatch) {
       const db = await openDatabase();
       try {
         const transaction = db.transaction(STORE_NAME, "readwrite");
         const store = transaction.objectStore(STORE_NAME);
-        const request = store.get(turnId) as IDBRequest<PendingTranslatorAudio | undefined>;
-        let updated: PendingTranslatorAudio | null = null;
+        const request = store.get(turnId) as IDBRequest<StoredPendingAudio | undefined>;
+        let updated: StoredPendingAudio | null = null;
         request.onsuccess = () => {
           if (!request.result) return;
-          updated = change(request.result);
-          if (updated) store.put(updated);
+          const patch = getPatch();
+          if (!patch) return;
+          updated = { ...request.result, ...patch };
+          store.put(updated);
         };
         await transactionCompleted(transaction);
-        return updated;
+        return updated ? restoreRecording(updated) : null;
       } finally { db.close(); }
     },
     async delete(turnId) {

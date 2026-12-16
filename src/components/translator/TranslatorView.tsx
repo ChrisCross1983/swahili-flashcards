@@ -1683,7 +1683,7 @@ export default function TranslatorView({
 
     const startAttempt = recordingStartTrackerRef.current.getActiveAttempt();
     if (startAttempt) {
-      recordingStartTrackerRef.current.complete(startAttempt.attemptId, "aborted", recordingStartSnapshot());
+      recordingStartTrackerRef.current.complete(startAttempt.attemptId, "discarded", recordingStartSnapshot());
     }
     consentByTurnRef.current.delete(turnId);
     sttRoutingByTurnRef.current.delete(turnId);

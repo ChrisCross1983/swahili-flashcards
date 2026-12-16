@@ -53,6 +53,7 @@ import {
 } from "@/lib/translator/sttRouting";
 import { detectCriticalFactCategories } from "@/lib/translator/essenceSummary";
 import {
+  isRecordingStartFailure,
   RECORDING_START_STUCK_THRESHOLD_MS,
   type RecordingStartAttempt,
 } from "@/lib/translator/recordingStartDiagnostics";
@@ -2056,7 +2057,7 @@ export function buildClassicTranslatorReport(input: {
   const recordingStartTimeouts = recordingStartAttempts.filter((attempt) =>
     attempt.outcome === "timeout");
   const recordingStartFailures = recordingStartAttempts.filter((attempt) =>
-    attempt.outcome !== null && attempt.outcome !== "recording_started");
+    isRecordingStartFailure(attempt.outcome));
   const activeRecordingStartStuck = Boolean(
     activeRecordingStartAttempt &&
     activeRecordingStartAttempt.ageMs >= RECORDING_START_STUCK_THRESHOLD_MS,
@@ -2112,14 +2113,14 @@ export function buildClassicTranslatorReport(input: {
       eventId: `recording-start-${attempt.attemptId}-${index}`,
       eventOrigin: "organic_runtime" as const,
       eventKind: event.phase === "timeout" ||
-        (event.phase === "cleanup_completed" && attempt.outcome !== "recording_started")
+        (event.phase === "cleanup_completed" && isRecordingStartFailure(attempt.outcome))
         ? "degradation" as const : "info" as const,
       stage: event.phase === "user_click" ? "recording_start_clicked" : event.phase,
       apiCode: event.phase === "timeout" ? "recording_start_timeout" : null,
       recoveryAction: event.phase === "timeout"
         ? "reset_to_idle" as const : "none" as const,
       recoverySucceeded: event.phase === "cleanup_completed" &&
-        attempt.outcome !== "recording_started" ? true : null,
+        isRecordingStartFailure(attempt.outcome) ? true : null,
       qaScenarioId: null,
     })),
   );

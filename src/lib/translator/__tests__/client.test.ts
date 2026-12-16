@@ -1,3 +1,4 @@
+import autoAudioResponse from "../../../../e2e/fixtures/translator-auto-audio-response.json";
 import { describe, expect, it, vi } from "vitest";
 import {
   createTranslationEntry,
@@ -133,19 +134,11 @@ describe("translator client", () => {
   });
 
   it("accepts a concrete detected direction for an AUTO request", async () => {
-    const autoResult = {
-      ...result,
-      diagnostics: {
-        ...result.diagnostics,
-        translationMs: undefined,
-        autoTranslateMs: 800,
-      },
-    };
     const fetcher = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
       const formData = init?.body as FormData;
       expect(formData.get("sourceLanguage")).toBe("auto");
       expect(formData.get("targetLanguage")).toBe("auto");
-      return Response.json(autoResult);
+      return Response.json(autoAudioResponse);
     });
 
     await expect(
@@ -154,13 +147,19 @@ describe("translator client", () => {
         { sourceLanguage: "auto", targetLanguage: "auto" },
         { fetcher },
       ),
-    ).resolves.toMatchObject({
-      sourceLanguage: "sw",
-      targetLanguage: "de",
-      diagnostics: {
-        autoTranslateMs: 800,
-      },
-    });
+    ).resolves.toMatchObject(autoAudioResponse);
+  });
+
+  it("rejects a successful AUTO HTTP response without required diagnostics", async () => {
+    const { originalText, translatedText, sourceLanguage, targetLanguage } = autoAudioResponse;
+    const fetcher = vi.fn(async () => Response.json({
+      originalText, translatedText, sourceLanguage, targetLanguage,
+    }));
+    await expect(requestAudioTranslation(
+      new Blob([new Uint8Array(256)], { type: "audio/webm" }),
+      { sourceLanguage: "auto", targetLanguage: "auto" },
+      { fetcher },
+    )).rejects.toMatchObject({ failure: { apiErrorCode: "invalid_translation_response" } });
   });
 
   it("maps API failures to the translator error state", async () => {

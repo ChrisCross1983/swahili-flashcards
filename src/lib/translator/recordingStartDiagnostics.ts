@@ -18,6 +18,7 @@ export type RecordingStartPhase =
 
 export type RecordingStartOutcome =
   | "recording_started"
+  | "discarded"
   | "timeout"
   | "permission_denied"
   | "device_unavailable"
@@ -25,6 +26,10 @@ export type RecordingStartOutcome =
   | "superseded"
   | "stale_completion"
   | "unknown_failure";
+
+export function isRecordingStartFailure(outcome: RecordingStartOutcome | null) {
+  return outcome !== null && outcome !== "recording_started" && outcome !== "discarded";
+}
 
 export type RecordingStartRecorderSnapshot = {
   recorderStatus: string;
