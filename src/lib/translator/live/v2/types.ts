@@ -62,6 +62,7 @@ export type LiveV2Turn = {
 };
 
 export type LiveV2SessionSummary = {
+  transcriptionIntegrityClassifier?: "commit-attribution-v2";
   transcriptionIntegrityEvents?: Record<string, number>;
   transcriptionQuality?: { unreviewedTurns: number; suspectTurns: number; blockedTurns: number };
   totalTurns: number;

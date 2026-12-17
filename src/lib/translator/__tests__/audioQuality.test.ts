@@ -15,6 +15,7 @@ describe("passive translator audio quality monitor", () => {
     vi.useFakeTimers();
     class FakeAudioContext {
       sampleRate = 48_000;
+      state = "running";
       createAnalyser() {
         return {
           fftSize: 0,
@@ -51,6 +52,9 @@ describe("passive translator audio quality monitor", () => {
       expect(metric).not.toBeNull();
       expect(Number.isFinite(metric)).toBe(true);
     }
+    expect(result.metrics.sampling).toEqual({
+      intervalMs: 200, windowCount: 1, sampleCount: 512, analyserSampleRateHz: 48_000, windowSpanMs: 0,
+    });
     expect(result.metrics.clippingRatio).toBeGreaterThanOrEqual(0);
     expect(result.metrics.clippingRatio).toBeLessThanOrEqual(1);
     expect(result.metrics.silenceRatio).toBeGreaterThanOrEqual(0);
@@ -72,6 +76,16 @@ describe("passive translator audio quality monitor", () => {
       source: "unavailable", evidence: "unavailable", rmsDbfs: null, peakDbfs: null,
       clippingRatio: null, silenceRatio: null, speechActivityRatio: null,
     });
+  });
+
+  it("preserves measured low activity even after successful transcription", () => {
+    const measured = {
+      ...UNAVAILABLE_AUDIO_QUALITY,
+      source: "realtime_analyser" as const,
+      evidence: "measured" as const,
+      rmsDbfs: -50, peakDbfs: -45, speechActivityRatio: 0, silenceRatio: 1, clippingRatio: 0,
+    };
+    expect(inferAudioSignalFromSuccessfulTranscription(measured)).toEqual(measured);
   });
 
   it("infers valid audio without fabricating RMS or silence metrics", () => {

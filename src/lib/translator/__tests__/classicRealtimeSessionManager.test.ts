@@ -27,6 +27,7 @@ function createHarness(options: {
   semanticFailureThreshold?: number;
   semanticCircuitBreakerTurns?: number;
   realtimeEnabled?: boolean;
+  pendingCommitPhase?: "awaiting_ack" | "awaiting_final";
 } = {}) {
   let monotonic = 0;
   let wall = Date.parse("2026-08-31T06:00:00.000Z");
@@ -78,6 +79,7 @@ function createHarness(options: {
           operations.push("commit");
           return transcript.promise;
         }),
+        getPendingCommitPhase: () => options.pendingCommitPhase ?? null,
         clearTurn: vi.fn(() => operations.push("clear")),
         setInputEnabled: vi.fn(async (enabled: boolean) => {
           operations.push(enabled ? "sender_on" : "sender_off");
@@ -235,6 +237,27 @@ describe("ClassicRealtimeSessionManager", () => {
       realtimeSemanticCircuitBreakerTrips: 0,
     });
     await harness.manager.abortTurn(first);
+  });
+
+  it.each([
+    ["awaiting_ack", "transcription_commit_ack_timeout"],
+    ["awaiting_final", "transcript_final_timeout"],
+  ] as const)("classifies the Classic timeout while %s", async (pendingCommitPhase, code) => {
+    vi.useFakeTimers();
+    const harness = createHarness({ pendingCommitPhase });
+    const cold = harness.manager.prepareTurn(harness.stream);
+    void harness.manager.recordingStarted(cold, harness.stream);
+    harness.transports[0].connection.resolve();
+    await flush();
+    await harness.manager.finishTurn(cold);
+    const warm = harness.manager.prepareTurn(harness.stream);
+    await harness.manager.recordingStarted(warm, harness.stream);
+    const result = harness.manager.finishTurn(warm);
+    await flush();
+    await vi.advanceTimersByTimeAsync(3_000);
+    await expect(result).resolves.toMatchObject({ ok: false, fallbackReason: "transcript_timeout" });
+    expect(harness.manager.getConnectionDiagnostics().transcriptionIntegrityEvents).toEqual({ [code]: 1 });
+    harness.manager.close();
   });
 
   it("warms in the background, then reuses one connection for turns two and three", async () => {

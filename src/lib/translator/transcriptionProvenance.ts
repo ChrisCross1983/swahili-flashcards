@@ -7,6 +7,13 @@ export type RealtimeCommitEvidence = {
   itemId: string;
   commitEventId: string;
   sessionReportedModel: string | null;
+  /** Browser control timestamps. They do not measure audio received by the provider. */
+  clientTiming?: {
+    inputEnabledAt: string | null;
+    inputDisabledAt: string | null;
+    commitSentAt: string;
+    commitAcknowledgedAt: string | null;
+  };
 };
 
 export function reportedTranscriptionModel(value: unknown): string | null {

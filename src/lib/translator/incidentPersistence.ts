@@ -1,3 +1,4 @@
+import type { TranslatorAudioQualityMetrics } from "./audioQuality";
 import { isWebKitCaptureEnvironment } from "./capturePolicy";
 import { translatorOwnerNamespace } from "./browserOwnerScope";
 
@@ -10,15 +11,7 @@ export type PersistedTranslatorIncidentAudio = {
   blob: Blob;
   durationMs: number | null;
   recognitionReviewStatus: "unreviewed" | "accepted" | "corrected" | null;
-  audioQualityMetrics: {
-    source: "realtime_analyser" | "decoded_blob" | "unavailable";
-    evidence?: "measured" | "inferred_from_valid_audio" | "unavailable";
-    rmsDbfs: number | null;
-    peakDbfs: number | null;
-    clippingRatio: number | null;
-    silenceRatio: number | null;
-    speechActivityRatio: number | null;
-  };
+  audioQualityMetrics: TranslatorAudioQualityMetrics;
 };
 
 export type PersistedTranslatorIncident = {

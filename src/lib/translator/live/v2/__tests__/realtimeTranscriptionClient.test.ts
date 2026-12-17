@@ -122,6 +122,99 @@ describe("RealtimeTranscriptionClientV2", () => {
     client.disconnect();
   });
 
+  it("attributes early deltas only after the commit acknowledges their item", async () => {
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(credentialResponse())
+      .mockResolvedValueOnce(sdpResponse(201, "req_success")));
+    const onDiagnosticEvent = vi.fn();
+    const onDelta = vi.fn();
+    const client = new RealtimeTranscriptionClientV2({ onDelta, onError: vi.fn(), onDiagnosticEvent });
+    await client.connect(new FakeStream() as unknown as MediaStream);
+    const channel = peers[0].channel;
+    const delta = (item_id: string, event_id: string) => channel.emit({
+      type: "conversation.item.input_audio_transcription.delta", item_id, event_id, delta: event_id,
+    });
+    client.clearTurn();
+    delta("one", "before-commit");
+    const result = client.finalizeTurn();
+    delta("one", "before-ack");
+    delta("one", "before-ack");
+    delta("foreign", "foreign-before-ack");
+    expect(onDelta).not.toHaveBeenCalled();
+    channel.emit({ type: "input_audio_buffer.committed", item_id: "one" });
+    expect(onDelta.mock.calls).toEqual([["before-ack"]]);
+    channel.emit({ type: "conversation.item.input_audio_transcription.completed", item_id: "one", transcript: "Final" });
+    await expect(result).resolves.toBe("Final");
+    delta("one", "late");
+    expect(onDiagnosticEvent.mock.calls.map(([event]) => event.errorCode).filter(Boolean)).toEqual([
+      "duplicate_transcription_delta",
+      "confirmed_precommit_delta",
+      "confirmed_preack_delta",
+      "unmatched_preack_delta",
+      "stale_transcription_event",
+    ]);
+    client.disconnect();
+  });
+
+  it("drops pre-commit hints on clear and never accepts an unassociated terminal event", async () => {
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(credentialResponse())
+      .mockResolvedValueOnce(sdpResponse(201, "req_success")));
+    const onDiagnosticEvent = vi.fn();
+    const onDelta = vi.fn();
+    const client = new RealtimeTranscriptionClientV2({ onDelta, onError: vi.fn(), onDiagnosticEvent });
+    await client.connect(new FakeStream() as unknown as MediaStream);
+    const channel = peers[0].channel;
+    channel.emit({
+      type: "conversation.item.input_audio_transcription.delta", item_id: "one", event_id: "discarded", delta: "Old",
+    });
+    channel.emit({
+      type: "conversation.item.input_audio_transcription.completed", item_id: "one", transcript: "Unassociated",
+    });
+    client.clearTurn();
+    const result = client.finalizeTurn();
+    channel.emit({ type: "input_audio_buffer.committed", item_id: "one" });
+    channel.emit({
+      type: "conversation.item.input_audio_transcription.completed", item_id: "one", transcript: "Current",
+    });
+    await expect(result).resolves.toBe("Current");
+    expect(onDelta).not.toHaveBeenCalled();
+    expect(onDiagnosticEvent.mock.calls.map(([event]) => event.errorCode).filter(Boolean)).toEqual([
+      "unassociated_transcription_terminal", "unconfirmed_delta_discarded",
+    ]);
+    client.disconnect();
+  });
+
+  it("keeps a buffered final out of the next waiter if delta delivery cancels its turn", async () => {
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(credentialResponse())
+      .mockResolvedValueOnce(sdpResponse(201, "req_success")));
+    const abort = new AbortController();
+    let next: Promise<string> | undefined;
+    const client = new RealtimeTranscriptionClientV2({
+      onError: vi.fn(),
+      onDelta: () => { abort.abort(); next = client.finalizeTurn(); },
+    });
+    await client.connect(new FakeStream() as unknown as MediaStream);
+    const channel = peers[0].channel;
+    const first = client.finalizeTurn(abort.signal);
+    const cancelled = expect(first).rejects.toMatchObject({ name: "AbortError" });
+    channel.emit({
+      type: "conversation.item.input_audio_transcription.delta", item_id: "one", event_id: "early", delta: "Partial",
+    });
+    channel.emit({
+      type: "conversation.item.input_audio_transcription.completed", item_id: "one", transcript: "Old",
+    });
+    channel.emit({ type: "input_audio_buffer.committed", item_id: "one" });
+    await cancelled;
+    channel.emit({ type: "input_audio_buffer.committed", item_id: "two", previous_item_id: "one" });
+    channel.emit({
+      type: "conversation.item.input_audio_transcription.completed", item_id: "two", transcript: "Current",
+    });
+    await expect(next).resolves.toBe("Current");
+    client.disconnect();
+  });
+
   async function connected() {
     vi.stubGlobal("fetch", vi.fn()
       .mockResolvedValueOnce(credentialResponse())
@@ -308,6 +401,12 @@ describe("RealtimeTranscriptionClientV2", () => {
     expect(client.getFinalizedItem()).toEqual({
       itemId: "one", commitEventId: JSON.parse(peers[0].channel.sent[0]).event_id,
       sessionReportedModel: "reported-model",
+      clientTiming: {
+        inputEnabledAt: null,
+        inputDisabledAt: null,
+        commitSentAt: expect.any(String),
+        commitAcknowledgedAt: expect.any(String),
+      },
     });
     client.clearTurn();
     expect(client.getFinalizedItem()).toBeNull();

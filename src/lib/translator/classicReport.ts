@@ -1965,7 +1965,7 @@ export function buildClassicTranslatorReport(input: {
       comparison?.rescue || turn.sameAudioBenchmark?.benchmarkStatus === "completed",
     );
     const audioAvailable = turn.audioBlobAvailable;
-    const signalQuality = learningSignalQuality({
+    const learningEvidenceQuality = learningSignalQuality({
       sameAudioComparisonAvailable,
       reviewStatus: turn.recognitionReviewStatus,
       audioAvailable,
@@ -1990,8 +1990,9 @@ export function buildClassicTranslatorReport(input: {
       sameAudioComparisonAvailable,
       userFeedbackAvailable: turn.feedbackRating !== null,
       consentSnapshot: turn.consentAtRecordingStart,
-      signalQuality,
-      benchmarkReadySameAudioSample: signalQuality === "high",
+      signalQuality: learningEvidenceQuality,
+      learningEvidenceQuality,
+      benchmarkReadySameAudioSample: learningEvidenceQuality === "high",
       criticalFactCategories: turn.originalText
         ? detectCriticalFactCategories(turn.originalText)
         : [],
@@ -2646,6 +2647,7 @@ export function buildClassicTranslatorReport(input: {
     },
     incidentTimeline,
     processingAttempts,
+    transcriptionIntegrityClassifier: "commit-attribution-v2",
     transcriptionIntegrityEvents: input.transcriptionIntegrityEvents ?? {},
     transcriptionQuality: {
       unreviewedTurns: turns.filter((turn) => turn.transcriptionLanguageReview === "unreviewed").length,

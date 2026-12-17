@@ -81,6 +81,10 @@ type TranscriptionEvent = {
 
 type TerminalTranscription = { transcript: string } | { error: Error };
 
+// Pre-commit deltas carry item hints only. Pending-commit text is bounded
+// and is never published before the acknowledgement identifies the item.
+const MAX_EARLY_DELTAS = 64;
+const MAX_DELTA_LENGTH = 1_024;
 const MAX_EARLY_ITEMS = 8;
 const MAX_EARLY_TRANSCRIPT_LENGTH = 64_000;
 const MAX_COMMITTED_ITEMS = 1_024;
@@ -189,9 +193,14 @@ export class RealtimeTranscriptionClientV2 {
   private lastCommittedItemId: string | null = null;
   private readonly committedItems = new Set<string>();
   private commitStateUncertain = false;
+  private readonly earlyDeltas = new Map<string, { itemId: string; text: string | null }>();
+  private inputEnabledAt: string | null = null;
+  private inputDisabledAt: string | null = null;
   private finalWaiter: {
     itemId: string | null;
     commitEventId: string;
+    commitSentAt: string;
+    commitAcknowledgedAt: string | null;
     early: Map<string, TerminalTranscription>;
     deltaEvents: Set<string>;
     unlisten: () => void;
@@ -490,6 +499,7 @@ export class RealtimeTranscriptionClientV2 {
       }, LIVE_V2_CONFIG.transcriptFinalTimeoutMs);
       this.finalWaiter = {
         resolve, reject, timeout, commitEventId, itemId: null,
+        commitSentAt: new Date().toISOString(), commitAcknowledgedAt: null,
         early: new Map(), deltaEvents: new Set(),
         unlisten: () => signal?.removeEventListener("abort", cancel),
       };
@@ -506,6 +516,7 @@ export class RealtimeTranscriptionClientV2 {
     const waiter = this.finalWaiter;
     if (!waiter) return;
     this.finalWaiter = null;
+    this.earlyDeltas.clear();
     clearTimeout(waiter.timeout);
     waiter.unlisten();
     if ("error" in result) {
@@ -517,19 +528,38 @@ export class RealtimeTranscriptionClientV2 {
         itemId: waiter.itemId,
         commitEventId: waiter.commitEventId,
         sessionReportedModel: this.sessionReportedModel,
+        clientTiming: {
+          inputEnabledAt: this.inputEnabledAt,
+          inputDisabledAt: this.inputDisabledAt,
+          commitSentAt: waiter.commitSentAt,
+          commitAcknowledgedAt: waiter.commitAcknowledgedAt,
+        },
       } : null;
       waiter.resolve(result.transcript);
     }
   }
 
   private cancelCommit(error: Error) {
+    this.discardEarlyDeltas();
     // An unacknowledged commit cannot be distinguished from the next one.
     if (this.finalWaiter && !this.finalWaiter.itemId) this.commitStateUncertain = true;
     this.settleCommit({ error });
   }
 
+  private discardEarlyDeltas() {
+    for (let count = 0; count < this.earlyDeltas.size; count++) {
+      this.integrityEvent("unconfirmed_delta_discarded");
+    }
+    this.earlyDeltas.clear();
+  }
+
   private integrityEvent(errorCode: string) {
     this.emitDiagnostic({ stage: "transcription_integrity", errorCode });
+  }
+
+  getPendingCommitPhase(): "awaiting_ack" | "awaiting_final" | null {
+    if (!this.finalWaiter) return null;
+    return this.finalWaiter.itemId ? "awaiting_final" : "awaiting_ack";
   }
 
   getFinalizedItem(): RealtimeCommitEvidence | null {
@@ -537,6 +567,8 @@ export class RealtimeTranscriptionClientV2 {
   }
 
   clearTurn() {
+    this.inputEnabledAt = null;
+    this.inputDisabledAt = null;
     this.finalizedItem = null;
     this.cancelCommit(new DOMException("Turn cleared", "AbortError"));
     if (!this.events || this.events.readyState !== "open") return;
@@ -561,12 +593,15 @@ export class RealtimeTranscriptionClientV2 {
       throw new Error("transcription_stale_generation");
     }
     if (enabled && sender.track === this.inputTrack) {
+      this.inputEnabledAt = new Date().toISOString();
       this.emitPeerState("input_enabled", "input_enable");
       return;
     }
     this.stateReasonContext = enabled ? "input_enable" : "input_disable";
     await sender.replaceTrack(enabled ? this.inputTrack : null);
     if (sender !== this.sender || !this.peer) throw new ConnectionCancelled();
+    if (enabled) this.inputEnabledAt = new Date().toISOString();
+    else this.inputDisabledAt = new Date().toISOString();
     this.emitPeerState("input_enabled", enabled ? "input_enable" : "input_disable");
     this.stateReasonContext = "steady_state";
   }
@@ -670,6 +705,9 @@ export class RealtimeTranscriptionClientV2 {
     this.commitStateUncertain = false;
     this.finalizedItem = null;
     this.sessionReportedModel = null;
+    this.earlyDeltas.clear();
+    this.inputEnabledAt = null;
+    this.inputDisabledAt = null;
     this.committedItems.clear();
     this.lastCommittedItemId = null;
     const peer = this.peer;
@@ -941,11 +979,30 @@ export class RealtimeTranscriptionClientV2 {
         return;
       }
       waiter.itemId = itemId;
+      waiter.commitAcknowledgedAt = new Date().toISOString();
       this.lastCommittedItemId = itemId;
       this.committedItems.add(itemId);
       const early = waiter.early.get(itemId);
       waiter.early.clear();
-      if (early) this.settleCommit(early);
+      const earlyDeltas = [...this.earlyDeltas];
+      this.earlyDeltas.clear();
+      for (const [eventId, candidate] of earlyDeltas) {
+        if (this.finalWaiter !== waiter) return;
+        if (candidate.itemId !== itemId) {
+          this.integrityEvent("unmatched_preack_delta");
+          continue;
+        }
+        waiter.deltaEvents.add(eventId);
+        if (candidate.text === null) this.integrityEvent("confirmed_precommit_delta");
+        else {
+          this.integrityEvent("confirmed_preack_delta");
+          if (this.finalWaiter === waiter) this.handlers.onDelta(candidate.text);
+        }
+      }
+      if (early && this.finalWaiter === waiter) {
+        this.integrityEvent("transcript" in early ? "confirmed_preack_final" : "confirmed_preack_terminal_error");
+        if (this.finalWaiter === waiter) this.settleCommit(early);
+      }
       return;
     }
     if (
@@ -958,26 +1015,40 @@ export class RealtimeTranscriptionClientV2 {
         return;
       }
       const delta = event.type === "conversation.item.input_audio_transcription.delta";
-      if (!waiter || (waiter.itemId !== itemId && this.committedItems.has(itemId))) {
+      if (waiter?.itemId !== itemId && this.committedItems.has(itemId)) {
         this.integrityEvent("stale_transcription_event");
         return;
       }
-      if (waiter.itemId && waiter.itemId !== itemId) {
+      if (waiter?.itemId && waiter.itemId !== itemId) {
         this.integrityEvent("foreign_transcription_item");
         return;
       }
       if (delta) {
-        // Partial text is only displayed once it belongs to a known item.
-        const eventId = typeof event.event_id === "string" && event.event_id.length <= 256
+        const eventId = typeof event.event_id === "string" && event.event_id.length > 0 && event.event_id.length <= 256
           ? event.event_id : null;
-        if (!waiter.itemId || !eventId || typeof event.delta !== "string") return;
-        if (waiter.deltaEvents.has(eventId)) {
+        if (!eventId || typeof event.delta !== "string" || !event.delta.length) {
+          this.integrityEvent("invalid_transcription_delta");
+          return;
+        }
+        if (waiter?.deltaEvents.has(eventId) || this.earlyDeltas.has(eventId)) {
           this.integrityEvent("duplicate_transcription_delta");
           return;
         }
-        if (waiter.deltaEvents.size >= 256 || event.delta.length > 1_024) return;
-        waiter.deltaEvents.add(eventId);
-        this.handlers.onDelta(event.delta);
+        if (event.delta.length > MAX_DELTA_LENGTH ||
+          (waiter?.itemId ? waiter.deltaEvents.size >= 256 : this.earlyDeltas.size >= MAX_EARLY_DELTAS)) {
+          this.integrityEvent("transcription_delta_limit");
+          return;
+        }
+        if (waiter?.itemId) {
+          waiter.deltaEvents.add(eventId);
+          this.handlers.onDelta(event.delta);
+        } else {
+          this.earlyDeltas.set(eventId, { itemId, text: waiter ? event.delta : null });
+        }
+        return;
+      }
+      if (!waiter) {
+        this.integrityEvent("unassociated_transcription_terminal");
         return;
       }
       const result: TerminalTranscription =

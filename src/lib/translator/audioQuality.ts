@@ -6,6 +6,14 @@ export type TranslatorAudioQualityMetrics = {
   clippingRatio: number | null;
   silenceRatio: number | null;
   speechActivityRatio: number | null;
+  /** Sparse browser analyser windows. Coverage does not imply continuous capture. */
+  sampling?: {
+    intervalMs: number;
+    windowCount: number;
+    sampleCount: number;
+    analyserSampleRateHz: number | null;
+    windowSpanMs: number;
+  };
 };
 
 export type TranslatorAudioCaptureMetadata = {
@@ -28,6 +36,7 @@ export const UNAVAILABLE_AUDIO_QUALITY: TranslatorAudioQualityMetrics = {
 
 // Deterministic PCM full-scale thresholds. Ratios are sample counts, not
 // estimates derived from a compressed Blob or its file size.
+const SAMPLING_INTERVAL_MS = 200;
 const CLIPPING_THRESHOLD = 0.99;
 const SILENCE_THRESHOLD = 0.01;
 const SPEECH_ACTIVITY_THRESHOLD = 0.02;
@@ -48,6 +57,10 @@ export class TranslatorAudioQualityMonitor {
   private sampleRate: number | null = null;
   private channelCount: number | null = null;
   private available = false;
+  private analyserSampleRateHz: number | null = null;
+  private windowCount = 0;
+  private firstWindowAt: number | null = null;
+  private lastWindowAt: number | null = null;
 
   start(stream: MediaStream) {
     try {
@@ -67,19 +80,29 @@ export class TranslatorAudioQualityMonitor {
       this.channelCount = Number.isFinite(settings?.channelCount)
         ? settings?.channelCount ?? null
         : null;
+      this.analyserSampleRateHz = Number.isFinite(context.sampleRate) && context.sampleRate > 0
+        ? context.sampleRate : null;
       this.context = context;
       const beginSampling = () => {
         if (this.context !== context || context.state === "closed") return;
         this.available = true;
         this.timer = setInterval(() => {
+          if (context.state !== "running") return;
           try {
             analyser.getFloatTimeDomainData(buffer);
+            const before = this.samples;
             this.observe(buffer);
+            if (this.samples > before) {
+              const sampledAt = performance.now();
+              this.firstWindowAt ??= sampledAt;
+              this.lastWindowAt = sampledAt;
+              this.windowCount++;
+            }
           } catch {
             this.available = false;
             this.stopTimer();
           }
-        }, 200);
+        }, SAMPLING_INTERVAL_MS);
       };
       if (context.state === "suspended") {
         void context.resume().then(beginSampling).catch(() => {
@@ -139,6 +162,14 @@ export class TranslatorAudioQualityMonitor {
         clippingRatio: rounded(this.clipped / this.samples),
         silenceRatio: rounded(this.silent / this.samples),
         speechActivityRatio: rounded(this.active / this.samples),
+        sampling: {
+          intervalMs: SAMPLING_INTERVAL_MS,
+          windowCount: this.windowCount,
+          sampleCount: this.samples,
+          analyserSampleRateHz: this.analyserSampleRateHz,
+          windowSpanMs: this.firstWindowAt === null || this.lastWindowAt === null
+            ? 0 : Math.round(this.lastWindowAt - this.firstWindowAt),
+        },
       },
     };
   }
@@ -152,9 +183,7 @@ export class TranslatorAudioQualityMonitor {
 export function inferAudioSignalFromSuccessfulTranscription(
   metrics: TranslatorAudioQualityMetrics,
 ): TranslatorAudioQualityMetrics {
-  if (metrics.evidence === "measured" &&
-      typeof metrics.speechActivityRatio === "number" &&
-      metrics.speechActivityRatio > 0) {
+  if (metrics.evidence === "measured") {
     return metrics;
   }
   return {

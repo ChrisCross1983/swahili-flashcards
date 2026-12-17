@@ -2064,7 +2064,7 @@ function OwnedTranslatorView({
             capture.metrics,
           );
           turnPerformance.setCaptureDiagnostics({
-            audioSignalObserved: true,
+            audioSignalObserved: capture.metrics.evidence !== "measured" || capture.metrics.peakDbfs !== null,
             audioSignalEvidence: capture.metrics.evidence,
           });
         }
@@ -2254,7 +2254,7 @@ function OwnedTranslatorView({
           updateEntryDiagnostics(
             entry,
             {
-              audioSignalObserved: true,
+              audioSignalObserved: capture.metrics.evidence !== "measured" || capture.metrics.peakDbfs !== null,
               audioSignalEvidence: capture.metrics.evidence,
             },
             "audioSignalInferred",

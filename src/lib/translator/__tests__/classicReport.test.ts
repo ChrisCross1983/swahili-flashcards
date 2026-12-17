@@ -350,6 +350,11 @@ describe("classic translator QA report", () => {
       startedAt: "2023-11-14T22:13:19.900Z", sessionId: "session",
       userAgent: "test", platform: "test", currentMode: "auto", ttsSpeed: 0.85,
       entries: [turn], failedTurns: [],
+      audioMetadataByTurn: new Map([[turn.id, {
+        audioMimeType: "audio/webm", audioSize: 1024,
+        audioQualityMetrics: { source: "realtime_analyser", evidence: "measured",
+          rmsDbfs: -13.7, peakDbfs: -2, clippingRatio: 0, silenceRatio: 0.1, speechActivityRatio: 0.9 },
+      }]]),
       transcriptionIntegrityEvents: { stale_transcription_event: 1 },
       processingAttempts: [{
         attemptId: "accepted-unreviewed", previousAttemptId: null, originalRecordingId: "recording-a",
@@ -363,6 +368,8 @@ describe("classic translator QA report", () => {
     expect(report.transcriptionIntegrityEvents).toEqual({ stale_transcription_event: 1 });
     expect(report.turns[0]).toMatchObject({
       transcriptionGuardStatus: "suspect", transcriptionLanguageReview: "unreviewed",
+      audioQualityMetrics: { rmsDbfs: -13.7 },
+      learningSignal: { signalQuality: "low", learningEvidenceQuality: "low" },
     });
   });
 

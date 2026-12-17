@@ -1,18 +1,12 @@
+import type { TranslatorAudioQualityMetrics } from "./audioQuality";
+
 export type DiagnosticAudioFile = {
   turnId: string;
   blob: Blob;
   consentEligible?: boolean;
   durationMs?: number | null;
   recognitionReviewStatus?: "unreviewed" | "accepted" | "corrected" | null;
-  audioQualityMetrics?: {
-    source: "realtime_analyser" | "decoded_blob" | "unavailable";
-    evidence?: "measured" | "inferred_from_valid_audio" | "unavailable";
-    rmsDbfs: number | null;
-    peakDbfs: number | null;
-    clippingRatio: number | null;
-    silenceRatio: number | null;
-    speechActivityRatio: number | null;
-  };
+  audioQualityMetrics?: TranslatorAudioQualityMetrics;
 };
 
 const encoder = new TextEncoder();

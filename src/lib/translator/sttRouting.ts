@@ -56,7 +56,9 @@ export type TranslatorLearningSignal = {
   sameAudioComparisonAvailable: boolean;
   userFeedbackAvailable: boolean;
   consentSnapshot: TranslatorConsentSnapshot | null;
+  /** Legacy export alias for learningEvidenceQuality. */
   signalQuality: TranslatorLearningSignalQuality;
+  learningEvidenceQuality: TranslatorLearningSignalQuality;
   benchmarkReadySameAudioSample: boolean;
   criticalFactCategories: CriticalFactCategory[];
   evidenceOrigin: "organic_runtime" | "qa_simulation";

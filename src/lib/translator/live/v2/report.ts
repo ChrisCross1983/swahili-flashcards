@@ -34,6 +34,7 @@ export function buildLiveV2Report(input: {
       ttsModel: LIVE_V2_CONFIG.ttsModel,
       ttsSpeed: input.ttsSpeed,
       realtimeRequestIds: [...input.realtimeRequestIds],
+      transcriptionIntegrityClassifier: "commit-attribution-v2",
       transcriptionIntegrityEvents: { ...input.transcriptionIntegrityEvents },
       transcriptionQuality: {
         unreviewedTurns: turns.filter((turn) => turn.status === "success").length,

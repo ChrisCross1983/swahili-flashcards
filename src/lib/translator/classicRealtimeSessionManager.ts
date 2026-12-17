@@ -68,6 +68,7 @@ export type ClassicRealtimeConnectionAttempt = {
 type RealtimeTransport = {
   connect: (stream: MediaStream, captureGeneration?: number) => Promise<void>;
   finalizeTurn: (signal?: AbortSignal) => Promise<string>;
+  getPendingCommitPhase?: () => "awaiting_ack" | "awaiting_final" | null;
   getFinalizedItem?: () => RealtimeCommitEvidence | null;
   clearTurn: () => void;
   setInputEnabled: (enabled: boolean, expectedGeneration?: number) => Promise<void>;
@@ -446,6 +447,11 @@ export class ClassicRealtimeSessionManager {
       return { ok: true, authoritativeTranscript: transcript, ...(realtimeCommit ? { realtimeCommit } : {}) };
     } catch (error) {
       this.assertActive(handle);
+      if (error instanceof Error && error.message === "classic_transcript_timeout") {
+        const phase = transport.getPendingCommitPhase?.();
+        if (phase === "awaiting_ack") this.countTranscriptionIntegrityEvent("transcription_commit_ack_timeout");
+        if (phase === "awaiting_final") this.countTranscriptionIntegrityEvent("transcript_final_timeout");
+      }
       const fallbackReason: ClassicTranscriptionFallbackReason =
         error instanceof Error && error.message === "classic_transcript_timeout"
           ? "transcript_timeout"
@@ -462,6 +468,10 @@ export class ClassicRealtimeSessionManager {
   }
 
   private readonly transcriptionIntegrityEvents: Record<string, number> = {};
+
+  private countTranscriptionIntegrityEvent(code: string) {
+    this.transcriptionIntegrityEvents[code] = (this.transcriptionIntegrityEvents[code] ?? 0) + 1;
+  }
 
   getConnectionDiagnostics() {
     const attempts = this.attempts.map((attempt) => {
@@ -786,8 +796,7 @@ export class ClassicRealtimeSessionManager {
   ) {
     if (!this.isCurrentGeneration(generation)) return;
     if (event.stage === "transcription_integrity" && event.errorCode) {
-      const code = event.errorCode;
-      this.transcriptionIntegrityEvents[code] = (this.transcriptionIntegrityEvents[code] ?? 0) + 1;
+      this.countTranscriptionIntegrityEvent(event.errorCode);
     }
     const at = event.at ?? this.isoNow();
     if (
