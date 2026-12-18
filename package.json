@@ -15,7 +15,9 @@
     "test:sec01": "node scripts/test-sec01.mjs",
     "test:production": "node scripts/production-smoke.mjs",
     "test:production:unit": "node --test scripts/production-smoke.test.mjs scripts/grade-text-lesson.test.mjs",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "benchmark:translator:stt": "node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types scripts/benchmark-translator-stt.mjs",
+    "test:benchmark:translator:stt": "node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --test scripts/translator-stt/benchmark.test.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.8.0",

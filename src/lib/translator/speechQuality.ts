@@ -1,3 +1,4 @@
+import { transcriptEdits } from "./transcriptEdits";
 import type { TranslatorAudioCaptureMetadata, TranslatorAudioQualityMetrics } from "@/lib/translator/audioQuality";
 import { UNAVAILABLE_AUDIO_QUALITY } from "@/lib/translator/audioQuality";
 import type { TranslatorConsentSnapshot } from "@/lib/translator/turnConsent";
@@ -81,22 +82,7 @@ export function wordErrorRate(candidate: string, groundTruth: string) {
   const reference = normalizeTranscriptForComparison(groundTruth).split(" ").filter(Boolean);
   const hypothesis = normalizeTranscriptForComparison(candidate).split(" ").filter(Boolean);
   if (reference.length === 0) return hypothesis.length === 0 ? 0 : 1;
-  const previous = Array.from({ length: hypothesis.length + 1 }, (_, index) => index);
-  for (let referenceIndex = 1; referenceIndex <= reference.length; referenceIndex += 1) {
-    const current = [referenceIndex];
-    for (let hypothesisIndex = 1; hypothesisIndex <= hypothesis.length; hypothesisIndex += 1) {
-      const substitutionCost = reference[referenceIndex - 1] === hypothesis[hypothesisIndex - 1]
-        ? 0
-        : 1;
-      current[hypothesisIndex] = Math.min(
-        previous[hypothesisIndex] + 1,
-        current[hypothesisIndex - 1] + 1,
-        previous[hypothesisIndex - 1] + substitutionCost,
-      );
-    }
-    previous.splice(0, previous.length, ...current);
-  }
-  return previous[hypothesis.length] / reference.length;
+  return transcriptEdits(reference, hypothesis).distance / reference.length;
 }
 
 function scoreComparison(

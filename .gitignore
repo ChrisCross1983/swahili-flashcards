@@ -48,3 +48,7 @@ supabase/.temp/
 /AP-01.2.patch
 
 /.tts-comparison/
+
+# Private Translator STT benchmark data and source exports
+/.translator-stt-benchmark/
+translator-diagnostic-*.zip
