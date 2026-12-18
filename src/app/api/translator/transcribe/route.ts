@@ -72,10 +72,11 @@ export async function POST(request: Request) {
   try {
     const result = await transcribeRecordedAudio(
       { audio, format, direction, ...(benchmarkModel ? { benchmarkModel } : {}) },
-      createOpenAITranslatorGateway(),
+      createOpenAITranslatorGateway(undefined, { signal: request.signal }),
     );
     return NextResponse.json(result);
   } catch (error) {
+    if (request.signal.aborted) return new Response(null, { status: 499 });
     const code = getTranslatorPipelineErrorCode(error);
     const benchmarkFailure = benchmarkModel
       ? code === "configuration"

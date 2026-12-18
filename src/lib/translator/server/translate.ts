@@ -12,7 +12,8 @@ import {
   getTranslatorPipelineErrorCode,
   TranslatorPipelineError,
 } from "@/lib/translator/server/errors";
-import { FALLBACK_TRANSCRIPTION_MODEL, PRIMARY_TRANSCRIPTION_MODEL, TRANSLATION_MODEL } from "@/lib/translator/server/models";
+import { TRANSLATION_MODEL } from "@/lib/translator/server/models";
+import { DEFAULT_UPLOAD_STT_POLICY, type UploadSttPolicy } from "@/lib/translator/server/sttPolicy";
 import {
   isEssenceSummaryEligible,
   validateEssenceSummary,
@@ -64,6 +65,7 @@ export type StructuredTranslationOutput = {
 };
 
 export type TranslatorAiGateway = {
+  uploadSttPolicy?: UploadSttPolicy;
   transcribe: (input: TranscriptionInput) => Promise<TranscriptionOutput>;
   autoTranslate: (
     text: string,
@@ -441,6 +443,7 @@ export async function translateRecordedAudio(
   instrumentation.onSttStarted?.();
   const prepared = await prepareAudio(input);
   input.signal?.throwIfAborted();
+  const uploadSttPolicy = gateway.uploadSttPolicy ?? DEFAULT_UPLOAD_STT_POLICY;
   const provenance: TranscriptionProvenance = {
     path: "audio_upload",
     uploadPayload: {
@@ -449,7 +452,7 @@ export async function translateRecordedAudio(
       sizeBytes: prepared.bytes.byteLength,
       mimeType: prepared.normalizedMimeType,
     },
-    models: [{ requestedModel: PRIMARY_TRANSCRIPTION_MODEL, providerReportedModel: null }],
+    models: [{ requestedModel: uploadSttPolicy.primary, providerReportedModel: null }],
     recoveryReason: null,
     recoveryOutcome: null,
   };
@@ -486,12 +489,12 @@ export async function translateRecordedAudio(
   if (assessment.transcriptionGuardStatus === "blocked" &&
     assessment.transcriptAnomalyReason !== "empty_transcript" &&
     !transcription.output.fallbackUsed &&
-    transcription.output.model === PRIMARY_TRANSCRIPTION_MODEL) {
+    transcription.output.model === uploadSttPolicy.primary) {
     requireClear = true;
     provenance.recoveryReason = "quality";
     provenance.blockedPrimaryReason = assessment.transcriptAnomalyReason ?? undefined;
     provenance.recoveryOutcome = "unresolved";
-    provenance.models.push({ requestedModel: FALLBACK_TRANSCRIPTION_MODEL, providerReportedModel: null });
+    provenance.models.push({ requestedModel: uploadSttPolicy.alternative, providerReportedModel: null });
     transcription = await runAudioTranscription({ ...prepared, qualityAlternative: true }, gateway)
       .catch(() => {
         input.signal?.throwIfAborted();

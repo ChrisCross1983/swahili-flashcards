@@ -90,7 +90,7 @@ export class SameAudioBenchmarkRunner {
       comparisonId: comparisonId(input.turnId),
       turnId: input.turnId,
       primaryEngine: input.primaryEngine,
-      secondaryEngine: "gpt-4o-mini-transcribe",
+      secondaryEngine: "unknown",
       primaryTranscript: input.primaryTranscript,
       secondaryTranscript: null,
       primaryCompletedAt: input.primaryCompletedAt,

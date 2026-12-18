@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { resolveUploadSttPolicy } from "@/lib/translator/server/sttPolicy";
 import { TranslatorPipelineError } from "@/lib/translator/server/errors";
 import {
   transcribeRecordedAudio,
@@ -104,6 +105,52 @@ describe("translator server pipeline", () => {
       transcriptionLanguageReview: "unreviewed",
       transcriptionProvenance: { recoveryReason: "quality", recoveryOutcome: "accepted_unreviewed" },
     });
+  });
+
+  it("reviews a blocked Preview upload using one distinct model and translates only its accepted result", async () => {
+    const gateway = createGateway();
+    gateway.uploadSttPolicy = resolveUploadSttPolicy({
+      VERCEL: "1", VERCEL_ENV: "preview", TRANSLATOR_STT_PREVIEW_PROFILE: "gpt-transcribe-upload",
+    });
+    const transcribe = vi.mocked(gateway.transcribe);
+    const primary = { requestedModel: "gpt-transcribe", providerReportedModel: "provider-gpt-snapshot" };
+    const alternative = { requestedModel: "gpt-4o-mini-transcribe", providerReportedModel: null };
+    transcribe.mockResolvedValueOnce({
+      text: "asante sana ".repeat(205), detectedLanguage: "sw", model: primary.requestedModel,
+      fallbackUsed: false, models: [primary],
+    }).mockResolvedValueOnce({
+      text: "Sitaki sukari kwenye chai yangu.", detectedLanguage: "sw", model: alternative.requestedModel,
+      fallbackUsed: true, models: [alternative],
+    });
+    const result = await translateRecordedAudio(input, gateway);
+    expect(result.diagnostics.transcriptionProvenance).toMatchObject({
+      recoveryReason: "quality", recoveryOutcome: "accepted_unreviewed", models: [primary, alternative],
+      uploadPayload: { sizeBytes: input.audio.size, sha256: expect.stringMatching(/^[a-f0-9]{64}$/) },
+    });
+    expect(transcribe).toHaveBeenCalledTimes(2);
+    expect(transcribe.mock.calls[0][0].bytes).toBe(transcribe.mock.calls[1][0].bytes);
+    expect(transcribe.mock.calls[1][0].qualityAlternative).toBe(true);
+    expect(gateway.translate).toHaveBeenCalledWith("Sitaki sukari kwenye chai yangu.", input.direction);
+    expect(gateway.translate).toHaveBeenCalledOnce();
+  });
+
+  it("does not start a third STT attempt when the technical fallback is itself blocked", async () => {
+    const gateway = createGateway();
+    gateway.uploadSttPolicy = resolveUploadSttPolicy({
+      VERCEL: "1", VERCEL_ENV: "preview", TRANSLATOR_STT_PREVIEW_PROFILE: "gpt-transcribe-upload",
+    });
+    vi.mocked(gateway.transcribe).mockResolvedValueOnce({
+      text: "asante sana ".repeat(205), detectedLanguage: "sw", model: "gpt-4o-mini-transcribe",
+      fallbackUsed: true, providerFallbackReason: "model_access",
+      models: [{ requestedModel: "gpt-transcribe", providerReportedModel: null },
+        { requestedModel: "gpt-4o-mini-transcribe", providerReportedModel: null }],
+    });
+    await expect(translateRecordedAudio(input, gateway)).rejects.toMatchObject({
+      code: "stt_transcript_implausible",
+      transcriptionProvenance: { recoveryReason: "provider_model_access", recoveryOutcome: "unresolved" },
+    });
+    expect(gateway.transcribe).toHaveBeenCalledOnce();
+    expect(gateway.translate).not.toHaveBeenCalled();
   });
 
   it("translates a short plausible primary after a long turn as unreviewed and suspect", async () => {

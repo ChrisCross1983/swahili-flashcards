@@ -53,6 +53,7 @@ import type {
   TranslationEntry,
 } from "@/lib/translator/types";
 import { TranslatorTurnPerformance } from "@/lib/translator/turnPerformance";
+import { REALTIME_TRANSCRIPTION_MODEL } from "@/lib/translator/server/models";
 import { RealtimeTranscriptionClientV2 } from "@/lib/translator/live/v2/realtimeTranscriptionClient";
 import {
   ClassicRealtimeSessionManager,
@@ -2072,11 +2073,14 @@ function OwnedTranslatorView({
       if (!semanticRescueSucceeded) {
         result.diagnostics.primaryTranscript = qualityRescueAttempted ? null : realtimeResult.ok
           ? realtimeResult.authoritativeTranscript
-          : result.originalText;
+          : result.diagnostics.transcriptionFallbackUsed ? null : result.originalText;
         result.diagnostics.primaryTranscriptionPath = usedAudioFallback
           ? "audio_upload_fallback"
           : "realtime";
-        result.diagnostics.primaryTranscriptionModel = qualityRescueAttempted ? "gpt-live-transcribe" : result.diagnostics.transcriptionModel;
+        result.diagnostics.primaryTranscriptionModel = qualityRescueAttempted
+          ? REALTIME_TRANSCRIPTION_MODEL
+          : result.diagnostics.transcriptionProvenance?.models[0]?.requestedModel ??
+            result.diagnostics.transcriptionModel;
       }
       turnPerformance.markTranslationCompleted();
       if (usedAudioFallback || semanticRescueSucceeded || qualityRescueAttempted) {
@@ -2115,7 +2119,7 @@ function OwnedTranslatorView({
             transcriptLength: context.primaryTranscript.length,
           },
           rescue: {
-            model: context.rescueModel ?? "gpt-4o-mini-transcribe",
+            model: context.rescueModel ?? "unknown",
             path: "audio_upload_fallback",
             transcript: allowLocalCandidateContent ? context.rescueTranscript : null,
             transcriptLength: context.rescueTranscript?.length ?? 0,
@@ -2284,7 +2288,7 @@ function OwnedTranslatorView({
           primaryTranscript: result.originalText,
           primaryCompletedAt: turnPerformance.getDiagnostics().transcriptFinalAt ??
             result.diagnostics.transcriptFinalAt ?? new Date().toISOString(),
-          primaryEngine: "gpt-live-transcribe",
+          primaryEngine: result.diagnostics.transcriptionModel,
           primaryRoute: "realtime" as const,
           fallbackDirection: direction,
           recordingDurationMs: turnPerformance.getDiagnostics().recordingDurationMs ?? null,
@@ -2479,7 +2483,7 @@ function OwnedTranslatorView({
               transcriptLength: failedRescueContext.primaryTranscript.length,
             },
             rescue: failedRescueContext.rescueTranscript === null ? null : {
-              model: failedRescueContext.rescueModel ?? "gpt-4o-mini-transcribe",
+              model: failedRescueContext.rescueModel ?? "unknown",
               path: "audio_upload_fallback",
               transcript: allowLocalCandidateContent
                 ? failedRescueContext.rescueTranscript : null,
@@ -2556,17 +2560,20 @@ function OwnedTranslatorView({
         }
         const turnId = activeTurnId;
         const finalizedConsent = finalizeTurnConsent(turnId);
+        const provenance = diagnostics.transcriptionProvenance;
+        const failurePath = provenance?.path === "audio_upload" ? "audio_upload_fallback"
+          : provenance?.path ?? diagnostics.transcriptionPath;
+        const failureModel = provenance?.models.at(-1)?.requestedModel ??
+          (failurePath === "realtime" ? REALTIME_TRANSCRIPTION_MODEL : null);
+        const reviewUsesRealtime = Boolean(failedRescueContext && !failedRescueContext.rescueTranscript);
         if (finalizedConsent && authoritativeTranscript) {
           const quality = createSpeechReviewCandidate({
             turnId,
             recognizedTranscript: authoritativeTranscript,
             sourceLanguage:
               direction.sourceLanguage === "auto" ? null : direction.sourceLanguage,
-            transcriptionModel:
-              diagnostics.transcriptionPath === "realtime"
-                ? "gpt-live-transcribe"
-                : "gpt-4o-mini-transcribe",
-            transcriptionPath: diagnostics.transcriptionPath ?? "realtime",
+            transcriptionModel: reviewUsesRealtime ? REALTIME_TRANSCRIPTION_MODEL : failureModel ?? "unknown",
+            transcriptionPath: reviewUsesRealtime ? "realtime" : failurePath ?? "realtime",
             consent: finalizedConsent,
           });
           if (quality) {
@@ -2611,10 +2618,7 @@ function OwnedTranslatorView({
                 : direction.targetLanguage,
             diagnostics,
             originalText: authoritativeTranscript,
-            transcriptionModel:
-              diagnostics.transcriptionPath === "realtime"
-                ? "gpt-live-transcribe"
-                : "gpt-4o-mini-transcribe",
+            transcriptionModel: failureModel,
             translationModel: "gpt-5.6-terra",
             ttsModel: speechModel,
             ttsSpeed: speechSpeed,

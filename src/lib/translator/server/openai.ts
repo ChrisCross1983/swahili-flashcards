@@ -6,11 +6,13 @@ import type { TranslationDirection } from "@/lib/translator/types";
 import { TranslatorPipelineError } from "@/lib/translator/server/errors";
 import {
   FALLBACK_TRANSCRIPTION_MODEL,
+  PREVIEW_UPLOAD_TRANSCRIPTION_MODEL,
   PRIMARY_TRANSCRIPTION_MODEL,
   type SafeSttModelBenchmarkCandidate,
   SPEECH_MODEL,
   TRANSLATION_MODEL,
 } from "@/lib/translator/server/models";
+import { resolveUploadSttPolicy } from "./sttPolicy";
 import {
   buildAutoInterpreterPrompt,
   buildInterpreterPrompt,
@@ -22,6 +24,7 @@ import {
 import type {
   AutoTranslationOutput,
   StructuredTranslationOutput,
+  TranscriptionInput,
   TranslatorAiGateway,
 } from "@/lib/translator/server/translate";
 
@@ -207,11 +210,20 @@ type TranscriptionModel =
   | typeof FALLBACK_TRANSCRIPTION_MODEL
   | SafeSttModelBenchmarkCandidate;
 
+function transcriptionRequestHints(model: TranscriptionModel, language: TranscriptionInput["language"]) {
+  // AUTO for the Preview candidate matches the unhinted Q3b upload.
+  if (model === PREVIEW_UPLOAD_TRANSCRIPTION_MODEL) return language ? { languages: [language] } : {};
+  if (language) return { language };
+  return model === FALLBACK_TRANSCRIPTION_MODEL
+    ? { response_format: "verbose_json" as const }
+    : { prompt: AUTO_TRANSCRIPTION_CONTEXT };
+}
+
 let sharedOpenAiClient: { apiKey: string; client: OpenAI } | null = null;
 
 function getSharedOpenAiClient(apiKey: string) {
   if (sharedOpenAiClient?.apiKey === apiKey) return sharedOpenAiClient.client;
-  const client = new OpenAI({ apiKey });
+  const client = new OpenAI({ apiKey, logLevel: "off" });
   sharedOpenAiClient = { apiKey, client };
   return client;
 }
@@ -240,11 +252,18 @@ export function createOpenAITranslatorGateway(
   }
 
   const client = getSharedOpenAiClient(apiKey);
+  const uploadSttPolicy = resolveUploadSttPolicy();
 
   return {
+    uploadSttPolicy,
     async transcribe(input) {
       options.signal?.throwIfAborted();
-      const requestOptions = { ...(options.signal ? { signal: options.signal } : {}), maxRetries: 0 };
+      const timeout = !input.benchmarkModel ? uploadSttPolicy.timeoutMs : null;
+      const requestOptions = {
+        ...(options.signal ? { signal: options.signal } : {}),
+        ...(timeout !== null ? { timeout } : {}),
+        maxRetries: 0,
+      };
       const reportedModel = (response: object) =>
         reportedTranscriptionModel("model" in response ? response.model : null);
       const file = await toFile(input.bytes, input.fileName, {
@@ -321,9 +340,8 @@ export function createOpenAITranslatorGateway(
         });
       };
 
-      const requestedModel = input.qualityAlternative
-        ? FALLBACK_TRANSCRIPTION_MODEL
-        : input.benchmarkModel ?? PRIMARY_TRANSCRIPTION_MODEL;
+      const requestedModel = input.benchmarkModel ??
+        (input.qualityAlternative ? uploadSttPolicy.alternative : uploadSttPolicy.primary);
       let fallbackReason: "model_access" | "transcription_error";
 
       async function run(model: TranscriptionModel, fallbackUsed: boolean) {
@@ -333,12 +351,7 @@ export function createOpenAITranslatorGateway(
         const response = await client.audio.transcriptions.create({
           file,
           model,
-          ...(input.language ? { language: input.language } : {}),
-          ...(model === FALLBACK_TRANSCRIPTION_MODEL && !input.language
-            ? { response_format: "verbose_json" as const }
-            : {}),
-          ...(!input.language && model !== FALLBACK_TRANSCRIPTION_MODEL
-            ? { prompt: AUTO_TRANSCRIPTION_CONTEXT } : {}),
+          ...transcriptionRequestHints(model, input.language),
         }, requestOptions);
         options.signal?.throwIfAborted();
         const rawLanguage = "language" in response && typeof response.language === "string"
@@ -357,7 +370,7 @@ export function createOpenAITranslatorGateway(
         };
       }
 
-      if (input.qualityAlternative) return run(requestedModel, true);
+      if (input.qualityAlternative && !input.benchmarkModel) return run(requestedModel, true);
       let primaryEvidence = { requestedModel, providerReportedModel: null as string | null };
       try {
         const primary = await run(requestedModel, false);
@@ -379,9 +392,9 @@ export function createOpenAITranslatorGateway(
         );
       }
 
-      logFallback(PRIMARY_TRANSCRIPTION_MODEL, FALLBACK_TRANSCRIPTION_MODEL, fallbackReason);
+      logFallback(requestedModel, uploadSttPolicy.alternative, fallbackReason);
       try {
-        const fallback = await run(FALLBACK_TRANSCRIPTION_MODEL, true);
+        const fallback = await run(uploadSttPolicy.alternative, true);
         return { ...fallback, providerFallbackReason: fallbackReason, models: [primaryEvidence, ...fallback.models] };
       } catch (error) {
         options.signal?.throwIfAborted();

@@ -72,6 +72,103 @@ describe("OpenAI translator diagnostics", () => {
     expect(FALLBACK_TRANSCRIPTION_MODEL).toBe("whisper-1");
   });
 
+  it.each([
+    { target: "production", vercel: "1", profile: "gpt-transcribe-upload" },
+    { target: "preview", vercel: "1", profile: undefined },
+    { target: "preview", vercel: "1", profile: "gpt-transcribe" },
+    { target: "preview", vercel: "1", profile: "gpt-transcribe-upload " },
+    { target: "preview", vercel: undefined, profile: "gpt-transcribe-upload" },
+    { target: undefined, vercel: "1", profile: "gpt-transcribe-upload" },
+  ])("keeps the baseline policy for $target / $vercel / $profile", async ({ target, vercel, profile }) => {
+    vi.stubEnv("VERCEL", vercel);
+    vi.stubEnv("VERCEL_ENV", target);
+    vi.stubEnv("TRANSLATOR_STT_PREVIEW_PROFILE", profile);
+    openAiMocks.transcriptionCreate.mockResolvedValue({ text: "Das ist ein Test." });
+    const gateway = createOpenAITranslatorGateway("server-test");
+    expect(gateway.uploadSttPolicy).toMatchObject({
+      primary: "gpt-4o-mini-transcribe", alternative: "whisper-1", timeoutMs: null,
+    });
+    await gateway.transcribe(transcriptionInput);
+    expect(openAiMocks.transcriptionCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ model: "gpt-4o-mini-transcribe", language: "de" }), { maxRetries: 0 },
+    );
+    expect(openAiMocks.transcriptionCreate).toHaveBeenCalledOnce();
+  });
+
+  describe("with the server-side Preview upload profile", () => {
+    function previewGateway(signal?: AbortSignal) {
+      vi.stubEnv("VERCEL", "1");
+      vi.stubEnv("VERCEL_ENV", "preview");
+      vi.stubEnv("TRANSLATOR_STT_PREVIEW_PROFILE", "gpt-transcribe-upload");
+      return createOpenAITranslatorGateway("server-test", { signal });
+    }
+
+    it("uses gpt-transcribe with the documented plural hint only in explicit mode", async () => {
+      openAiMocks.transcriptionCreate.mockResolvedValue({
+        text: "Tutakuja.", model: "provider-snapshot", languages: [{ code: "sw" }],
+      });
+      const gateway = previewGateway();
+      await expect(gateway.transcribe({ ...transcriptionInput, language: null })).resolves.toMatchObject({
+        model: "gpt-transcribe", fallbackUsed: false,
+        models: [{ requestedModel: "gpt-transcribe", providerReportedModel: "provider-snapshot" }],
+      });
+      const auto = openAiMocks.transcriptionCreate.mock.calls[0];
+      expect(auto[0]).toEqual({ file: expect.anything(), model: "gpt-transcribe" });
+      expect(auto[1]).toEqual({ maxRetries: 0, timeout: 25_000 });
+      await gateway.transcribe({ ...transcriptionInput, language: "sw" });
+      expect(openAiMocks.transcriptionCreate.mock.calls[1][0]).toEqual({
+        file: expect.anything(), model: "gpt-transcribe", languages: ["sw"],
+      });
+    });
+
+    it.each(["model_access", "transcription_error"])("uses only Mini after %s", async (reason) => {
+      openAiMocks.transcriptionCreate
+        .mockRejectedValueOnce(Object.assign(new Error("raw private upstream error"), {
+          status: reason === "model_access" ? 404 : 408,
+          code: reason === "model_access" ? "model_not_found" : undefined,
+        }))
+        .mockResolvedValueOnce({ text: "Das kostet zwei Schilling.", model: "provider-mini" });
+      const gateway = previewGateway();
+      const result = await gateway.transcribe(transcriptionInput);
+      expect(result).toMatchObject({
+        model: "gpt-4o-mini-transcribe", fallbackUsed: true, providerFallbackReason: reason,
+        models: [{ requestedModel: "gpt-transcribe", providerReportedModel: null },
+          { requestedModel: "gpt-4o-mini-transcribe", providerReportedModel: "provider-mini" }],
+      });
+      const [[primary, primaryOptions], [fallback, fallbackOptions]] = openAiMocks.transcriptionCreate.mock.calls;
+      expect(fallback.file).toBe(primary.file);
+      expect(fallback.language).toBe("de");
+      expect(fallback).not.toHaveProperty("languages");
+      expect(primaryOptions).toMatchObject({ timeout: 25_000, maxRetries: 0 });
+      expect(fallbackOptions).toEqual(primaryOptions);
+      expect(openAiMocks.transcriptionCreate).toHaveBeenCalledTimes(2);
+    });
+
+    it("bounds consecutive failures, preserves QA candidate isolation and stops on abort", async () => {
+      const gateway = previewGateway();
+      openAiMocks.transcriptionCreate.mockRejectedValue(new Error("private provider failure"));
+      await expect(gateway.transcribe(transcriptionInput)).rejects.toThrow();
+      expect(openAiMocks.transcriptionCreate.mock.calls.map(([r]) => r.model))
+        .toEqual(["gpt-transcribe", "gpt-4o-mini-transcribe"]);
+      openAiMocks.transcriptionCreate.mockClear();
+      await expect(gateway.transcribe({ ...transcriptionInput, benchmarkModel: "whisper-1" }))
+        .rejects.toMatchObject({ message: "benchmark_model_transcription_failed" });
+      expect(openAiMocks.transcriptionCreate).toHaveBeenCalledWith(
+        expect.objectContaining({ model: "whisper-1" }), { maxRetries: 0 },
+      );
+      expect(openAiMocks.transcriptionCreate).toHaveBeenCalledOnce();
+      openAiMocks.transcriptionCreate.mockClear();
+      const abort = new AbortController();
+      openAiMocks.transcriptionCreate.mockImplementationOnce(async () => {
+        abort.abort();
+        throw new Error("transport cancelled");
+      });
+      await expect(previewGateway(abort.signal).transcribe(transcriptionInput))
+        .rejects.toMatchObject({ name: "AbortError" });
+      expect(openAiMocks.transcriptionCreate).toHaveBeenCalledOnce();
+    });
+  });
+
   it("logs file metadata and only safe upstream error fields in development", async () => {
     vi.stubEnv("NODE_ENV", "development");
     vi.stubEnv("OPENAI_API_KEY", "configured-secret");

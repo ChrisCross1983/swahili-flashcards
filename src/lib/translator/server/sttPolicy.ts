@@ -1,0 +1,31 @@
+import {
+  FALLBACK_TRANSCRIPTION_MODEL,
+  PREVIEW_UPLOAD_TRANSCRIPTION_MODEL,
+  PRIMARY_TRANSCRIPTION_MODEL,
+} from "./models";
+
+export type UploadSttPolicy =
+  | { primary: typeof PRIMARY_TRANSCRIPTION_MODEL; alternative: typeof FALLBACK_TRANSCRIPTION_MODEL; timeoutMs: null }
+  | { primary: typeof PREVIEW_UPLOAD_TRANSCRIPTION_MODEL; alternative: typeof PRIMARY_TRANSCRIPTION_MODEL; timeoutMs: number };
+
+export const DEFAULT_UPLOAD_STT_POLICY = {
+  primary: PRIMARY_TRANSCRIPTION_MODEL,
+  alternative: FALLBACK_TRANSCRIPTION_MODEL,
+  timeoutMs: null,
+} as const satisfies UploadSttPolicy;
+
+const previewUploadSttPolicy = {
+  primary: PREVIEW_UPLOAD_TRANSCRIPTION_MODEL,
+  alternative: PRIMARY_TRANSCRIPTION_MODEL,
+  timeoutMs: 25_000,
+} as const satisfies UploadSttPolicy;
+
+export function resolveUploadSttPolicy(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): UploadSttPolicy {
+  if (env.VERCEL === "1" && env.VERCEL_ENV === "preview" &&
+      env.TRANSLATOR_STT_PREVIEW_PROFILE === "gpt-transcribe-upload") {
+    return previewUploadSttPolicy;
+  }
+  return DEFAULT_UPLOAD_STT_POLICY;
+}

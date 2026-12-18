@@ -267,7 +267,7 @@ export async function requestClassicTranslation(
       input.signal.throwIfAborted();
       const context: SemanticRescueContext = {
         primaryTranscript: input.realtimeResult.authoritativeTranscript,
-        primaryModel: "gpt-live-transcribe",
+        primaryModel: LIVE_V2_CONFIG.transcriptionModel,
         rescueTranscript: rescueResult.originalText,
         rescueModel: rescueResult.diagnostics.transcriptionModel,
         primaryFailure: primaryError.failure,
@@ -306,9 +306,10 @@ export async function requestClassicTranslation(
       input.signal.throwIfAborted();
       notify(input.onSemanticRescueFailed, {
         primaryTranscript: input.realtimeResult.authoritativeTranscript,
-        primaryModel: "gpt-live-transcribe",
+        primaryModel: LIVE_V2_CONFIG.transcriptionModel,
         rescueTranscript: rescueError instanceof TranslatorClientError ? rescueError.recognizedTranscript : null,
-        rescueModel: "gpt-4o-mini-transcribe",
+        rescueModel: rescueError instanceof TranslatorClientError
+          ? rescueError.transcriptionProvenance?.models.at(-1)?.requestedModel ?? null : null,
         primaryFailure: primaryError.failure,
         rescueFailure: rescueError instanceof TranslatorOperationError ? rescueError.failure : null,
         primaryFailureToRescueStartMs: Math.max(0, rescueStartedAt - primaryFailedAt),

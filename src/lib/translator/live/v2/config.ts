@@ -1,9 +1,10 @@
+import { REALTIME_TRANSCRIPTION_MODEL } from "@/lib/translator/server/models";
 import { speechModel } from "@/lib/translator/speechConfig";
 import { LIVE_AUDIO_CONSTRAINTS, LIVE_TURN_SILENCE_MS } from "../config";
 
 export const LIVE_V2_CONFIG = {
   pipelineVersion: "v2",
-  transcriptionModel: "gpt-live-transcribe",
+  transcriptionModel: REALTIME_TRANSCRIPTION_MODEL,
   translationModel: "gpt-5.6-terra",
   ttsModel: speechModel,
   realtimeCallsEndpoint: "https://api.openai.com/v1/realtime/calls",

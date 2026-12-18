@@ -252,6 +252,22 @@ describe("RealtimeTranscriptionClientV2", () => {
     client.disconnect();
   });
 
+  it("finalizes without any deltas and ignores repeated finals across two warm commits", async () => {
+    const { client, commit, complete } = await connected();
+    const first = client.finalizeTurn();
+    complete("first", "First final");
+    commit("first");
+    await expect(first).resolves.toBe("First final");
+    const second = client.finalizeTurn();
+    commit("second");
+    complete("first", "Repeated final");
+    complete("other", "Foreign final");
+    complete("second", "Second final");
+    complete("second", "Repeated second final");
+    await expect(second).resolves.toBe("Second final");
+    client.disconnect();
+  });
+
   it("fails closed if a buffered item has conflicting terminal events before its ack", async () => {
     const { client, commit, complete, fail } = await connected();
     const result = client.finalizeTurn();
