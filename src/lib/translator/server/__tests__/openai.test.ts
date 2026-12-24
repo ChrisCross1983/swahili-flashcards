@@ -67,6 +67,35 @@ describe("OpenAI translator diagnostics", () => {
     openAiMocks.clientConstruct.mockClear();
   });
 
+  it("keeps benchmark prompts scoped to a gateway and sends only the current turn", async () => {
+    const direction = { sourceLanguage: "sw", targetLanguage: "de" } as const;
+    const signal = new AbortController().signal;
+    const response = { output_text: "Um zehn Uhr.", model: "provider-snapshot" };
+    openAiMocks.responseCreate.mockResolvedValue(response);
+    const onResponse = vi.fn();
+    const experimental = createOpenAITranslatorGateway("server-test", {
+      signal,
+      benchmark: { instructions: (baseline) => baseline + "\nBenchmark marker", onResponse },
+    });
+    await experimental.translate("Saa nne asubuhi.", direction);
+    await experimental.translate("Saa tano asubuhi.", direction);
+    await createOpenAITranslatorGateway("server-test", { signal }).translate("Saa tano asubuhi.", direction);
+
+    const [[first, firstOptions], [second], [product, productOptions]] = openAiMocks.responseCreate.mock.calls;
+    expect(first.input).toBe("Saa nne asubuhi.");
+    expect(second.input).toBe(product.input);
+    expect(second).not.toHaveProperty("previous_response_id");
+    expect(second).not.toHaveProperty("conversation");
+    expect(second.instructions).toBe(product.instructions + "\nBenchmark marker");
+    expect(second.model).toBe(product.model);
+    expect(second.store).toBe(false);
+    expect(product).not.toHaveProperty("store");
+    expect(firstOptions).toEqual({ signal, maxRetries: 0 });
+    expect(productOptions).toEqual({ signal });
+    expect(onResponse).toHaveBeenCalledTimes(2);
+    expect(onResponse).toHaveBeenCalledWith(response);
+  });
+
   it("uses the accessible model directly with one Whisper fallback", () => {
     expect(PRIMARY_TRANSCRIPTION_MODEL).toBe("gpt-4o-mini-transcribe");
     expect(FALLBACK_TRANSCRIPTION_MODEL).toBe("whisper-1");

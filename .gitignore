@@ -52,3 +52,5 @@ supabase/.temp/
 # Private Translator STT benchmark data and source exports
 /.translator-stt-benchmark/
 translator-diagnostic-*.zip
+
+/.translator-text-benchmark/

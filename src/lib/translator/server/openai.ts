@@ -228,6 +228,12 @@ function getSharedOpenAiClient(apiKey: string) {
   return client;
 }
 
+type TranslationBenchmarkOptions = {
+  instructions: (baseline: string) => string;
+  onResponse: (response: OpenAI.Responses.Response) => void;
+  fetch?: typeof fetch;
+};
+
 type TranslationGatewayInstrumentation = {
   signal?: AbortSignal;
   onPromptPreparationStarted?: () => void;
@@ -238,6 +244,7 @@ type TranslationGatewayInstrumentation = {
   onTranslationDispatchStarted?: () => void;
   onTranslationDispatched?: () => void;
   onTranslationCompleted?: () => void;
+  benchmark?: TranslationBenchmarkOptions;
 };
 
 export function createOpenAITranslatorGateway(
@@ -251,7 +258,16 @@ export function createOpenAITranslatorGateway(
     );
   }
 
-  const client = getSharedOpenAiClient(apiKey);
+  if (options.benchmark && !options.signal) throw new Error("Benchmark requires an abort signal");
+  const client = options.benchmark?.fetch
+    ? new OpenAI({
+        apiKey,
+        baseURL: "https://api.openai.com/v1",
+        fetch: options.benchmark.fetch,
+        logLevel: "off",
+        maxRetries: 0,
+      })
+    : getSharedOpenAiClient(apiKey);
   const uploadSttPolicy = resolveUploadSttPolicy();
 
   return {
@@ -408,7 +424,8 @@ export function createOpenAITranslatorGateway(
         options.signal?.throwIfAborted();
         const summaryEligible = translationOptions?.summaryEligible === true;
         options.onPromptPreparationStarted?.();
-        const instructions = buildAutoInterpreterPrompt(summaryEligible);
+        const baseline = buildAutoInterpreterPrompt(summaryEligible);
+        const instructions = options.benchmark?.instructions(baseline) ?? baseline;
         options.onPromptPreparationCompleted?.();
         options.onSchemaPreparationStarted?.();
         const responseTextFormat = summaryEligible
@@ -417,6 +434,7 @@ export function createOpenAITranslatorGateway(
         options.onSchemaPreparationCompleted?.();
         const params = {
           model: TRANSLATION_MODEL,
+          ...(options.benchmark ? { store: false } : {}),
           reasoning: { effort: "none" },
           instructions,
           input: text,
@@ -428,7 +446,7 @@ export function createOpenAITranslatorGateway(
         const request = options.signal
           ? client.responses.parse<typeof params, AutoTranslationOutput>(
               params,
-              { signal: options.signal },
+              { signal: options.signal, ...(options.benchmark ? { maxRetries: 0 } : {}) },
             )
           : client.responses.parse<typeof params, AutoTranslationOutput>(
               params,
@@ -436,6 +454,7 @@ export function createOpenAITranslatorGateway(
         options.onTranslationDispatched?.();
         const response = await request;
         options.onTranslationCompleted?.();
+        options.benchmark?.onResponse(response);
         if (process.env.NODE_ENV === "development") {
           console.info("[translator][auto translation debug]", {
             model: TRANSLATION_MODEL,
@@ -470,10 +489,12 @@ export function createOpenAITranslatorGateway(
       try {
         options.signal?.throwIfAborted();
         options.onPromptPreparationStarted?.();
-        const instructions = buildInterpreterPrompt(direction);
+        const baseline = buildInterpreterPrompt(direction);
+        const instructions = options.benchmark?.instructions(baseline) ?? baseline;
         options.onPromptPreparationCompleted?.();
         const params = {
           model: TRANSLATION_MODEL,
+          ...(options.benchmark ? { store: false } : {}),
           reasoning: { effort: "none" },
           instructions,
           input: text,
@@ -482,11 +503,12 @@ export function createOpenAITranslatorGateway(
         options.onTranslationRequestStarted?.();
         options.onTranslationDispatchStarted?.();
         const request = options.signal
-          ? client.responses.create(params, { signal: options.signal })
+          ? client.responses.create(params, { signal: options.signal, ...(options.benchmark ? { maxRetries: 0 } : {}) })
           : client.responses.create(params);
         options.onTranslationDispatched?.();
         const response = await request;
         options.onTranslationCompleted?.();
+        options.benchmark?.onResponse(response);
         if (process.env.NODE_ENV === "development") {
           console.info("[translator][translation debug]", {
             model: TRANSLATION_MODEL,
@@ -520,11 +542,13 @@ export function createOpenAITranslatorGateway(
       try {
         options.signal?.throwIfAborted();
         options.onPromptPreparationStarted?.();
-        const instructions = buildInterpreterPrompt(direction, true);
+        const baseline = buildInterpreterPrompt(direction, true);
+        const instructions = options.benchmark?.instructions(baseline) ?? baseline;
         options.onPromptPreparationCompleted?.();
         options.onSchemaPreparationStarted?.();
         const params = {
           model: TRANSLATION_MODEL,
+          ...(options.benchmark ? { store: false } : {}),
           reasoning: { effort: "none" },
           instructions,
           input: text,
@@ -537,12 +561,13 @@ export function createOpenAITranslatorGateway(
         const request = options.signal
           ? client.responses.parse<typeof params, StructuredTranslationOutput>(
               params,
-              { signal: options.signal },
+              { signal: options.signal, ...(options.benchmark ? { maxRetries: 0 } : {}) },
             )
           : client.responses.parse<typeof params, StructuredTranslationOutput>(params);
         options.onTranslationDispatched?.();
         const response = await request;
         options.onTranslationCompleted?.();
+        options.benchmark?.onResponse(response);
         const parsed = response.output_parsed as unknown;
         if (
           parsed &&

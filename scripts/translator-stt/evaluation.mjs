@@ -103,7 +103,7 @@ function sum(items, field) {
   return items.reduce((total, item) => total + item[field], 0);
 }
 
-function timing(values) {
+export function timing(values) {
   if (!values.length) return null;
   const sorted = values.slice().sort((a, b) => a - b);
   return { count: values.length,

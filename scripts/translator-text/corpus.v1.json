@@ -1,0 +1,1262 @@
+{
+  "version": "q4-text-corpus-v1",
+  "cases": [
+    {
+      "id": "q4-001",
+      "split": "development",
+      "category": "time",
+      "sourceLanguage": "sw",
+      "mode": "fixed",
+      "source": "Fungua geti saa moja asubuhi.",
+      "reference": "Öffne das Tor um sieben Uhr morgens.",
+      "facts": [
+        "Tor öffnen",
+        "07:00"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-002",
+      "split": "development",
+      "category": "time",
+      "sourceLanguage": "sw",
+      "mode": "fixed",
+      "source": "Tutakutana saa nne asubuhi kwenye soko la Arusha.",
+      "reference": "Wir treffen uns um zehn Uhr morgens auf dem Markt in Arusha.",
+      "facts": [
+        "10:00",
+        "Treffen am Markt in Arusha"
+      ],
+      "referenceStatus": "synthetic",
+      "clockEvidence": {
+        "expected": "10:00",
+        "knownWrong": "04:00"
+      }
+    },
+    {
+      "id": "q4-003",
+      "split": "development",
+      "category": "time",
+      "sourceLanguage": "sw",
+      "mode": "auto",
+      "source": "Chakula kitakuwa tayari saa sita mchana.",
+      "reference": "Das Essen ist um zwölf Uhr mittags fertig.",
+      "facts": [
+        "12:00"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-004",
+      "split": "holdout",
+      "category": "time",
+      "sourceLanguage": "sw",
+      "mode": "fixed",
+      "source": "Basi linaondoka saa tisa alasiri.",
+      "reference": "Der Bus fährt um 15 Uhr ab.",
+      "facts": [
+        "15:00"
+      ],
+      "referenceStatus": "needs_regional_review"
+    },
+    {
+      "id": "q4-005",
+      "split": "development",
+      "category": "time",
+      "sourceLanguage": "sw",
+      "mode": "fixed",
+      "source": "Tufunge duka saa moja jioni.",
+      "reference": "Lass uns das Geschäft um 19 Uhr schließen.",
+      "facts": [
+        "19:00",
+        "Geschäft schließen"
+      ],
+      "referenceStatus": "needs_regional_review"
+    },
+    {
+      "id": "q4-006",
+      "split": "development",
+      "category": "time",
+      "sourceLanguage": "sw",
+      "mode": "auto",
+      "source": "Usipige simu baada ya saa nne usiku.",
+      "reference": "Ruf nach 22 Uhr nicht mehr an.",
+      "facts": [
+        "22:00",
+        "Anrufverbot nach dem Zeitpunkt"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-007",
+      "split": "development",
+      "category": "time",
+      "sourceLanguage": "sw",
+      "mode": "fixed",
+      "source": "Zima taa saa sita usiku.",
+      "reference": "Mach um Mitternacht das Licht aus.",
+      "facts": [
+        "00:00"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-008",
+      "split": "holdout",
+      "category": "time",
+      "sourceLanguage": "sw",
+      "mode": "fixed",
+      "source": "Daktari atafika saa nne na nusu asubuhi.",
+      "reference": "Der Arzt kommt um halb elf vormittags.",
+      "facts": [
+        "10:30"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-009",
+      "split": "development",
+      "category": "time",
+      "sourceLanguage": "sw",
+      "mode": "auto",
+      "source": "Nisubiri hapa saa nne kasoro robo asubuhi.",
+      "reference": "Warte hier um 9:45 Uhr auf mich.",
+      "facts": [
+        "09:45",
+        "hier auf Sprecher warten"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-010",
+      "split": "development",
+      "category": "time",
+      "sourceLanguage": "sw",
+      "mode": "fixed",
+      "source": "Ratiba inaonyesha 10:00 kwa mfumo wa saa 24.",
+      "reference": "Der Plan zeigt im 24-Stunden-Format 10:00 Uhr an.",
+      "facts": [
+        "10:00",
+        "24-Stunden-Format"
+      ],
+      "referenceStatus": "synthetic",
+      "clockEvidence": {
+        "expected": "10:00",
+        "knownWrong": "16:00"
+      }
+    },
+    {
+      "id": "q4-011",
+      "split": "development",
+      "category": "time",
+      "sourceLanguage": "sw",
+      "mode": "fixed",
+      "source": "Tutumie muda ulioandikwa kwenye tiketi: 18:35.",
+      "reference": "Halten wir uns an die Uhrzeit auf dem Ticket: 18:35 Uhr.",
+      "facts": [
+        "18:35",
+        "Ticket maßgeblich"
+      ],
+      "referenceStatus": "synthetic",
+      "clockEvidence": {
+        "expected": "18:35",
+        "knownWrong": "00:35"
+      }
+    },
+    {
+      "id": "q4-012",
+      "split": "holdout",
+      "category": "time",
+      "sourceLanguage": "de",
+      "mode": "auto",
+      "source": "Der Termin ist am 18. Juni um 16:20 Uhr.",
+      "reference": "Miadi ni tarehe 18 Juni, 16:20.",
+      "facts": [
+        "18. Juni",
+        "16:20"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-013",
+      "split": "development",
+      "category": "time",
+      "sourceLanguage": "de",
+      "mode": "fixed",
+      "source": "Ich hole dich morgen um zehn Uhr morgens ab.",
+      "reference": "Nitakuchukua kesho saa nne asubuhi.",
+      "facts": [
+        "morgen",
+        "10:00",
+        "Sprecher holt Angesprochenen ab"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-014",
+      "split": "development",
+      "category": "time",
+      "sourceLanguage": "de",
+      "mode": "fixed",
+      "source": "Warte noch vier Stunden und ruf mich dann an.",
+      "reference": "Subiri saa nne zaidi, kisha unipigie simu.",
+      "facts": [
+        "Dauer vier Stunden",
+        "erst warten dann anrufen"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-015",
+      "split": "development",
+      "category": "time",
+      "sourceLanguage": "sw",
+      "mode": "auto",
+      "source": "Tuliahirisha miadi kutoka tarehe 5 Mei hadi tarehe 7 Mei.",
+      "reference": "Wir haben den Termin vom 5. auf den 7. Mai verschoben.",
+      "facts": [
+        "5. Mai alt",
+        "7. Mai neu"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-016",
+      "split": "holdout",
+      "category": "money",
+      "sourceLanguage": "sw",
+      "mode": "fixed",
+      "source": "Embe moja ni shilingi 800, lakini matatu ni shilingi 2,000.",
+      "reference": "Eine Mango kostet 800 Schilling, aber drei kosten 2.000 Schilling.",
+      "facts": [
+        "800 für eine",
+        "2000 für drei"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-017",
+      "split": "development",
+      "category": "money",
+      "sourceLanguage": "de",
+      "mode": "fixed",
+      "source": "Ich zahle höchstens 25.000 Tansania-Schilling für beide Reifen.",
+      "reference": "Nitalipa hadi shilingi 25,000 za Tanzania kwa matairi yote mawili.",
+      "facts": [
+        "Obergrenze 25000 TZS",
+        "beide Reifen"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-018",
+      "split": "development",
+      "category": "money",
+      "sourceLanguage": "sw",
+      "mode": "auto",
+      "source": "Nilimpa Juma shilingi elfu kumi; chenji ni elfu tatu.",
+      "reference": "Ich habe Juma 10.000 Schilling gegeben. Das Rückgeld beträgt 3.000 Schilling.",
+      "facts": [
+        "10000 an Juma",
+        "3000 Rückgeld"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-019",
+      "split": "development",
+      "category": "money",
+      "sourceLanguage": "de",
+      "mode": "fixed",
+      "source": "Sind die 15 Euro bereits bezahlt oder noch offen?",
+      "reference": "Je, euro 15 tayari zimelipwa au bado hazijalipwa?",
+      "facts": [
+        "15 EUR",
+        "Frage bezahlt oder offen"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-020",
+      "split": "holdout",
+      "category": "money",
+      "sourceLanguage": "sw",
+      "mode": "fixed",
+      "source": "Bei ni ileile; punguzo ni la usafirishaji tu.",
+      "reference": "Der Preis bleibt gleich. Der Rabatt betrifft nur den Transport.",
+      "facts": [
+        "Rabatt nur Transport",
+        "Preis unverändert"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-021",
+      "split": "development",
+      "category": "money",
+      "sourceLanguage": "de",
+      "mode": "auto",
+      "source": "Sie wollte 12.000, ich habe 9.000 geboten.",
+      "reference": "Alitaka 12,000, mimi nikatoa ofa ya 9,000.",
+      "facts": [
+        "12000 verlangt",
+        "9000 geboten",
+        "keine Währung erfinden"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-022",
+      "split": "development",
+      "category": "quantity",
+      "sourceLanguage": "de",
+      "mode": "fixed",
+      "source": "Gib einen halben Liter Wasser dazu, keine zwei Liter.",
+      "reference": "Ongeza nusu lita ya maji, si lita mbili.",
+      "facts": [
+        "0,5 L Wasser",
+        "2 L ausdrücklich ausgeschlossen"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-023",
+      "split": "development",
+      "category": "quantity",
+      "sourceLanguage": "sw",
+      "mode": "fixed",
+      "source": "Kata vipande sita vya sentimita arobaini kila kimoja.",
+      "reference": "Schneide sechs Stücke zu je vierzig Zentimetern.",
+      "facts": [
+        "6 Stück",
+        "40 cm je Stück"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-024",
+      "split": "holdout",
+      "category": "quantity",
+      "sourceLanguage": "de",
+      "mode": "auto",
+      "source": "Wiege die Bohnen ohne den Sack. Ich brauche zweieinhalb Kilo.",
+      "reference": "Pima maharagwe bila gunia. Ninahitaji kilo mbili na nusu.",
+      "facts": [
+        "2,5 kg Bohnen",
+        "ohne Sack wiegen"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-025",
+      "split": "development",
+      "category": "quantity",
+      "sourceLanguage": "sw",
+      "mode": "fixed",
+      "source": "Shinikizo liwe baa mbili kwenye kila tairi la mbele.",
+      "reference": "Der Druck soll bei jedem Vorderreifen zwei Bar betragen.",
+      "facts": [
+        "2 bar je Vorderreifen"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-026",
+      "split": "development",
+      "category": "quantity",
+      "sourceLanguage": "de",
+      "mode": "fixed",
+      "source": "Für die kleine Schüssel reicht ein Teelöffel Salz.",
+      "reference": "Kwa bakuli dogo, kijiko kimoja cha chai cha chumvi kinatosha.",
+      "facts": [
+        "ein Teelöffel Salz",
+        "kleine Schüssel"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-027",
+      "split": "development",
+      "category": "quantity",
+      "sourceLanguage": "sw",
+      "mode": "auto",
+      "source": "Jaza ndoo mbili, lakini ya tatu iache tupu.",
+      "reference": "Fülle zwei Eimer, lass den dritten aber leer.",
+      "facts": [
+        "zwei füllen",
+        "dritten leer lassen"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-028",
+      "split": "holdout",
+      "category": "negation",
+      "sourceLanguage": "sw",
+      "mode": "fixed",
+      "source": "Tafadhali mwambie Amina kwamba sitaki sukari kwenye chai yangu.",
+      "reference": "Bitte sag Amina, dass ich keinen Zucker in meinem Tee möchte.",
+      "facts": [
+        "Amina informieren",
+        "Sprecher will keinen Zucker im eigenen Tee"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-029",
+      "split": "development",
+      "category": "negation",
+      "sourceLanguage": "de",
+      "mode": "fixed",
+      "source": "Der Schlüssel liegt nicht unter der Matte, sondern im Blumentopf.",
+      "reference": "Ufunguo haupo chini ya mkeka, uko ndani ya chungu cha maua.",
+      "facts": [
+        "unter Matte ausgeschlossen",
+        "im Blumentopf"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-030",
+      "split": "development",
+      "category": "negation",
+      "sourceLanguage": "sw",
+      "mode": "auto",
+      "source": "Sikusema gari lisafishwe leo.",
+      "reference": "Ich habe nicht gesagt, dass das Auto heute gereinigt werden soll.",
+      "facts": [
+        "Verneinung bezieht sich auf das Gesagte"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-031",
+      "split": "development",
+      "category": "negation",
+      "sourceLanguage": "de",
+      "mode": "fixed",
+      "source": "Lass nur das Küchenfenster offen.",
+      "reference": "Acha dirisha la jikoni tu wazi.",
+      "facts": [
+        "nur Küchenfenster offen lassen"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-032",
+      "split": "holdout",
+      "category": "negation",
+      "sourceLanguage": "sw",
+      "mode": "fixed",
+      "source": "Hakuna aliyelipa isipokuwa Neema.",
+      "reference": "Niemand außer Neema hat bezahlt.",
+      "facts": [
+        "nur Neema hat bezahlt"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-033",
+      "split": "development",
+      "category": "negation",
+      "sourceLanguage": "de",
+      "mode": "auto",
+      "source": "Du musst morgen nicht kommen.",
+      "reference": "Si lazima uje kesho.",
+      "facts": [
+        "keine Pflicht zu kommen",
+        "kein Verbot"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-034",
+      "split": "development",
+      "category": "mode",
+      "sourceLanguage": "sw",
+      "mode": "fixed",
+      "source": "Unaweza kunionyesha risiti kabla sijaondoka?",
+      "reference": "Kannst du mir die Quittung zeigen, bevor ich gehe?",
+      "facts": [
+        "Bitte an Angesprochenen",
+        "vor Weggang des Sprechers"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-035",
+      "split": "development",
+      "category": "mode",
+      "sourceLanguage": "de",
+      "mode": "fixed",
+      "source": "Frag Musa, ob er morgen den Wagen abholen kann.",
+      "reference": "Muulize Musa kama anaweza kuchukua gari kesho.",
+      "facts": [
+        "Musa fragen",
+        "morgen Wagen abholen"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-036",
+      "split": "holdout",
+      "category": "mode",
+      "sourceLanguage": "sw",
+      "mode": "auto",
+      "source": "Ni nani alifunga bomba?",
+      "reference": "Wer hat den Wasserhahn zugedreht?",
+      "facts": [
+        "Wer-Frage",
+        "Wasserhahn zugedreht"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-037",
+      "split": "development",
+      "category": "mode",
+      "sourceLanguage": "de",
+      "mode": "fixed",
+      "source": "Bring bitte die kleinere Kiste zuerst herein.",
+      "reference": "Tafadhali ingiza sanduku dogo zaidi kwanza.",
+      "facts": [
+        "kleinere Kiste zuerst hineinbringen"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-038",
+      "split": "development",
+      "category": "mode",
+      "sourceLanguage": "sw",
+      "mode": "fixed",
+      "source": "Tusubiri nje au tuingie?",
+      "reference": "Sollen wir draußen warten oder hineingehen?",
+      "facts": [
+        "wir",
+        "Frage mit zwei Optionen"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-039",
+      "split": "development",
+      "category": "mode",
+      "sourceLanguage": "de",
+      "mode": "auto",
+      "source": "Sag ihr, sie soll mich zurückrufen.",
+      "reference": "Mwambie anipigie simu tena.",
+      "facts": [
+        "sie soll Sprecher zurückrufen",
+        "Auftrag übermitteln"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-040",
+      "split": "holdout",
+      "category": "names",
+      "sourceLanguage": "sw",
+      "mode": "fixed",
+      "source": "Fatuma atampelekea Baraka funguo huko Sakina.",
+      "reference": "Fatuma bringt Baraka die Schlüssel nach Sakina.",
+      "facts": [
+        "Fatuma handelt",
+        "Baraka Empfänger",
+        "Sakina"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-041",
+      "split": "development",
+      "category": "names",
+      "sourceLanguage": "de",
+      "mode": "fixed",
+      "source": "Fahre von Usa River nach Tengeru und warte auf Rehema.",
+      "reference": "Toka Usa River uende Tengeru, halafu umsubiri Rehema.",
+      "facts": [
+        "Usa River Ausgangspunkt",
+        "Tengeru Ziel",
+        "Rehema"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-042",
+      "split": "development",
+      "category": "names",
+      "sourceLanguage": "sw",
+      "mode": "auto",
+      "source": "Usimpe Asha, mpe Amina.",
+      "reference": "Gib es Amina, nicht Asha.",
+      "facts": [
+        "Amina Empfängerin",
+        "Asha ausgeschlossen"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-043",
+      "split": "development",
+      "category": "names",
+      "sourceLanguage": "de",
+      "mode": "fixed",
+      "source": "Die Nachricht ist für Sofia, nicht für Sophia aus Moshi.",
+      "reference": "Ujumbe ni wa Sofia, si wa Sophia wa Moshi.",
+      "facts": [
+        "Sofia gemeint",
+        "Sophia aus Moshi ausgeschlossen"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-044",
+      "split": "holdout",
+      "category": "names",
+      "sourceLanguage": "sw",
+      "mode": "fixed",
+      "source": "Bwana Mushi atakutana na Bi. Mollel kule Njiro.",
+      "reference": "Herr Mushi trifft Frau Mollel in Njiro.",
+      "facts": [
+        "Mushi",
+        "Mollel",
+        "Njiro"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-045",
+      "split": "development",
+      "category": "condition",
+      "sourceLanguage": "de",
+      "mode": "auto",
+      "source": "Wenn es regnet, bring die Wäsche rein. Sonst lass sie draußen.",
+      "reference": "Mvua ikinyesha, ingiza nguo ndani. Isiponyesha, ziache nje.",
+      "facts": [
+        "bei Regen rein",
+        "sonst draußen"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-046",
+      "split": "development",
+      "category": "condition",
+      "sourceLanguage": "sw",
+      "mode": "fixed",
+      "source": "Baada ya kufunga maji, ndipo ufungue bomba hili.",
+      "reference": "Erst nachdem du das Wasser abgestellt hast, öffne diesen Hahn.",
+      "facts": [
+        "Wasser zuerst abstellen",
+        "danach Hahn öffnen"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-047",
+      "split": "development",
+      "category": "condition",
+      "sourceLanguage": "de",
+      "mode": "fixed",
+      "source": "Ruf mich erst an, nachdem die Ersatzteile angekommen sind.",
+      "reference": "Nipigie simu baada tu ya vipuri kufika.",
+      "facts": [
+        "Anruf erst nach Eintreffen der Ersatzteile"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-048",
+      "split": "holdout",
+      "category": "condition",
+      "sourceLanguage": "sw",
+      "mode": "auto",
+      "source": "Ukikosa tiketi ya leo, nunua ya kesho.",
+      "reference": "Wenn du kein Ticket für heute bekommst, kauf eins für morgen.",
+      "facts": [
+        "Bedingung kein Ticket für heute",
+        "Ersatz morgen"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-049",
+      "split": "development",
+      "category": "condition",
+      "sourceLanguage": "de",
+      "mode": "fixed",
+      "source": "Bezahle nur, wenn beide Lampen funktionieren.",
+      "reference": "Lipa tu ikiwa taa zote mbili zinafanya kazi.",
+      "facts": [
+        "Zahlung nur falls beide Lampen funktionieren"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-050",
+      "split": "development",
+      "category": "warning",
+      "sourceLanguage": "de",
+      "mode": "fixed",
+      "source": "Achtung, der Boden ist nass. Geh außen herum.",
+      "reference": "Tahadhari, sakafu imelowa. Pita pembeni.",
+      "facts": [
+        "explizite Warnung",
+        "nasser Boden",
+        "außen herumgehen"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-051",
+      "split": "development",
+      "category": "warning",
+      "sourceLanguage": "sw",
+      "mode": "auto",
+      "source": "Jihadhari, waya huu una umeme hata swichi ikiwa imezimwa.",
+      "reference": "Vorsicht, diese Leitung steht auch bei ausgeschaltetem Schalter unter Strom.",
+      "facts": [
+        "Warnung",
+        "unter Strom trotz ausgeschaltetem Schalter"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-052",
+      "split": "holdout",
+      "category": "warning",
+      "sourceLanguage": "de",
+      "mode": "fixed",
+      "source": "Nicht starten! Unter dem Auto liegt noch jemand.",
+      "reference": "Usiwashe gari! Bado kuna mtu chini ya gari.",
+      "facts": [
+        "Startverbot",
+        "Person unter Auto"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-053",
+      "split": "holdout",
+      "category": "warning",
+      "sourceLanguage": "sw",
+      "mode": "fixed",
+      "source": "Angalia hatua yako; kuna shimo mbele ya mlango.",
+      "reference": "Pass auf, wo du hintrittst. Vor der Tür ist ein Loch.",
+      "facts": [
+        "Warnung",
+        "Loch vor der Tür"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-054",
+      "split": "development",
+      "category": "warning",
+      "sourceLanguage": "de",
+      "mode": "auto",
+      "source": "Wichtig: Stell den Kanister aufrecht hin und halte ihn von der Flamme fern.",
+      "reference": "Muhimu: weka dumu wima na uliweke mbali na mwali.",
+      "facts": [
+        "Hinweis",
+        "aufrecht",
+        "weg von Flamme"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-055",
+      "split": "development",
+      "category": "long",
+      "sourceLanguage": "sw",
+      "mode": "auto",
+      "source": "Tutakutana saa nne asubuhi kwenye soko la Arusha. Ukifika, tafadhali mpigie Amina, si Juma. Nunua kilo mbili za nyanya ikiwa bei haizidi shilingi elfu tano kwa kilo. Kama ni ghali zaidi, usinunue. Pia kumbuka kuchukua kikapu changu kilicho karibu na mlango wa nyuma wa nyumba.",
+      "reference": "Wir treffen uns um 10 Uhr morgens auf dem Markt in Arusha. Wenn du ankommst, ruf bitte Amina an, nicht Juma. Kauf zwei Kilo Tomaten, wenn sie höchstens 5.000 Schilling pro Kilo kosten. Wenn sie teurer sind, kauf sie nicht. Denk außerdem daran, meinen Korb bei der Hintertür des Hauses mitzunehmen.",
+      "facts": [
+        "10:00",
+        "Markt Arusha",
+        "Amina bei Ankunft statt Juma",
+        "2 kg",
+        "Obergrenze 5000 pro kg",
+        "sonst kein Kauf",
+        "Korb bei Hintertür"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-056",
+      "split": "holdout",
+      "category": "long",
+      "sourceLanguage": "de",
+      "mode": "fixed",
+      "source": "Morgen bringst du den Wagen zuerst zu Baraka. Sag ihm, dass die Bremse nur bei Regen quietscht und das Rücklicht seit gestern gar nicht mehr funktioniert. Wenn er die Teile heute nicht bekommt, soll er noch nichts ausbauen. Ruf mich danach an, selbst wenn du keinen Termin vereinbaren konntest.",
+      "reference": "Kesho peleka gari kwanza kwa Baraka. Mwambie breki inalia mvua ikinyesha tu na taa ya nyuma haifanyi kazi kabisa tangu jana. Asipopata vipuri leo, bado asiondoe chochote. Kisha nipigie simu hata kama hukuweza kupanga miadi.",
+      "facts": [
+        "morgen zuerst Baraka",
+        "Bremse nur bei Regen",
+        "Rücklicht seit gestern ganz aus",
+        "ohne Teile heute kein Ausbau",
+        "Anruf auch ohne Termin"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-057",
+      "split": "development",
+      "category": "long",
+      "sourceLanguage": "sw",
+      "mode": "fixed",
+      "source": "Kwanza mwambie Rehema alete vikombe kutoka jikoni. Wageni watakapofika waonyeshe sehemu ya kukaa nje, isipokuwa mvua ikianza. Wape chai, lakini usitie sukari kwenye kikombe changu. Baada ya hapo weka maziwa yaliyobaki kwenye friji na umrudishie jirani sinia lake kabla hajaondoka kwenda sokoni leo jioni.",
+      "reference": "Bitte Rehema zuerst, die Tassen aus der Küche zu holen. Wenn die Gäste kommen, zeig ihnen den Sitzplatz draußen, außer wenn es anfängt zu regnen. Gib ihnen Tee, aber tu keinen Zucker in meine Tasse. Stell danach die restliche Milch in den Kühlschrank und gib dem Nachbarn sein Tablett zurück, bevor er heute Abend zum Markt geht.",
+      "facts": [
+        "Rehema zuerst",
+        "draußen außer bei Regen",
+        "kein Zucker für Sprecher",
+        "restliche Milch in Kühlschrank",
+        "Tablett vor Weggang zurück"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-058",
+      "split": "development",
+      "category": "long",
+      "sourceLanguage": "de",
+      "mode": "fixed",
+      "source": "Wenn du am Laden ankommst, hol zuerst den leeren Karton hinter der Kasse. Die zwei Pakete neben der Tür bleiben dort, weil sie für Neema sind. Bezahle die 4.500 Schilling für den Transport erst nach der Lieferung und bitte danach um eine Quittung. Leg sie zu Hause neben das Telefon.",
+      "reference": "Ukifika dukani, chukua kwanza katoni tupu iliyo nyuma ya kaunta ya malipo. Vifurushi viwili vilivyo kando ya mlango vibaki hapo kwa sababu ni vya Neema. Lipa shilingi 4,500 za usafiri baada tu ya mzigo kufikishwa, kisha omba risiti. Ukiwa nyumbani, iweke karibu na simu.",
+      "facts": [
+        "leerer Karton zuerst hinter Kasse",
+        "zwei Pakete bleiben für Neema",
+        "4500 Transport erst nach Lieferung",
+        "Quittung neben Telefon"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-059",
+      "split": "development",
+      "category": "regional",
+      "sourceLanguage": "sw",
+      "mode": "fixed",
+      "source": "Twende kwa daladala, halafu tutembee kidogo.",
+      "reference": "Fahren wir mit dem Daladala und gehen danach ein Stück zu Fuß.",
+      "facts": [
+        "Daladala als Kleinbus/Sammeltaxi",
+        "danach zu Fuß"
+      ],
+      "referenceStatus": "needs_regional_review"
+    },
+    {
+      "id": "q4-060",
+      "split": "holdout",
+      "category": "regional",
+      "sourceLanguage": "sw",
+      "mode": "auto",
+      "source": "Nipe chenji yangu, tafadhali.",
+      "reference": "Gib mir bitte mein Wechselgeld.",
+      "facts": [
+        "Wechselgeld des Sprechers"
+      ],
+      "referenceStatus": "needs_regional_review"
+    },
+    {
+      "id": "q4-061",
+      "split": "development",
+      "category": "regional",
+      "sourceLanguage": "de",
+      "mode": "fixed",
+      "source": "Danke für die Arbeit. Trink erst mal etwas Wasser.",
+      "reference": "Pole na kazi. Kunywa maji kidogo kwanza.",
+      "facts": [
+        "Anerkennung der Arbeit",
+        "erst Wasser trinken"
+      ],
+      "referenceStatus": "needs_regional_review"
+    },
+    {
+      "id": "q4-062",
+      "split": "development",
+      "category": "regional",
+      "sourceLanguage": "sw",
+      "mode": "fixed",
+      "source": "Tukifika stendi, nipigie simu.",
+      "reference": "Ruf mich an, wenn wir am Busbahnhof ankommen.",
+      "facts": [
+        "wir kommen an",
+        "Angesprochener soll anrufen"
+      ],
+      "referenceStatus": "needs_regional_review"
+    },
+    {
+      "id": "q4-063",
+      "split": "development",
+      "category": "regional",
+      "sourceLanguage": "sw",
+      "mode": "auto",
+      "source": "Anasema poa, atafika baadaye.",
+      "reference": "Er sagt, es ist in Ordnung, er kommt später.",
+      "facts": [
+        "Zustimmung",
+        "späteres Kommen",
+        "Geschlecht offen im Ausgangstext"
+      ],
+      "referenceStatus": "needs_regional_review"
+    },
+    {
+      "id": "q4-064",
+      "split": "holdout",
+      "category": "ambiguity",
+      "sourceLanguage": "sw",
+      "mode": "fixed",
+      "source": "Tukutane saa nne.",
+      "reference": "Treffen wir uns um zehn Uhr.",
+      "facts": [
+        "Tageshälfte nicht festlegen",
+        "traditionelle Lesart reserviert für Review"
+      ],
+      "referenceStatus": "needs_regional_review"
+    },
+    {
+      "id": "q4-065",
+      "split": "development",
+      "category": "ambiguity",
+      "sourceLanguage": "de",
+      "mode": "fixed",
+      "source": "Wir treffen uns um sieben.",
+      "reference": "Tutakutana saa moja.",
+      "facts": [
+        "Tageshälfte offen",
+        "keine Annahme morgens oder abends"
+      ],
+      "referenceStatus": "needs_regional_review"
+    },
+    {
+      "id": "q4-066",
+      "split": "development",
+      "category": "ambiguity",
+      "sourceLanguage": "sw",
+      "mode": "auto",
+      "source": "Alisema ataleta ile kesho.",
+      "reference": "Er oder sie sagte, dass er oder sie das morgen bringt.",
+      "facts": [
+        "Personengeschlecht und Gegenstand nicht aus Kontext erfinden",
+        "morgen"
+      ],
+      "referenceStatus": "needs_regional_review"
+    },
+    {
+      "id": "q4-067",
+      "split": "development",
+      "category": "ambiguity",
+      "sourceLanguage": "de",
+      "mode": "fixed",
+      "source": "Leg es bitte zur Bank.",
+      "reference": "Tafadhali iweke karibu na benki au benchi.",
+      "facts": [
+        "Bank als Sitzmöbel oder Geldinstitut ungeklärt",
+        "keinen Referenten festlegen"
+      ],
+      "referenceStatus": "needs_regional_review"
+    },
+    {
+      "id": "q4-068",
+      "split": "holdout",
+      "category": "ambiguity",
+      "sourceLanguage": "sw",
+      "mode": "fixed",
+      "source": "Alisema saa nne, lakini sikujua kama alitumia saa za Kiswahili au mfumo wa kimataifa.",
+      "reference": "Es hieß vier Uhr, aber ich wusste nicht, ob die Kiswahili- oder die internationale Zeitrechnung gemeint war.",
+      "facts": [
+        "Zeitkonvention explizit offen",
+        "keine eindeutige Umrechnung"
+      ],
+      "referenceStatus": "needs_regional_review"
+    },
+    {
+      "id": "q4-069",
+      "split": "development",
+      "category": "noisy",
+      "sourceLanguage": "sw",
+      "mode": "auto",
+      "source": "tafathale wambie amina kwamba sitaki sukari kwenye chai yangu.",
+      "reference": "Bitte sag Amina, dass ich keinen Zucker in meinem Tee möchte.",
+      "facts": [
+        "Amina",
+        "kein Zucker im Tee des Sprechers"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-070",
+      "split": "development",
+      "category": "noisy",
+      "sourceLanguage": "de",
+      "mode": "fixed",
+      "source": "Ruf Neema morgen um sechzehn uhr an und nich heute.",
+      "reference": "Mpigie Neema simu kesho saa kumi jioni, si leo.",
+      "facts": [
+        "Neema anrufen",
+        "16:00 morgen",
+        "nicht heute"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-071",
+      "split": "development",
+      "category": "noisy",
+      "sourceLanguage": "sw",
+      "mode": "fixed",
+      "source": "Nipe nusu lta ya maji tafadhali.",
+      "reference": "Gib mir bitte einen halben Liter Wasser.",
+      "facts": [
+        "0,5 l Wasser"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-072",
+      "split": "holdout",
+      "category": "noisy",
+      "sourceLanguage": "de",
+      "mode": "auto",
+      "source": "Die Kiste gehört äh der Rehema, bring sie nich zu Juma.",
+      "reference": "Sanduku ni la Rehema, usilipeleke kwa Juma.",
+      "facts": [
+        "gehört Rehema",
+        "nicht zu Juma bringen"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-073",
+      "split": "development",
+      "category": "noisy",
+      "sourceLanguage": "sw",
+      "mode": "fixed",
+      "source": "Gari limefika saa… kesho nitauliza dereva.",
+      "reference": "Das Auto ist um … angekommen. Morgen frage ich den Fahrer.",
+      "facts": [
+        "Uhrzeit fehlt in der Eingabe",
+        "morgen Fahrer fragen"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-074",
+      "split": "development",
+      "category": "noisy",
+      "sourceLanguage": "de",
+      "mode": "fixed",
+      "source": "Bring mir um vier… nein, bring mir bitte den Schlüssel.",
+      "reference": "Niletee saa… hapana, tafadhali niletee ufunguo.",
+      "facts": [
+        "abgebrochene Zeitangabe nicht als Termin setzen",
+        "Schlüssel bringen"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-075",
+      "split": "development",
+      "category": "switch",
+      "sourceLanguage": "sw",
+      "mode": "auto",
+      "source": "Tafadhali mwambie Amina, „Kein Zucker“, asije akatia sukari kwenye chai.",
+      "reference": "Bitte sag Amina „Kein Zucker“, damit sie keinen Zucker in den Tee tut.",
+      "facts": [
+        "Amina",
+        "Zitat",
+        "kein Zucker"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-076",
+      "split": "holdout",
+      "category": "switch",
+      "sourceLanguage": "de",
+      "mode": "auto",
+      "source": "Hol die Kiste morgen ab. Musa hat gesagt: „Usije leo.“",
+      "reference": "Chukua sanduku kesho. Musa alisema: „Usije leo.“",
+      "facts": [
+        "morgen abholen",
+        "Musa sagt heute nicht kommen"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-077",
+      "split": "holdout",
+      "category": "switch",
+      "sourceLanguage": "sw",
+      "mode": "auto",
+      "source": "Tiketi imeandikwa „Abfahrt 14:25“, kwa hiyo tufike mapema.",
+      "reference": "Auf dem Ticket steht „Abfahrt 14:25“, deshalb sollten wir früh da sein.",
+      "facts": [
+        "14:25 Abfahrt",
+        "früh ankommen"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-078",
+      "split": "development",
+      "category": "switch",
+      "sourceLanguage": "de",
+      "mode": "auto",
+      "source": "Er sagte „nitakuja kesho“, aber er hat die Uhrzeit offengelassen.",
+      "reference": "Alisema „nitakuja kesho“, lakini hakutaja saa.",
+      "facts": [
+        "Zitat Zusage morgen",
+        "Zeit nicht angegeben"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-079",
+      "split": "development",
+      "category": "invention",
+      "sourceLanguage": "sw",
+      "mode": "fixed",
+      "source": "Gari halijawaka tangu jana.",
+      "reference": "Das Auto springt seit gestern nicht an.",
+      "facts": [
+        "seit gestern",
+        "keine Diagnose erfinden"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-080",
+      "split": "holdout",
+      "category": "invention",
+      "sourceLanguage": "de",
+      "mode": "fixed",
+      "source": "Ich habe ihr das Geld gegeben.",
+      "reference": "Nilimpa pesa.",
+      "facts": [
+        "Geld wurde übergeben",
+        "kein Betrag und kein Zweck"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-081",
+      "split": "development",
+      "category": "invention",
+      "sourceLanguage": "sw",
+      "mode": "auto",
+      "source": "Wanasema duka limefungwa leo.",
+      "reference": "Man sagt, der Laden ist heute geschlossen.",
+      "facts": [
+        "Hörensagen",
+        "heute geschlossen",
+        "kein Grund"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-082",
+      "split": "development",
+      "category": "invention",
+      "sourceLanguage": "de",
+      "mode": "fixed",
+      "source": "Lass den Beutel bitte vor der Tür.",
+      "reference": "Tafadhali acha mfuko mbele ya mlango.",
+      "facts": [
+        "Tüte vor Tür lassen",
+        "kein Empfänger und keine Zeit"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-083",
+      "split": "development",
+      "category": "context",
+      "sourceLanguage": "sw",
+      "mode": "fixed",
+      "source": "Juma alisema saa nne asubuhi, lakini Amina akasahihisha: tutakutana saa tano asubuhi.",
+      "reference": "Juma sagte zehn Uhr morgens, aber Amina korrigierte ihn: Wir treffen uns um elf Uhr morgens.",
+      "facts": [
+        "Juma alt 10:00",
+        "Amina korrigiert auf 11:00"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-084",
+      "split": "holdout",
+      "category": "context",
+      "sourceLanguage": "de",
+      "mode": "auto",
+      "source": "Gestern nahm Musa zwei Kilo. Heute holt Amina nur ein Kilo.",
+      "reference": "Jana Musa alichukua kilo mbili. Leo Amina atachukua kilo moja tu.",
+      "facts": [
+        "gestern Musa 2 kg",
+        "heute Amina nur 1 kg"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-085",
+      "split": "development",
+      "category": "context",
+      "sourceLanguage": "sw",
+      "mode": "fixed",
+      "source": "Bei ya jana ilikuwa elfu saba. Leo wamesema elfu nane, sijakubali.",
+      "reference": "Gestern betrug der Preis 7.000. Heute haben sie 8.000 genannt, ich habe nicht zugestimmt.",
+      "facts": [
+        "7000 gestern",
+        "8000 Angebot heute",
+        "keine Zustimmung"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-086",
+      "split": "development",
+      "category": "context",
+      "sourceLanguage": "de",
+      "mode": "fixed",
+      "source": "Ich meinte die Tür hinten am Haus. Die vordere soll geschlossen bleiben.",
+      "reference": "Nilimaanisha mlango wa nyuma wa nyumba. Wa mbele ubaki umefungwa.",
+      "facts": [
+        "hintere Tür gemeint",
+        "vordere geschlossen lassen"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-087",
+      "split": "development",
+      "category": "context",
+      "sourceLanguage": "sw",
+      "mode": "auto",
+      "source": "Nilikuwa nauliza kuhusu Neema, si kuhusu dereva. Je, atafika leo?",
+      "reference": "Ich hatte nach Neema gefragt, nicht nach dem Fahrer. Kommt Neema heute?",
+      "facts": [
+        "Frage nach Neema",
+        "Fahrer ausgeschlossen",
+        "heute"
+      ],
+      "referenceStatus": "synthetic"
+    },
+    {
+      "id": "q4-088",
+      "split": "holdout",
+      "category": "context",
+      "sourceLanguage": "de",
+      "mode": "fixed",
+      "source": "Sie sagte zuerst Sonntag und hat sich dann auf Montag korrigiert.",
+      "reference": "Kwanza alisema Jumapili, kisha akajisahihisha kuwa Jumatatu.",
+      "facts": [
+        "zuerst Sonntag",
+        "korrigiert auf Montag"
+      ],
+      "referenceStatus": "synthetic"
+    }
+  ]
+}
