@@ -24,7 +24,7 @@ export default function LiveTranslatorV2View({ owner, useVoiceSlots }: { owner: 
     };
   }, [client]);
 
-  const { voice, speed, setVoice, setSpeed } = useSpeechPreferences(owner);
+  const { voice, speed, setVoice, setSpeed } = useSpeechPreferences(owner, useVoiceSlots);
   useEffect(() => { client.setTtsSpeed(speed); client.setVoice(voice); }, [client, voice, speed]);
 
   const active = snapshot.connectionStatus !== "idle";

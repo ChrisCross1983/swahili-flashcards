@@ -1,3 +1,4 @@
+import { loadSpeechPreferences } from "../useSpeechPreferences";
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_SPEECH_SPEED,
@@ -7,6 +8,16 @@ import {
 } from "@/lib/translator/speechSpeed";
 
 describe("translator speech speed", () => {
+  it("isolates preview tempo and voice from existing product preferences", () => {
+    const entries = new Map([["translator.speech.a.speed", "0.9"], ["translator.speech.a.voice", "marin"]]);
+    const storage = { getItem: (key: string) => entries.get(key) ?? null };
+    expect(loadSpeechPreferences(storage, "a")).toEqual({ voice: "marin", speed: 0.9 });
+    expect(loadSpeechPreferences(storage, "a", true)).toEqual({ voice: "alloy", speed: 1 });
+    entries.set("translator.speech.preview.a.speed", "0.95");
+    expect(loadSpeechPreferences(storage, "a", true).speed).toBe(0.95);
+    expect(loadSpeechPreferences(storage, "a").speed).toBe(0.9);
+  });
+
   it("defaults to 0.85x speech", () => {
     expect(DEFAULT_SPEECH_SPEED).toBe(0.85);
     expect(formatSpeechSpeed(DEFAULT_SPEECH_SPEED)).toBe("0.85");

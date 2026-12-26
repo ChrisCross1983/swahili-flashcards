@@ -164,6 +164,7 @@ export async function runTranslatorLocal({
     let port;
     do { port = await allocatePort(); } while (ports.has(port));
     const appUrl = `http://127.0.0.1:${port}`;
+    const azurePreview = sourceEnv.TRANSLATOR_LOCAL_QA_AZURE_PREVIEW === "1";
     const appEnv = {
       ...env,
       NEXT_PUBLIC_SUPABASE_URL: api,
@@ -171,6 +172,13 @@ export async function runTranslatorLocal({
       SUPABASE_URL: api,
       SUPABASE_SERVICE_ROLE_KEY: service,
       OPENAI_API_KEY: "",
+      AZURE_SPEECH_KEY: "",
+      ...(azurePreview ? {
+        VERCEL_ENV: "preview",
+        TRANSLATOR_AZURE_PREVIEW_ENABLED: "true",
+        TRANSLATOR_TTS_PROVIDER_DE: "azure",
+        TRANSLATOR_TTS_PROVIDER_SW: "azure",
+      } : {}),
       NEXT_PUBLIC_TRANSLATOR_REMOTE_DIAGNOSTICS_ENABLED: "false",
     };
     signal.throwIfAborted();
@@ -198,6 +206,7 @@ export async function runTranslatorLocal({
       env: {
         ...env,
         PLAYWRIGHT_TRANSLATOR_WEBKIT: "1",
+        PLAYWRIGHT_TRANSLATOR_AZURE_PREVIEW: azurePreview ? "1" : "0",
         PLAYWRIGHT_BASE_URL: appUrl,
         PLAYWRIGHT_SKIP_WEBSERVER: "1",
         PLAYWRIGHT_TEST_EMAIL: account.email,

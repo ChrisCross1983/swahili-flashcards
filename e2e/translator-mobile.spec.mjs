@@ -8,6 +8,9 @@ const requireFixture = createRequire(import.meta.url);
 const { DEFAULT_SPEECH_SPEED, SPEECH_SPEED_STEP, formatSpeechSpeed } = requireFixture("../src/lib/translator/speechSpeed.ts");
 const autoAudioResponse = requireFixture("./fixtures/translator-auto-audio-response.json");
 
+const azurePreview = process.env.PLAYWRIGHT_TRANSLATOR_AZURE_PREVIEW === "1";
+const defaultTempo = azurePreview ? 1 : DEFAULT_SPEECH_SPEED;
+
 const mockRecordingSize = 4096;
 
 function storedZipMember(zip, expectedName) {
@@ -134,7 +137,7 @@ async function installMediaMocks(page, { delayedPermission = false } = {}) {
   }, { delayedPermission, mockRecordingSize });
 }
 
-async function mockTranslatorApis(page, { failTranslation = false, delaySecondTranslation = false } = {}) {
+async function mockTranslatorApis(page, { failTranslation = false, delaySecondTranslation = false, reverseSecond = false } = {}) {
   const speechRequests = [];
   const translationRequests = [];
   const delayedResponse = delaySecondTranslation ? Promise.withResolvers() : null;
@@ -193,7 +196,11 @@ async function mockTranslatorApis(page, { failTranslation = false, delaySecondTr
 
     await route.fulfill(failTranslation
       ? { status: 422, json: { code: "no_speech" } }
-      : { json: autoAudioResponse });
+      : { json: reverseSecond && translationRequests.length === 2 ? {
+        ...autoAudioResponse, originalText: "Habari za asubuhi.", translatedText: "Guten Morgen.",
+        sourceLanguage: "sw", targetLanguage: "de",
+        diagnostics: { ...autoAudioResponse.diagnostics, detectedLanguage: "sw" },
+      } : autoAudioResponse });
   });
   await page.route("**/api/translator/transcribe", (route) => route.abort());
   await page.route(/\/api\/translator\/speech(?:\?.*)?$/, async (route) => {
@@ -201,12 +208,16 @@ async function mockTranslatorApis(page, { failTranslation = false, delaySecondTr
       await route.fulfill({ json: {} });
       return;
     }
-    speechRequests.push(route.request().postDataJSON());
+    const request = route.request().postDataJSON();
+    speechRequests.push(request);
     await route.fulfill({
       status: 200,
       contentType: "audio/wav",
       body: wav(Buffer.alloc(960)),
-      headers: { "X-Translator-Speech-Timing": JSON.stringify({ ttsProvider: "openai", ttsVoice: "marin",
+      headers: { "X-Translator-Speech-Timing": JSON.stringify({ ttsProvider: azurePreview ? "azure" : "openai",
+        ttsVoice: azurePreview ? (request.language === "sw"
+          ? (request.voice === "marin" ? "sw-TZ-RehemaNeural" : "sw-TZ-DaudiNeural")
+          : (request.voice === "marin" ? "de-DE-ConradNeural" : "de-DE-KatjaNeural")) : "marin",
         ttsRequestedModel: "fixture-tts" }) },
     });
   });
@@ -359,7 +370,7 @@ test("translator controls fit at mobile and desktop widths", async ({ page }) =>
     await page.goto("/translator");
 
     await expect(page.getByLabel("Sprachmodus")).toHaveValue("auto");
-    await expect(page.getByRole("slider", { name: /^Sprechtempo/ })).toHaveValue(String(DEFAULT_SPEECH_SPEED));
+    await expect(page.getByRole("slider", { name: /^Sprechtempo/ })).toHaveValue(String(defaultTempo));
     await expect(page.getByRole("combobox", { name: "Stimme" })).toHaveValue("alloy");
     await expect(page.getByRole("button", { name: /^Aufnahme starten/ })).toBeVisible();
     expect(
@@ -378,7 +389,7 @@ test("AUTO recording result exposes entry-bound play pause and stop", async ({
 }) => {
   await login(page);
   await installMediaMocks(page);
-  const { speechRequests, translationRequests } = await mockTranslatorApis(page);
+  const { speechRequests, translationRequests } = await mockTranslatorApis(page, { reverseSecond: azurePreview });
   await page.setViewportSize({ width: 320, height: 800 });
   await page.goto("/translator");
 
@@ -391,11 +402,11 @@ test("AUTO recording result exposes entry-bound play pause and stop", async ({
 
   const speed = page.getByRole("slider", { name: /^Sprechtempo/ });
   const selectedSpeed = 1.15;
-  await expect(speed).toHaveValue(String(DEFAULT_SPEECH_SPEED));
+  await expect(speed).toHaveValue(String(defaultTempo));
   await speed.focus();
   await expect(speed).toBeFocused();
   // Use native range input events after the autoplay switch has confirmed hydration.
-  const steps = Math.round((selectedSpeed - DEFAULT_SPEECH_SPEED) / SPEECH_SPEED_STEP);
+  const steps = Math.round((selectedSpeed - defaultTempo) / SPEECH_SPEED_STEP);
   for (let step = 0; step < steps; step += 1) {
     await page.keyboard.press("ArrowRight");
   }
@@ -454,7 +465,8 @@ test("AUTO recording result exposes entry-bound play pause and stop", async ({
   expect(archiveBytes.toString("utf8")).toContain('"audioCount": 1');
   const manifest = JSON.parse(storedZipMember(archiveBytes, "manifest.json").toString("utf8"));
   expect(manifest.tts.assets).toHaveLength(1);
-  expect(manifest.tts.assets[0]).toMatchObject({ provider: "openai", voice: "marin", durationSource: "pcm_bytes" });
+  expect(manifest.tts.assets[0]).toMatchObject({ provider: azurePreview ? "azure" : "openai",
+    voice: azurePreview ? "sw-TZ-RehemaNeural" : "marin", durationSource: "pcm_bytes" });
   const exported = storedZipMember(archiveBytes, manifest.tts.assets[0].filename);
   expect(exported).toEqual(wav(Buffer.alloc(960)));
   expect(createHash("sha256").update(exported).digest("hex")).toBe(manifest.tts.assets[0].sha256);
@@ -486,6 +498,15 @@ test("AUTO recording result exposes entry-bound play pause and stop", async ({
   expect(translationRequests).toHaveLength(1);
   expect(speechRequests).toHaveLength(1);
   await expect.poll(() => readPendingAudioRows(page)).toEqual([]);
+  if (azurePreview) {
+    await page.getByRole("combobox", { name: "Stimme" }).selectOption("alloy");
+    await recordAndTranslate(page);
+    await expect(entry).toHaveCount(2);
+    await expect.poll(() => speechRequests).toHaveLength(2);
+    expect(speechRequests[1]).toMatchObject({ language: "de", voice: "alloy", speed: selectedSpeed,
+      speechProfile: expect.stringMatching(/^[a-f0-9]{64}$/) });
+    expect(speechRequests[0].speechProfile).not.toBe(speechRequests[1].speechProfile);
+  }
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
   ).toBe(true);

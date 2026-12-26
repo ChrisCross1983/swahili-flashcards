@@ -238,7 +238,7 @@ function OwnedTranslatorView({
     kind: TranslatorSpeechFailureKind;
     message: string;
   } | null>(null);
-  const { voice, setVoice, speed: speechSpeed, setSpeed: setSpeechSpeed } = useSpeechPreferences(initialFeedbackOwnerId);
+  const { voice, setVoice, speed: speechSpeed, setSpeed: setSpeechSpeed } = useSpeechPreferences(initialFeedbackOwnerId, !!speechProfiles);
   const [feedbackEntryId, setFeedbackEntryId] = useState<string | null>(null);
   const [savedFeedbackIds, setSavedFeedbackIds] = useState<Set<string>>(
     () => new Set(),

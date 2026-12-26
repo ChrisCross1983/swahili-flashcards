@@ -274,6 +274,23 @@ describe("Azure Speech preview routing", () => {
     expect(upstream.mock.calls[1][1]?.body).toContain('name="de-DE-ConradNeural">Deutsch');
   });
 
+  it.each([
+    ["de", "alloy", "de-DE-KatjaNeural"],
+    ["de", "marin", "de-DE-ConradNeural"],
+    ["sw", "alloy", "sw-TZ-DaudiNeural"],
+    ["sw", "marin", "sw-TZ-RehemaNeural"],
+  ])("routes %s slot %s to %s at normal tempo in the approved preview configuration", async (language, voice, name) => {
+    vi.stubEnv("TRANSLATOR_TTS_PROVIDER_DE", "azure");
+    vi.stubEnv("TRANSLATOR_AZURE_VOICE_DE", "de-DE-KatjaNeural");
+    vi.stubEnv("TRANSLATOR_AZURE_VOICE_DE_ALT", "de-DE-ConradNeural");
+    const answer = await post({ text: "Synthetisch", language, voice, speed: 1 });
+    expect(answer.status).toBe(200);
+    expect(upstream).toHaveBeenCalledOnce();
+    expect(upstream.mock.calls[0][1]?.body).toContain(`name="${name}">Synthetisch`);
+    expect(upstream.mock.calls[0][1]?.body).not.toContain("<prosody");
+    expect(createSpeechGatewayMock).not.toHaveBeenCalled();
+  });
+
   it("keeps production on OpenAI and rejects stale profiles before synthesis", async () => {
     vi.stubEnv("VERCEL_ENV", "production");
     expect((await post({ text: "Habari", language: "sw" })).status).toBe(200);
