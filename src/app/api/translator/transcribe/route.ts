@@ -72,7 +72,10 @@ export async function POST(request: Request) {
   try {
     const result = await transcribeRecordedAudio(
       { audio, format, direction, ...(benchmarkModel ? { benchmarkModel } : {}) },
-      createOpenAITranslatorGateway(undefined, { signal: request.signal }),
+      createOpenAITranslatorGateway(undefined, {
+        signal: request.signal,
+        uploadSourceLanguage: direction.sourceLanguage,
+      }),
     );
     return NextResponse.json(result);
   } catch (error) {

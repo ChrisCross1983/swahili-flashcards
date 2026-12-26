@@ -142,6 +142,7 @@ async function translationResponse(
   ) => Promise<TranslationResult>,
   requestMetadata: {
     audioBytes: number | null;
+    uploadSourceLanguage?: TranslationRequestDirection["sourceLanguage"];
     normalizedMimeType: string | null;
     retryAttempt: number;
     requestPhase: TranslatorProcessingAttempt["phase"];
@@ -158,6 +159,7 @@ async function translationResponse(
     timingContext.stages.start("openAiClientPreparation");
     const gateway = createOpenAITranslatorGateway(undefined, {
       signal: request.signal,
+      uploadSourceLanguage: requestMetadata.uploadSourceLanguage,
       onPromptPreparationStarted: () => {
         timingContext.stages.start("promptPreparation");
         timingContext.stages.markPoint("promptPreparationStarted");
@@ -827,6 +829,7 @@ export async function POST(request: Request) {
     },
     {
       audioBytes: audio.size,
+      uploadSourceLanguage: direction.sourceLanguage,
       normalizedMimeType: format.mimeType,
       retryAttempt,
       requestPhase,

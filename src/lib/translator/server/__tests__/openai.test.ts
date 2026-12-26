@@ -198,6 +198,64 @@ describe("OpenAI translator diagnostics", () => {
     });
   });
 
+  describe("with the Kiswahili-only Preview upload profile", () => {
+    function gatewayFor(source: "sw" | "de" | "auto" | undefined, signal?: AbortSignal) {
+      vi.stubEnv("VERCEL", "1");
+      vi.stubEnv("TRANSLATOR_STT_PREVIEW_PROFILE", "gpt-transcribe-upload-sw");
+      return createOpenAITranslatorGateway("server-test", { uploadSourceLanguage: source, signal });
+    }
+
+    it.each([
+      { env: "preview", source: "sw", model: "gpt-transcribe", alternative: "gpt-4o-mini-transcribe" },
+      { env: "preview", source: "de", model: "gpt-4o-mini-transcribe", alternative: "whisper-1" },
+      { env: "preview", source: "auto", model: "gpt-4o-mini-transcribe", alternative: "whisper-1" },
+      { env: "preview", source: undefined, model: "gpt-4o-mini-transcribe", alternative: "whisper-1" },
+      { env: "production", source: "sw", model: "gpt-4o-mini-transcribe", alternative: "whisper-1" },
+    ] as const)("selects $model for $source in $env", async ({ env, source, model, alternative }) => {
+      vi.stubEnv("VERCEL_ENV", env);
+      const gateway = gatewayFor(source);
+      const language = source === "sw" || source === "de" ? source : null;
+      openAiMocks.transcriptionCreate.mockResolvedValueOnce({ text: "Habari za leo?" });
+      expect(gateway.uploadSttPolicy).toMatchObject({ primary: model, alternative });
+      expect(await gateway.transcribe({ ...transcriptionInput, language })).toMatchObject({
+        model, models: [{ requestedModel: model, providerReportedModel: null }],
+      });
+      const [[request, options]] = openAiMocks.transcriptionCreate.mock.calls;
+      expect(request.model).toBe(model);
+      if (model === "gpt-transcribe") {
+        expect(request.languages).toEqual(["sw"]);
+        expect(options).toEqual({ maxRetries: 0, timeout: 25_000 });
+      } else {
+        expect(request).not.toHaveProperty("languages");
+        expect(request.language ?? null).toBe(language);
+      }
+    });
+
+    it("reports the single fallback and suppresses it when the upload is aborted", async () => {
+      vi.stubEnv("VERCEL_ENV", "preview");
+      const input = { ...transcriptionInput, language: "sw" as const };
+      const error = Object.assign(new Error("model unavailable"), { status: 404, code: "model_not_found" });
+      openAiMocks.transcriptionCreate.mockRejectedValueOnce(error)
+        .mockResolvedValueOnce({ text: "Habari za leo?", model: "provider-mini" });
+      await expect(gatewayFor("sw").transcribe(input)).resolves.toMatchObject({
+        fallbackUsed: true,
+        models: [
+          { requestedModel: "gpt-transcribe", providerReportedModel: null },
+          { requestedModel: "gpt-4o-mini-transcribe", providerReportedModel: "provider-mini" },
+        ],
+      });
+      expect(openAiMocks.transcriptionCreate).toHaveBeenCalledTimes(2);
+      openAiMocks.transcriptionCreate.mockClear();
+      const abort = new AbortController();
+      openAiMocks.transcriptionCreate.mockImplementationOnce(async () => {
+        abort.abort();
+        throw error;
+      });
+      await expect(gatewayFor("sw", abort.signal).transcribe(input)).rejects.toMatchObject({ name: "AbortError" });
+      expect(openAiMocks.transcriptionCreate).toHaveBeenCalledOnce();
+    });
+  });
+
   it("logs file metadata and only safe upstream error fields in development", async () => {
     vi.stubEnv("NODE_ENV", "development");
     vi.stubEnv("OPENAI_API_KEY", "configured-secret");

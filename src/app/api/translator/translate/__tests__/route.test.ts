@@ -145,6 +145,16 @@ describe("POST /api/translator/translate", () => {
     });
   });
 
+  it.each([
+    ["sw", "de"], ["de", "sw"], ["auto", "auto"],
+  ])("passes the authenticated upload source %s to the gateway", async (sourceLanguage, targetLanguage) => {
+    const response = await post(createFormData({ sourceLanguage, targetLanguage }));
+    expect(response.status).toBe(200);
+    expect(createGatewayMock).toHaveBeenCalledWith(
+      undefined, expect.objectContaining({ uploadSourceLanguage: sourceLanguage }),
+    );
+  });
+
   it("rejects requests without audio", async () => {
     const response = await post(createFormData({ audio: null }));
     expect(response.status).toBe(400);

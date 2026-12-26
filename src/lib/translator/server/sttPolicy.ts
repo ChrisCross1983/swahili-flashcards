@@ -3,6 +3,7 @@ import {
   PREVIEW_UPLOAD_TRANSCRIPTION_MODEL,
   PRIMARY_TRANSCRIPTION_MODEL,
 } from "./models";
+import type { TranslationRequestDirection } from "../types";
 
 export type UploadSttPolicy =
   | { primary: typeof PRIMARY_TRANSCRIPTION_MODEL; alternative: typeof FALLBACK_TRANSCRIPTION_MODEL; timeoutMs: null }
@@ -22,9 +23,12 @@ const previewUploadSttPolicy = {
 
 export function resolveUploadSttPolicy(
   env: Readonly<Record<string, string | undefined>> = process.env,
+  sourceLanguage?: TranslationRequestDirection["sourceLanguage"],
 ): UploadSttPolicy {
+  const profile = env.TRANSLATOR_STT_PREVIEW_PROFILE;
   if (env.VERCEL === "1" && env.VERCEL_ENV === "preview" &&
-      env.TRANSLATOR_STT_PREVIEW_PROFILE === "gpt-transcribe-upload") {
+    (profile === "gpt-transcribe-upload" ||
+      (profile === "gpt-transcribe-upload-sw" && sourceLanguage === "sw"))) {
     return previewUploadSttPolicy;
   }
   return DEFAULT_UPLOAD_STT_POLICY;

@@ -2,7 +2,7 @@ import { reportedTranscriptionModel } from "../transcriptionProvenance";
 import { synthesizeRealtime } from "./realtimeSpeech";
 import { legacySpeech, type SpeechVoice } from "../speechConfig";
 import OpenAI, { toFile } from "openai";
-import type { TranslationDirection } from "@/lib/translator/types";
+import type { TranslationDirection, TranslationRequestDirection } from "@/lib/translator/types";
 import { TranslatorPipelineError } from "@/lib/translator/server/errors";
 import {
   FALLBACK_TRANSCRIPTION_MODEL,
@@ -236,6 +236,7 @@ type TranslationBenchmarkOptions = {
 
 type TranslationGatewayInstrumentation = {
   signal?: AbortSignal;
+  uploadSourceLanguage?: TranslationRequestDirection["sourceLanguage"];
   onPromptPreparationStarted?: () => void;
   onPromptPreparationCompleted?: () => void;
   onSchemaPreparationStarted?: () => void;
@@ -268,7 +269,7 @@ export function createOpenAITranslatorGateway(
         maxRetries: 0,
       })
     : getSharedOpenAiClient(apiKey);
-  const uploadSttPolicy = resolveUploadSttPolicy();
+  const uploadSttPolicy = resolveUploadSttPolicy(process.env, options.uploadSourceLanguage);
 
   return {
     uploadSttPolicy,
