@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TTS-Hörvergleich</title>
+<style>
+:root{color-scheme:light;font:17px/1.5 system-ui,sans-serif;color:#102c2a;background:#eaf2ef}
+body{margin:0}main{max-width:740px;margin:auto;padding:36px 20px 60px}h1{font-size:2rem;margin:0 0 16px}
+article{background:#fff;border:1px solid #b2c8c2;border-radius:16px;padding:22px;margin:16px 0}
+#text{white-space:pre-wrap;font-size:1.12rem;margin:0 0 15px}audio{width:100%}
+label{display:block}select,input,textarea,button{font:inherit;padding:7px;color:inherit}button{background:#165047;color:white;border:0;border-radius:7px;padding:8px 14px;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}textarea{width:100%;box-sizing:border-box}fieldset{border:0;padding:0;margin:0 0 14px}
+#ratings{display:grid;grid-template-columns:1fr 1fr;gap:10px}#ratings label select{display:block;width:100%}
+nav{display:flex;flex-wrap:wrap;gap:10px;align-items:center}[hidden]{display:none!important}
+@media(max-width:520px){#ratings{grid-template-columns:1fr}}
+</style></head>
+<body><main>
+<h1>TTS-Hörvergleich</h1>
+<label>Bewertende Person <select id="reviewer"><option>Christian</option><option>Ramona</option></select></label>
+<p id="status" role="status">Hörproben werden geladen.</p>
+<div id="panel" hidden>
+<nav aria-label="Hörprobe"><button id="previous" type="button">Zurück</button><output id="progress"></output><button id="next" type="button">Weiter</button></nav>
+<article>
+<p id="text"></p><audio controls preload="none"></audio>
+<button id="replay" type="button">Von vorne abspielen</button>
+</article>
+<article>
+<form id="rating">
+<fieldset><legend>Bewertung je Merkmal</legend>
+<p>1 = sehr schwach, 3 = verständlich mit merklichen Abweichungen, 5 = einwandfrei.</p>
+<div id="ratings"></div>
+</fieldset>
+<label><input type="checkbox" id="critical"> Kritische Auslassung, Ergänzung oder Sinnveränderung</label>
+<label>Falsch ausgesprochene Wörter und hörbare Auffälligkeiten <textarea id="notes" rows="3"></textarea></label>
+</form>
+</article>
+<button id="export" type="button">Bewertungen exportieren</button>
+</div>
+<script type="module" src="/review-ui.mjs"></script>
+</main></body></html>

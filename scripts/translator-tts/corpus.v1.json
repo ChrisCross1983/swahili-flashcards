@@ -1,0 +1,293 @@
+{
+  "version": "q5-tts-corpus-v1",
+  "cases": [
+    {
+      "id": "sw-01",
+      "language": "sw",
+      "split": "development",
+      "category": "greeting",
+      "referenceStatus": "needs_language_review",
+      "text": "Habari za asubuhi! Umeamkaje leo?"
+    },
+    {
+      "id": "sw-02",
+      "language": "sw",
+      "split": "development",
+      "category": "market",
+      "referenceStatus": "needs_language_review",
+      "text": "Nipe ndizi nne na maembe mawili, tafadhali."
+    },
+    {
+      "id": "sw-03",
+      "language": "sw",
+      "split": "development",
+      "category": "household",
+      "referenceStatus": "needs_language_review",
+      "text": "Mwambie Amina alete maji nyumbani, lakini asifungue mlango wa nyuma."
+    },
+    {
+      "id": "sw-04",
+      "language": "sw",
+      "split": "development",
+      "category": "market",
+      "referenceStatus": "needs_language_review",
+      "text": "Ng'ombe yuko karibu na lango. Usimwache mbwa atoke nje."
+    },
+    {
+      "id": "sw-05",
+      "language": "sw",
+      "split": "development",
+      "category": "conversation",
+      "referenceStatus": "needs_language_review",
+      "text": "Jana tulisikia ngoma sokoni, kisha tukarudi nyumbani."
+    },
+    {
+      "id": "sw-06",
+      "language": "sw",
+      "split": "development",
+      "category": "appointment",
+      "referenceStatus": "needs_language_review",
+      "text": "Tutakutana karibu na soko la Arusha saa nne asubuhi."
+    },
+    {
+      "id": "sw-07",
+      "language": "sw",
+      "split": "development",
+      "category": "money",
+      "referenceStatus": "needs_language_review",
+      "text": "Nimelipa shilingi elfu kumi na tano. Chenji yangu ni shilingi elfu mbili."
+    },
+    {
+      "id": "sw-08",
+      "language": "sw",
+      "split": "development",
+      "category": "workshop",
+      "referenceStatus": "needs_language_review",
+      "text": "Gari likiwaka, angalia taa zote mbili. Usiondoe vipuri kabla sijaangalia breki. Ukisikia kelele tena, simamisha gari mahali salama na unipigie simu."
+    },
+    {
+      "id": "sw-09",
+      "language": "sw",
+      "split": "development",
+      "category": "directions",
+      "referenceStatus": "needs_language_review",
+      "text": "Kutoka Mianzini, pita Soko Kuu halafu endelea hadi barabara ya Moshi."
+    },
+    {
+      "id": "sw-10",
+      "language": "sw",
+      "split": "development",
+      "category": "household",
+      "referenceStatus": "needs_language_review",
+      "text": "Weka vikombe vinne kwenye meza. Usivijaze mpaka wageni wafike."
+    },
+    {
+      "id": "sw-11",
+      "language": "sw",
+      "split": "development",
+      "category": "money",
+      "referenceStatus": "needs_language_review",
+      "text": "Je, bei ya baiskeli ni shilingi 125,000 au 152,000?"
+    },
+    {
+      "id": "sw-12",
+      "language": "sw",
+      "split": "development",
+      "category": "appointment",
+      "referenceStatus": "needs_language_review",
+      "text": "Tiketi inaonyesha 14:25 kwa mfumo wa saa 24."
+    },
+    {
+      "id": "sw-13",
+      "language": "sw",
+      "split": "development",
+      "category": "quantity",
+      "referenceStatus": "needs_language_review",
+      "text": "Ongeza nusu lita ya maji na kijiko kimoja cha chumvi."
+    },
+    {
+      "id": "sw-14",
+      "language": "sw",
+      "split": "development",
+      "category": "negation",
+      "referenceStatus": "needs_language_review",
+      "text": "Si lazima uje leo. Unaweza kuja kesho ukipata nafasi."
+    },
+    {
+      "id": "sw-15",
+      "language": "sw",
+      "split": "development",
+      "category": "workshop",
+      "referenceStatus": "needs_language_review",
+      "text": "Tafadhali kagua tairi la mbele kulia, kisha funga mlango wa gari."
+    },
+    {
+      "id": "sw-16",
+      "language": "sw",
+      "split": "development",
+      "category": "conversation",
+      "referenceStatus": "needs_language_review",
+      "text": "Usiku wa jana mvua ilinyesha. Leo hali ikitulia tutaenda Tengeru, na kesho tutawatembelea marafiki wetu huko Usa River."
+    },
+    {
+      "id": "sw-17",
+      "language": "sw",
+      "split": "development",
+      "category": "direction",
+      "referenceStatus": "needs_language_review",
+      "text": "Twende kwa daladala, halafu tutembee kidogo."
+    },
+    {
+      "id": "sw-18",
+      "language": "sw",
+      "split": "development",
+      "category": "warning",
+      "referenceStatus": "needs_language_review",
+      "text": "Tahadhari! Sakafu imelowa. Pita pembeni, tafadhali."
+    },
+    {
+      "id": "sw-19",
+      "language": "sw",
+      "split": "development",
+      "category": "name",
+      "referenceStatus": "needs_language_review",
+      "text": "Bi. Mollel atakutana na Bwana Mushi kule Njiro baada ya chakula cha mchana."
+    },
+    {
+      "id": "sw-20",
+      "language": "sw",
+      "split": "confirmation",
+      "category": "greeting",
+      "referenceStatus": "needs_language_review",
+      "text": "Shikamoo, Mama Neema. Habari za nyumbani?"
+    },
+    {
+      "id": "sw-21",
+      "language": "sw",
+      "split": "confirmation",
+      "category": "market",
+      "referenceStatus": "needs_language_review",
+      "text": "Nipe kilo mbili na nusu za viazi, na ndizi mbivu nne."
+    },
+    {
+      "id": "sw-22",
+      "language": "sw",
+      "split": "confirmation",
+      "category": "appointment",
+      "referenceStatus": "needs_language_review",
+      "text": "Mkutano ni saa moja jioni. Ukichelewa, tafadhali mpigie Baraka simu."
+    },
+    {
+      "id": "sw-23",
+      "language": "sw",
+      "split": "confirmation",
+      "category": "household",
+      "referenceStatus": "needs_language_review",
+      "text": "Mwambie Musa afunge mlango wa nyumba. Mbwa amelala nje na ng'ombe yuko zizini."
+    },
+    {
+      "id": "sw-24",
+      "language": "sw",
+      "split": "confirmation",
+      "category": "workshop",
+      "referenceStatus": "needs_language_review",
+      "text": "Baada ya kufunga maji, ndipo ufungue bomba hili. Weka ndoo chini yake. Usiondoe ndoo mpaka maji yakome, kisha futa sakafu kabla ya kuondoka."
+    },
+    {
+      "id": "de-01",
+      "language": "de",
+      "split": "development",
+      "category": "greeting",
+      "referenceStatus": "needs_language_review",
+      "text": "Guten Morgen. Wie geht es Ihnen heute?"
+    },
+    {
+      "id": "de-02",
+      "language": "de",
+      "split": "development",
+      "category": "money",
+      "referenceStatus": "needs_language_review",
+      "text": "Ich zahle höchstens 25.000 Tansania-Schilling für beide Reifen."
+    },
+    {
+      "id": "de-03",
+      "language": "de",
+      "split": "development",
+      "category": "appointment",
+      "referenceStatus": "needs_language_review",
+      "text": "Der Termin ist am 18. Juni um 16:20 Uhr."
+    },
+    {
+      "id": "de-04",
+      "language": "de",
+      "split": "development",
+      "category": "workshop",
+      "referenceStatus": "needs_language_review",
+      "text": "Bring morgen zuerst den Wagen zu Baraka. Sag ihm, dass die Bremse nur bei Regen quietscht. Falls die Ersatzteile fehlen, soll er noch nichts ausbauen. Ruf mich anschließend an."
+    },
+    {
+      "id": "de-05",
+      "language": "de",
+      "split": "development",
+      "category": "household",
+      "referenceStatus": "needs_language_review",
+      "text": "Schließ das Fenster und lass die Tür offen, bis alle draußen sind."
+    },
+    {
+      "id": "de-06",
+      "language": "de",
+      "split": "development",
+      "category": "quantity",
+      "referenceStatus": "needs_language_review",
+      "text": "Für die kleine Schüssel reicht ein halber Liter Wasser."
+    },
+    {
+      "id": "de-07",
+      "language": "de",
+      "split": "development",
+      "category": "negation",
+      "referenceStatus": "needs_language_review",
+      "text": "Du musst morgen nicht kommen. Am Freitag ist auch jemand da."
+    },
+    {
+      "id": "de-08",
+      "language": "de",
+      "split": "development",
+      "category": "name",
+      "referenceStatus": "needs_language_review",
+      "text": "Die Nachricht ist für Sofia, nicht für Sophia aus Moshi."
+    },
+    {
+      "id": "de-09",
+      "language": "de",
+      "split": "development",
+      "category": "warning",
+      "referenceStatus": "needs_language_review",
+      "text": "Achtung, vor der Tür ist eine Stufe. Geh langsam."
+    },
+    {
+      "id": "de-10",
+      "language": "de",
+      "split": "confirmation",
+      "category": "market",
+      "referenceStatus": "needs_language_review",
+      "text": "Könnten Sie mir bitte zwei Kilo Bohnen und vier Bananen abwiegen?"
+    },
+    {
+      "id": "de-11",
+      "language": "de",
+      "split": "confirmation",
+      "category": "appointment",
+      "referenceStatus": "needs_language_review",
+      "text": "Der Bus fährt um Viertel vor zehn am Markt ab. Warte bitte vor dem Eingang."
+    },
+    {
+      "id": "de-12",
+      "language": "de",
+      "split": "confirmation",
+      "category": "direction",
+      "referenceStatus": "needs_language_review",
+      "text": "Fahre von Usa River nach Tengeru. Wenn es regnet, warte unter dem Dach. Rehema kommt etwas später und ruft dich an, sobald sie da ist."
+    }
+  ]
+}

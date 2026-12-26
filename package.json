@@ -18,7 +18,8 @@
     "test:watch": "vitest",
     "benchmark:translator:stt": "node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types scripts/benchmark-translator-stt.mjs",
     "test:benchmark:translator:stt": "node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --test scripts/translator-stt/benchmark.test.mjs",
-    "benchmark:translator:text": "vite-node --config vitest.config.ts scripts/benchmark-translator-text.mjs"
+    "benchmark:translator:text": "vite-node --config vitest.config.ts scripts/benchmark-translator-text.mjs",
+    "benchmark:translator:tts": "node scripts/benchmark-translator-tts.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.8.0",
