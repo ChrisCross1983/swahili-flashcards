@@ -38,7 +38,7 @@ const event: TranslatorTechnicalEvent = {
 describe("translator telemetry queue", () => {
   it("does not enqueue or upload while consent is disabled", async () => {
     const fetcher = vi.fn();
-    const queue = new TranslatorTelemetryQueue({ storage: storage(), fetcher, isEnabled: () => false });
+    const queue = new TranslatorTelemetryQueue({ storage: storage(), ownerId: "a", getEpoch: () => "epoch", fetcher, isEnabled: () => false });
     expect(queue.enqueue(event)).toBe(false);
     await queue.flush();
     expect(fetcher).not.toHaveBeenCalled();
@@ -47,7 +47,7 @@ describe("translator telemetry queue", () => {
   it("batches enabled events and treats upload failure as non-critical", async () => {
     const fetcher = vi.fn(async () => { throw new Error("offline"); });
     const queue = new TranslatorTelemetryQueue({
-      storage: storage(), fetcher, isEnabled: () => true, schedule: () => undefined,
+      storage: storage(), ownerId: "a", getEpoch: () => "epoch", fetcher, isEnabled: () => true, schedule: () => undefined,
     });
     expect(queue.enqueue(event)).toBe(true);
     await expect(queue.flush()).resolves.toBeUndefined();
@@ -56,13 +56,44 @@ describe("translator telemetry queue", () => {
 
   it("reports events dropped by the bounded non-blocking queue", () => {
     const queue = new TranslatorTelemetryQueue({
-      storage: storage(), isEnabled: () => true, maxEvents: 1,
+      storage: storage(), ownerId: "a", getEpoch: () => "epoch", isEnabled: () => true, maxEvents: 1,
       schedule: () => undefined,
     });
     queue.enqueue({ ...event, turnId: "turn-1" });
     queue.enqueue({ ...event, turnId: "turn-2" });
     expect(queue.pendingCount()).toBe(1);
     expect(queue.getDroppedEventCount()).toBe(1);
+  });
+
+  it("keeps ownerless and other-owner events out of the batch and rejects late acknowledgement", async () => {
+    const shared = storage();
+    let epoch = "initial";
+    let release: (response: Response) => void = () => {};
+    const fetcher = vi.fn<typeof fetch>(() => new Promise((resolve) => { release = resolve; }));
+    shared.setItem("translator-technical-telemetry-queue-v1", JSON.stringify([event]));
+    const a = new TranslatorTelemetryQueue({
+      storage: shared, ownerId: "a", getEpoch: () => epoch, fetcher, isEnabled: () => true, schedule: () => {},
+    });
+    const b = new TranslatorTelemetryQueue({
+      storage: shared, ownerId: "b", getEpoch: () => "initial", fetcher, isEnabled: () => true, schedule: () => {},
+    });
+    await b.flush();
+    expect(fetcher).not.toHaveBeenCalled();
+    a.enqueue(event);
+    const inflight = a.flush();
+    expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({ ownerId: "a", events: [event] });
+    await b.flush();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    epoch = "new-consent";
+    a.disable();
+    a.enqueue({ ...event, turnId: "new" });
+    expect(fetcher.mock.calls[0][1]?.signal?.aborted).toBe(true);
+    release(Response.json({ accepted: 1 }));
+    await inflight;
+    expect(a.pendingCount()).toBe(1);
+    expect(b.pendingCount()).toBe(0);
+    a.dispose();
+    expect(a.enqueue(event)).toBe(false);
   });
 
   it("allowlists technical fields and drops secrets/content/audio", () => {

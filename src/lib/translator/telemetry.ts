@@ -1,3 +1,4 @@
+import { translatorOwnerNamespace } from "./browserOwnerScope";
 import type { TranslatorBuildMetadata, TranslatorPlatformMetadata } from "@/lib/translator/diagnosticMetadata";
 import type {
   TranslatorFailureCategory,
@@ -99,6 +100,8 @@ export type TranslatorTechnicalEvent = TranslatorBuildMetadata &
 type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 type TelemetryQueueOptions = {
   storage: StorageLike;
+  ownerId: string;
+  getEpoch: () => string;
   fetcher?: typeof fetch;
   isEnabled: () => boolean;
   schedule?: (callback: () => void) => void;
@@ -106,56 +109,72 @@ type TelemetryQueueOptions = {
   batchSize?: number;
 };
 
-const QUEUE_KEY = "translator-technical-telemetry-queue-v1";
+const QUEUE_KEY = "translator-technical-telemetry-queue-v2";
 
 export const REMOTE_TRANSLATOR_TELEMETRY_ENABLED =
   process.env.NEXT_PUBLIC_TRANSLATOR_REMOTE_DIAGNOSTICS_ENABLED === "true";
 
-function readQueue(storage: StorageLike): TranslatorTechnicalEvent[] {
-  try {
-    const parsed = JSON.parse(storage.getItem(QUEUE_KEY) ?? "[]");
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
 export class TranslatorTelemetryQueue {
-  private flushing = false;
+  private controller: AbortController | null = null;
+  private closed = false;
   private droppedEvents = 0;
+  private readonly key: string | null;
   private readonly fetcher: typeof fetch;
   private readonly schedule: (callback: () => void) => void;
   private readonly maxEvents: number;
   private readonly batchSize: number;
 
   constructor(private readonly options: TelemetryQueueOptions) {
+    this.key = translatorOwnerNamespace(QUEUE_KEY, options.ownerId);
     this.fetcher = options.fetcher ?? fetch;
     this.schedule = options.schedule ?? ((callback) => setTimeout(callback, 0));
     this.maxEvents = options.maxEvents ?? 100;
-    this.batchSize = options.batchSize ?? 10;
+    this.batchSize = options.batchSize ?? 4;
+  }
+
+  private read(epoch: string): TranslatorTechnicalEvent[] {
+    try {
+      const value = JSON.parse(this.options.storage.getItem(this.key!) ?? "null");
+      return value?.epoch === epoch && Array.isArray(value.events) ? value.events : [];
+    } catch {
+      return [];
+    }
   }
 
   enqueue(event: TranslatorTechnicalEvent) {
-    if (!this.options.isEnabled()) return false;
+    const epoch = this.options.getEpoch();
+    if (!this.key || !epoch || this.closed || !this.options.isEnabled()) return false;
     const pending = [
-      ...readQueue(this.options.storage).filter((current) =>
-        current.sessionId !== event.sessionId || current.turnId !== event.turnId,
-      ),
+      ...this.read(epoch).filter((current) =>
+        current.sessionId !== event.sessionId || current.turnId !== event.turnId),
       event,
     ];
     this.droppedEvents += Math.max(0, pending.length - this.maxEvents);
-    const queue = pending.slice(-this.maxEvents);
-    this.options.storage.setItem(QUEUE_KEY, JSON.stringify(queue));
+    try {
+      this.options.storage.setItem(this.key, JSON.stringify({ epoch, events: pending.slice(-this.maxEvents) }));
+    } catch {
+      return false;
+    }
     this.schedule(() => void this.flush());
     return true;
   }
 
+  dispose() {
+    this.closed = true;
+    this.controller?.abort();
+  }
+
+  abort() {
+    this.controller?.abort();
+  }
+
   disable() {
-    this.options.storage.removeItem(QUEUE_KEY);
+    this.abort();
+    if (this.key) this.options.storage.removeItem(this.key);
   }
 
   pendingCount() {
-    return readQueue(this.options.storage).length;
+    return this.key ? this.read(this.options.getEpoch()).length : 0;
   }
 
   getDroppedEventCount() {
@@ -163,26 +182,29 @@ export class TranslatorTelemetryQueue {
   }
 
   async flush() {
-    if (this.flushing || !this.options.isEnabled()) return;
-    const queue = readQueue(this.options.storage);
-    if (queue.length === 0) return;
-    this.flushing = true;
-    const batch = queue.slice(0, this.batchSize);
+    const epoch = this.options.getEpoch();
+    if (!this.key || !epoch || this.closed || this.controller || !this.options.isEnabled()) return;
+    const batch = this.read(epoch).slice(0, this.batchSize);
+    if (batch.length === 0) return;
+    const controller = new AbortController();
+    this.controller = controller;
     try {
       const response = await this.fetcher("/api/translator/diagnostics", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ events: batch }),
-        keepalive: true,
+        body: JSON.stringify({ ownerId: this.options.ownerId, events: batch }),
+        signal: controller.signal,
       });
-      if (!response.ok) return;
-      const remaining = readQueue(this.options.storage).slice(batch.length);
-      if (remaining.length === 0) this.options.storage.removeItem(QUEUE_KEY);
-      else this.options.storage.setItem(QUEUE_KEY, JSON.stringify(remaining));
+      if (!response.ok || controller.signal.aborted || this.closed ||
+        !this.options.isEnabled() || this.options.getEpoch() !== epoch) return;
+      const acknowledged = new Set(batch.map((event) => JSON.stringify(event)));
+      const remaining = this.read(epoch).filter((event) => !acknowledged.has(JSON.stringify(event)));
+      if (remaining.length === 0) this.options.storage.removeItem(this.key);
+      else this.options.storage.setItem(this.key, JSON.stringify({ epoch, events: remaining }));
     } catch {
-      // Telemetry is deliberately non-critical. Keep the bounded queue for later.
+      // A failed batch stays attached to this owner and consent generation.
     } finally {
-      this.flushing = false;
+      this.controller = null;
     }
   }
 }

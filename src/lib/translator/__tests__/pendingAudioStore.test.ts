@@ -216,14 +216,14 @@ describe("browser Pending Audio storage", () => {
     databases.set("translator-incidents-v1", new Map([["ownerless-session", { sessionId: "ownerless-session" }]]));
     const a = createBrowserPendingTranslatorAudioStore("owner-a")!;
     const b = createBrowserPendingTranslatorAudioStore("owner-b")!;
-    const aIncident = createBrowserTranslatorIncidentStore("owner-a")!;
-    const bIncident = createBrowserTranslatorIncidentStore("owner-b")!;
+    const aIncident = createBrowserTranslatorIncidentStore("owner-a", () => "new-epoch")!;
+    const bIncident = createBrowserTranslatorIncidentStore("owner-b", () => "new-epoch")!;
     expect(createBrowserPendingTranslatorAudioStore(null)).toBeNull();
-    expect(createBrowserTranslatorIncidentStore(null)).toBeNull();
+    expect(createBrowserTranslatorIncidentStore(null, () => "new-epoch")).toBeNull();
     const original = recording({ originalRecordingId: "recording-a", durationMs: 54_000 });
     const saveA = a.save(original);
     const saveIncidentA = aIncident.save({
-      sessionId: "session-a", reportId: "report-a", createdAt: new Date().toISOString(),
+      sessionId: "session-a", reportId: "report-a", privacyEpoch: "new-epoch", createdAt: new Date().toISOString(),
       turnCount: 1, report: { turns: [{ turnId: original.turnId, speechAudioEligibleForTurn: true }] },
       audio: [{
         turnId: original.turnId, blob: original.blob, durationMs: 54_000, recognitionReviewStatus: null,
@@ -246,7 +246,7 @@ describe("browser Pending Audio storage", () => {
       direction: original.direction, lastAttemptId: "attempt-1",
     });
     expect(await recovered.blob.bytes()).toEqual(await original.blob.bytes());
-    const snapshot = await createBrowserTranslatorIncidentStore("owner-a")!.latest();
+    const snapshot = await createBrowserTranslatorIncidentStore("owner-a", () => "new-epoch")!.latest();
     expect(snapshot).toMatchObject({ sessionId: "session-a", reportId: "report-a" });
     expect(await snapshot?.audio[0].blob.bytes()).toEqual(await original.blob.bytes());
     expect(open.mock.calls.flat()).not.toContain("translator-pending-audio-v1");

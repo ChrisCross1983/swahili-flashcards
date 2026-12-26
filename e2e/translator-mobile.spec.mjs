@@ -383,6 +383,10 @@ test("AUTO recording result exposes entry-bound play pause and stop", async ({
   await expect(page.getByText(`${formatSpeechSpeed(selectedSpeed)}×`, { exact: true })).toBeVisible();
   await page.getByRole("combobox", { name: "Stimme" }).selectOption("marin");
 
+  await page.getByText("Erweiterte Einstellungen").click();
+  const evidence = page.getByRole("checkbox", { name: /Text und Mikrofonaufnahmen/ });
+  await evidence.check();
+
   const beforeRecording = await page.evaluate(() => performance.now());
   await recordAndTranslate(page);
   const elapsedMs = await page.evaluate((startedAt) => performance.now() - startedAt, beforeRecording);
@@ -406,6 +410,31 @@ test("AUTO recording result exposes entry-bound play pause and stop", async ({
   await entry.getByRole("button", { name: "Abspielen" }).click();
   await entry.getByRole("button", { name: "Stop" }).click();
   await expect(entry).toHaveCount(1);
+  const technical = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Testreport exportieren" }).click();
+  const technicalText = await readFile(await (await technical).path(), "utf8");
+  expect(technicalText).not.toContain("Guten Morgen.");
+  expect(technicalText).not.toContain("Habari za asubuhi.");
+  expect(JSON.parse(technicalText)).toMatchObject({ exportScope: "technical" });
+
+  const evidenceButton = page.getByRole("button", { name: "Diagnosepaket mit Text und Audio exportieren" });
+  const confirmation = page.waitForEvent("dialog").then(async (dialog) => {
+    expect(dialog.message()).toContain("Gesprächsinhalte");
+    await dialog.dismiss();
+  });
+  await evidenceButton.click();
+  await confirmation;
+
+  const archive = page.waitForEvent("download");
+  page.once("dialog", (dialog) => dialog.accept());
+  await evidenceButton.click();
+  const archiveBytes = await readFile(await (await archive).path());
+  expect(archiveBytes.toString("utf8")).toContain("Habari za asubuhi.");
+  expect(archiveBytes.toString("utf8")).toContain('"audioCount": 1');
+
+  await evidence.uncheck();
+  await expect(evidenceButton).toBeDisabled();
+  await expect(entry).toContainText("Habari za asubuhi.");
   const uploads = await page.evaluate(() => window.testTranslationUploads);
   expect(uploads).toEqual([{
     audioSize: mockRecordingSize,

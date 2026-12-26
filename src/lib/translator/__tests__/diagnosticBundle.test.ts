@@ -97,13 +97,25 @@ describe("translator diagnostic ZIP", () => {
         }],
       },
       includeAudio: true,
-      audioFiles: [{ turnId: "a", blob: new Blob(["abc"]), consentEligible: true }],
+      audioFiles: [{ turnId: "a", blob: new Blob(["abc"], { type: "audio/webm" }), consentEligible: true }],
     }));
     expect(text).toContain('"audioCount": 0');
     expect(text).toContain('"audioManifestConsistent": false');
     expect(text).toContain("audio_payload_mismatch");
     expect(text).toContain("expected_audio_missing");
     expect(text).toContain("missing_or_failed_validation");
+  });
+
+  it("drops unsupported audio before the browser copies its bytes", async () => {
+    const blob = new Blob(["unsupported"], { type: "audio/flac" });
+    blob.arrayBuffer = async () => { throw new Error("must not read"); };
+    const text = await archiveText(await createTranslatorDiagnosticBundle({
+      report: { sessionId: "s", reportId: "r", turns: [{ turnId: "t", speechAudioEligibleForTurn: true }] },
+      includeAudio: true,
+      audioFiles: [{ turnId: "t", blob, consentEligible: true }],
+    }));
+    expect(text).toContain("unsupported_audio_format");
+    expect(text).toContain('"audioCount": 0');
   });
 
   it("uses the required local filename format", () => {

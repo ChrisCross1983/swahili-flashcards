@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { readBoundedJson, sameOrigin } from "@/lib/diagnostics/validation";
 import { requireUser } from "@/lib/api/auth";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { parseTechnicalDiagnosticEvent } from "@/lib/translator/server/diagnostics";
@@ -8,11 +9,17 @@ export const runtime = "nodejs";
 export async function POST(request: Request) {
   const { user, response } = await requireUser();
   if (response) return response;
+  if (process.env.NEXT_PUBLIC_TRANSLATOR_REMOTE_DIAGNOSTICS_ENABLED !== "true" || !sameOrigin(request)) {
+    return NextResponse.json({ error: "Diagnoseübertragung deaktiviert." }, { status: 403 });
+  }
   let body: unknown;
   try {
-    body = await request.json();
+    body = await readBoundedJson(request, 64 * 1024);
   } catch {
     return NextResponse.json({ error: "Ungültige Anfrage." }, { status: 400 });
+  }
+  if (!user || !body || typeof body !== "object" || (body as { ownerId?: unknown }).ownerId !== user.id) {
+    return NextResponse.json({ error: "Ungültiges Diagnosekonto." }, { status: 403 });
   }
   const values = body && typeof body === "object" && Array.isArray((body as { events?: unknown }).events)
     ? (body as { events: unknown[] }).events
@@ -21,7 +28,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Ungültige Diagnosedaten." }, { status: 400 });
   }
   const events = values.map(parseTechnicalDiagnosticEvent);
-  if (events.some((event) => event === null)) {
+  if (events.some((event) => event?.consentAtRecordingStart?.diagnosticsSharingEnabled !== true ||
+    event.consentAtTurnFinalization?.diagnosticsSharingEnabled !== true)) {
     return NextResponse.json({ error: "Ungültige Diagnosedaten." }, { status: 400 });
   }
   const rows = events.map((event) => ({

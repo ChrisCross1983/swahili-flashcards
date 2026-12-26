@@ -51,7 +51,7 @@ function parseLanguage(value: unknown): TranslationLanguage | null {
 }
 
 export async function GET(request: Request) {
-  const { response } = await requireUser();
+  const { user, response } = await requireUser();
   if (response) {
     response.headers.set("Cache-Control", "private, no-store");
     return response;
@@ -60,7 +60,7 @@ export async function GET(request: Request) {
     new URL(request.url).searchParams.get("correlationId"),
   );
   if (!correlationId) return errorResponse(400, "invalid_request", "Ungültige Anfrage.");
-  const diagnostics = getSpeechServerDiagnostics(correlationId);
+  const diagnostics = getSpeechServerDiagnostics(JSON.stringify([user.id, correlationId]));
   if (!diagnostics) return errorResponse(404, "not_found", "Diagnostik nicht verfügbar.");
   return NextResponse.json(diagnostics, {
     headers: { "Cache-Control": "private, no-store" },
@@ -75,7 +75,7 @@ export async function POST(request: Request) {
     request.headers.get(TRANSLATOR_CORRELATION_HEADER),
   );
   stages.start("auth");
-  const { response } = await requireUser({
+  const { user, response } = await requireUser({
     onClientPreparationStarted: () => {
       stages.start("authClientPreparation");
     },
@@ -253,7 +253,8 @@ export async function POST(request: Request) {
       ttsOtherPreOpenAiMs: roundedServerTiming(ttsOtherPreOpenAiMs),
     };
     const correlation = correlationId ?? `tts-server-${Date.now()}`;
-    setSpeechServerDiagnostics(correlation, {
+    const diagnosticsKey = JSON.stringify([user.id, correlation]);
+    setSpeechServerDiagnostics(diagnosticsKey, {
       ttsRequestCorrelationId: correlation,
       ttsServerRequestReceivedAt: requestReceivedAt,
       ttsServerParsingDoneAt: parsingDoneAt,
@@ -282,7 +283,7 @@ export async function POST(request: Request) {
             const providerCompletedAt = new Date().toISOString();
             const serverCompletedMono = performance.now();
             const serverCompletedAt = new Date().toISOString();
-            updateSpeechServerDiagnostics(correlation, {
+            updateSpeechServerDiagnostics(diagnosticsKey, {
               ttsOpenAiCompletedAt: isAzure ? null : synthesis.ttsGenerationMs === undefined ? providerCompletedAt : upstreamHeadersAt,
               ttsServerCompletedAt: serverCompletedAt,
               ttsOpenAiTotalMs: isAzure ? null : synthesis.ttsGenerationMs ?? Math.round(
@@ -299,7 +300,7 @@ export async function POST(request: Request) {
           if (!firstByteSeen && chunk.value.byteLength > 0) {
             firstByteSeen = true;
             const firstByteAt = new Date().toISOString();
-            updateSpeechServerDiagnostics(correlation, {
+            updateSpeechServerDiagnostics(diagnosticsKey, {
               ttsOpenAiFirstByteAt: isAzure ? null : synthesis.ttsOpenAiTimeToFirstByteMs === undefined ? firstByteAt : new Date(Date.parse(providerStartedAt) + synthesis.ttsOpenAiTimeToFirstByteMs).toISOString(),
               ttsServerFirstByteSentAt: firstByteAt,
               ttsOpenAiTimeToFirstByteMs: isAzure ? null : synthesis.ttsOpenAiTimeToFirstByteMs ?? Math.round(
@@ -309,12 +310,12 @@ export async function POST(request: Request) {
           }
           controller.enqueue(chunk.value);
         } catch (error) {
-          updateSpeechServerDiagnostics(correlation, { status: "failed" });
+          updateSpeechServerDiagnostics(diagnosticsKey, { status: "failed" });
           controller.error(error);
         }
       },
       async cancel(reason) {
-        updateSpeechServerDiagnostics(correlation, { status: "failed" });
+        updateSpeechServerDiagnostics(diagnosticsKey, { status: "failed" });
         await reader.cancel(reason).catch(() => undefined);
       },
     });

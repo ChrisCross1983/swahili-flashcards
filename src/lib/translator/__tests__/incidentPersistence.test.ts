@@ -67,6 +67,39 @@ describe("TranslatorIncidentStore", () => {
     expect(records.size).toBe(0);
   });
 
+  it("fences delayed writes and retries physical deletion of revoked or legacy rows", async () => {
+    let epoch = "allowed";
+    let finishWrite: () => void = () => {};
+    let rejectDelete = true;
+    const rows = new Map<string, PersistedTranslatorIncident>();
+    const store = new TranslatorIncidentStore({
+      getAll: async () => [...rows.values()],
+      put: async (row) => {
+        await new Promise<void>((resolve) => { finishWrite = resolve; });
+        rows.set(row.sessionId, row);
+      },
+      delete: async (id, matches) => {
+        if (rejectDelete) throw new Error("temporary delete failure");
+        const row = rows.get(id);
+        if (row && (!matches || matches(row))) rows.delete(id);
+      },
+    }, () => 1000, () => epoch);
+    const oldSnapshot = {
+      sessionId: "old", reportId: "report", createdAt: new Date(1000).toISOString(),
+      turnCount: 0, audio: [], report: { transcript: "private" },
+    };
+    const pending = store.save({ ...oldSnapshot, privacyEpoch: epoch });
+    epoch = "revoked";
+    finishWrite();
+    await expect(pending).rejects.toThrow("temporary delete failure");
+    expect(store.isCurrent(rows.get("old")!)).toBe(false);
+    await expect(store.latest()).rejects.toThrow("temporary delete failure");
+    rows.set("legacy", { ...oldSnapshot, sessionId: "legacy", expiresAt: new Date(999_000).toISOString() });
+    rejectDelete = false;
+    await expect(store.latest()).resolves.toBeNull();
+    expect(rows.size).toBe(0);
+  });
+
   it("fails independently from translator work", async () => {
     const store = new TranslatorIncidentStore({
       getAll: vi.fn(async () => { throw new Error("storage unavailable"); }),

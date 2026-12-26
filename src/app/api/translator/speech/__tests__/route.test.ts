@@ -172,6 +172,9 @@ describe("POST /api/translator/speech", () => {
       expect.any(AbortSignal),
     );
     expect(requireUserMock).toHaveBeenCalledTimes(2);
+    requireUserMock.mockResolvedValueOnce({ user: { id: "different-owner" }, response: null });
+    const unrelated = await GET(new Request(`http://localhost/api/translator/speech?correlationId=${correlationId}`));
+    expect(unrelated.status).toBe(404);
     expect(synthesizeMock).toHaveBeenCalledOnce();
   });
 

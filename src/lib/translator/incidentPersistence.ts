@@ -22,28 +22,41 @@ export type PersistedTranslatorIncident = {
   turnCount: number;
   report: unknown;
   audio: PersistedTranslatorIncidentAudio[];
+  privacyEpoch?: string;
+  storageRevision?: string;
 };
 
 export type TranslatorIncidentAdapter = {
   getAll: () => Promise<PersistedTranslatorIncident[]>;
-  put: (incident: PersistedTranslatorIncident) => Promise<void>;
-  delete: (sessionId: string) => Promise<void>;
+  put: (incident: PersistedTranslatorIncident, allowed?: () => boolean) => Promise<void>;
+  delete: (sessionId: string, matches?: (row: PersistedTranslatorIncident) => boolean) => Promise<void>;
 };
 
 export class TranslatorIncidentStore {
   constructor(
     private readonly adapter: TranslatorIncidentAdapter,
     private readonly now: () => number = Date.now,
+    private readonly currentEpoch?: () => string,
   ) {}
 
-  async save(input: Omit<PersistedTranslatorIncident, "expiresAt">) {
+  async save(input: Omit<PersistedTranslatorIncident, "expiresAt">, isCurrent = () => true) {
+    // Snapshot producers must pass the generation captured before queuing.
+    const allowed = () => isCurrent() && (!this.currentEpoch ||
+      Boolean(input.privacyEpoch) && input.privacyEpoch === this.currentEpoch());
+    if (!allowed()) return null;
     const bounded: PersistedTranslatorIncident = {
       ...input,
+      storageRevision: globalThis.crypto?.randomUUID?.() ?? `${this.now()}-${Math.random()}`,
       expiresAt: new Date(this.now() + TRANSLATOR_INCIDENT_TTL_MS).toISOString(),
       audio: input.audio.slice(-TRANSLATOR_INCIDENT_MAX_AUDIO_TURNS),
     };
-    await this.adapter.put(bounded);
+    await this.adapter.put(bounded, allowed);
+    if (!allowed()) {
+      await this.adapter.delete(bounded.sessionId, (row) => row.storageRevision === bounded.storageRevision);
+      return null;
+    }
     await this.prune();
+    if (!allowed()) return null;
     return bounded;
   }
 
@@ -51,7 +64,7 @@ export class TranslatorIncidentStore {
     await this.prune();
     const incidents = await this.adapter.getAll();
     return incidents
-      .filter((incident) => incident.sessionId !== excludeSessionId)
+      .filter((incident) => incident.sessionId !== excludeSessionId && this.isCurrent(incident))
       .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt))[0] ?? null;
   }
 
@@ -75,14 +88,19 @@ export class TranslatorIncidentStore {
     await this.adapter.delete(sessionId);
   }
 
-  private async prune() {
-    const now = this.now();
+  isCurrent(incident: PersistedTranslatorIncident) {
+    return Date.parse(incident.expiresAt) > this.now() &&
+      (!this.currentEpoch || Boolean(incident.privacyEpoch) && incident.privacyEpoch === this.currentEpoch());
+  }
+
+  async prune() {
     const incidents = (await this.adapter.getAll())
       .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt));
-    for (const [index, incident] of incidents.entries()) {
-      if (Date.parse(incident.expiresAt) <= now || index >= TRANSLATOR_INCIDENT_MAX_SESSIONS) {
-        await this.adapter.delete(incident.sessionId);
-      }
+    let kept = 0;
+    for (const incident of incidents) {
+      if (this.isCurrent(incident) && kept++ < TRANSLATOR_INCIDENT_MAX_SESSIONS) continue;
+      await this.adapter.delete(incident.sessionId, (row) =>
+        row.storageRevision === incident.storageRevision && row.privacyEpoch === incident.privacyEpoch);
     }
   }
 }
@@ -125,7 +143,7 @@ function transactionCompleted(transaction: IDBTransaction) {
   });
 }
 
-export function createBrowserTranslatorIncidentStore(ownerId: string | null) {
+export function createBrowserTranslatorIncidentStore(ownerId: string | null, currentEpoch: () => string) {
   const databaseName = translatorOwnerNamespace(DB_NAME, ownerId);
   if (!databaseName || typeof indexedDB === "undefined") return null;
   const storeBytes = typeof navigator !== "undefined" &&
@@ -149,7 +167,7 @@ export function createBrowserTranslatorIncidentStore(ownerId: string | null) {
         database.close();
       }
     },
-    async put(incident) {
+    async put(incident, allowed) {
       const row: StoredIncident = storeBytes ? {
         ...incident,
         audio: await Promise.all(incident.audio.map(async ({ blob, ...metadata }) => ({
@@ -159,22 +177,31 @@ export function createBrowserTranslatorIncidentStore(ownerId: string | null) {
       const database = await openIncidentDatabase(databaseName);
       try {
         const transaction = database.transaction(STORE_NAME, "readwrite");
-        transaction.objectStore(STORE_NAME).put(row);
+        if (!allowed || allowed()) transaction.objectStore(STORE_NAME).put(row);
         await transactionCompleted(transaction);
       } finally {
         database.close();
       }
     },
-    async delete(sessionId) {
+    async delete(sessionId, matches) {
       const database = await openIncidentDatabase(databaseName);
       try {
         const transaction = database.transaction(STORE_NAME, "readwrite");
-        transaction.objectStore(STORE_NAME).delete(sessionId);
-        await transactionCompleted(transaction);
+        const done = transactionCompleted(transaction);
+        const store = transaction.objectStore(STORE_NAME);
+        if (matches) {
+          const get = store.get(sessionId);
+          get.onsuccess = () => {
+            if (get.result && matches(get.result)) store.delete(sessionId);
+          };
+        } else {
+          store.delete(sessionId);
+        }
+        await done;
       } finally {
         database.close();
       }
     },
   };
-  return new TranslatorIncidentStore(adapter);
+  return new TranslatorIncidentStore(adapter, Date.now, currentEpoch);
 }

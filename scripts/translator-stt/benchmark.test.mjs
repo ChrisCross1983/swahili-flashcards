@@ -105,11 +105,13 @@ test("rejects consent, audio duration, association, format, ZIP traversal and ex
   traversal.fill("..//report.", 30, 41);
   const oversize = Buffer.from(original);
   oversize.writeUInt32LE(0xffffffff, 22);
+  const unsupportedMime = ["report.json", "manifest.json"].reduce((bundle, name) =>
+    replaceMember(bundle, name, (b) => Buffer.from(b.toString().replaceAll("audio/wav", "audio/aac"))), original);
   for (const [bytes, reason] of [
     [await archive({ consent: false }), /audio_consent/],
     [await archive({ durationMs: 3001 }), /audio_duration_mismatch/],
     [await archive({ mime: "audio/mpeg" }), /audio_format/],
-    [await archive({ mime: "audio/flac" }), /audio_mime/],
+    [unsupportedMime, /audio_mime/],
     [replaceMember(original, "manifest.json", (b) => Buffer.from(b.toString()
       .replace('"attempt-1"', '"attempt-2"'))), /audio_association/],
     [replaceMember(original, "manifest.json", (b) => Buffer.from(b.toString()

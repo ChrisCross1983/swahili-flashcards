@@ -1,3 +1,4 @@
+import { projectTranslatorDiagnosticReport } from "./diagnosticExportPolicy";
 import type { TranslatorProcessingAttempt } from "./transcriptionProvenance";
 import { speechModel } from "@/lib/translator/speechConfig";
 import type {
@@ -2863,10 +2864,10 @@ export function classicTranslatorReportFilename(now = new Date()) {
 }
 
 export function downloadClassicTranslatorReport(
-  report: ReturnType<typeof buildClassicTranslatorReport>,
+  report: unknown,
 ) {
   if (typeof document === "undefined") return false;
-  const blob = new Blob([JSON.stringify(report, null, 2)], {
+  const blob = new Blob([JSON.stringify(projectTranslatorDiagnosticReport(report), null, 2)], {
     type: "application/json",
   });
   const url = URL.createObjectURL(blob);

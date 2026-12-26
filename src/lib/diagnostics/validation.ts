@@ -190,10 +190,10 @@ export function parseEvents(value: unknown, userId: string, now = Date.now()): D
     return rows;
 }
 
-export async function readBoundedJson(request: Request): Promise<unknown> {
+export async function readBoundedJson(request: Request, maxBytes = MAX_REQUEST_BYTES): Promise<unknown> {
     if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) throw new Error("invalid_content_type");
     const length = Number(request.headers.get("content-length"));
-    if (Number.isFinite(length) && length > MAX_REQUEST_BYTES) throw new Error("too_large");
+    if (Number.isFinite(length) && length > maxBytes) throw new Error("too_large");
     if (!request.body) throw new Error("invalid_json");
     const reader = request.body.getReader();
     const chunks: Uint8Array[] = [];
@@ -203,7 +203,7 @@ export async function readBoundedJson(request: Request): Promise<unknown> {
             const { done, value } = await reader.read();
             if (done) break;
             size += value.byteLength;
-            if (size > MAX_REQUEST_BYTES) {
+            if (size > maxBytes) {
                 await reader.cancel();
                 throw new Error("too_large");
             }

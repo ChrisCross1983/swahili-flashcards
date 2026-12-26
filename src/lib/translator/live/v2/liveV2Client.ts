@@ -1,3 +1,4 @@
+import { projectTranslatorDiagnosticReport } from "@/lib/translator/diagnosticExportPolicy";
 import { analyzeTranscriptAnomaly } from "@/lib/translator/transcriptAnomaly";
 import { requestTranslatorSpeech } from "@/lib/translator/speechClient";
 import { LIVE_TURN_DETECTION } from "../config";
@@ -185,7 +186,7 @@ export class LiveV2Client {
   exportTestReport() {
     const report = this.getTestReport();
     if (!report || typeof document === "undefined") return false;
-    const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
+    const blob = new Blob([JSON.stringify(projectTranslatorDiagnosticReport(report), null, 2)], { type: "application/json" });
     const url = this.dependencies.createObjectUrl(blob);
     const anchor = document.createElement("a");
     anchor.href = url;

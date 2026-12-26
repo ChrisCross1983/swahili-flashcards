@@ -10,17 +10,21 @@ export type DiagnosticAudioFile = {
 };
 
 const encoder = new TextEncoder();
+export const MAX_DIAGNOSTIC_AUDIO_BYTES = 16 * 1024 * 1024;
+export const DIAGNOSTIC_EXPORT_CONFIRMATION =
+  "Dieses ZIP kann Gesprächsinhalte und Originalaufnahmen enthalten. Es wird auf dieses Gerät heruntergeladen. Möchtest du es exportieren?";
 
 function safeTurnId(value: string) {
   return value.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 100) || "turn";
 }
 
 function extensionForMimeType(type: string) {
-  if (type.includes("ogg")) return "ogg";
-  if (type.includes("mp4")) return "m4a";
-  if (type.includes("mpeg")) return "mp3";
-  if (type.includes("wav")) return "wav";
-  return "webm";
+  const mime = type.toLowerCase().split(";", 1)[0].trim();
+  if (mime === "audio/ogg") return "ogg";
+  if (["audio/mp4", "audio/m4a", "audio/x-m4a"].includes(mime)) return "m4a";
+  if (["audio/mpeg", "audio/mp3"].includes(mime)) return "mp3";
+  if (["audio/wav", "audio/wave", "audio/x-wav"].includes(mime)) return "wav";
+  return mime === "audio/webm" ? "webm" : null;
 }
 
 function crc32(bytes: Uint8Array) {
@@ -62,7 +66,12 @@ export async function createTranslatorDiagnosticBundle(input: {
   includeAudio: boolean;
   identity?: { sessionId: string; reportId: string; snapshot: "current" | "previous"; turnCount?: number };
   exportedAt?: string;
+  isCurrent?: () => boolean;
 }) {
+  const assertCurrent = () => {
+    if (input.isCurrent?.() === false) throw new Error("diagnostic_export_revoked");
+  };
+  assertCurrent();
   const metadata = record(input.report);
   const errors = new Set<string>();
   const validIdentity = typeof metadata.sessionId === "string" && metadata.sessionId !== "" &&
@@ -118,7 +127,18 @@ export async function createTranslatorDiagnosticBundle(input: {
       if (seen.has(turnId)) duplicates.add(turnId);
       seen.add(turnId);
     }
+    let retainedBytes = 0;
     for (const [index, audio] of eligible.entries()) {
+      assertCurrent();
+      const extension = extensionForMimeType(audio.blob.type);
+      if (!extension) {
+        errors.add("unsupported_audio_format");
+        continue;
+      }
+      if (audio.blob.size === 0 || retainedBytes + audio.blob.size > MAX_DIAGNOSTIC_AUDIO_BYTES || audioFiles.length >= 20) {
+        errors.add("diagnostic_audio_limit");
+        continue;
+      }
       const group = turnsById.get(audio.turnId);
       if (!group || !group.some((turn) => turn.speechAudioEligibleForTurn === true)) {
         errors.add("unlinked_or_ineligible_audio");
@@ -144,7 +164,11 @@ export async function createTranslatorDiagnosticBundle(input: {
         continue;
       }
       const sha256 = await hashAudio(buffer);
-      if (!sha256) errors.add("audio_hash_unavailable");
+      assertCurrent();
+      if (!sha256) {
+        errors.add("audio_hash_unavailable");
+        continue;
+      }
       if (buffer.byteLength !== audio.blob.size || linkedAttempts.some((attempt) => {
         const payload = record(record(attempt.transcription).uploadPayload);
         return (typeof payload.sizeBytes === "number" && payload.sizeBytes !== buffer.byteLength) ||
@@ -153,13 +177,13 @@ export async function createTranslatorDiagnosticBundle(input: {
         errors.add("audio_payload_mismatch");
         continue;
       }
-      const extension = extensionForMimeType(audio.blob.type);
       const base = `audio/${safeTurnId(audio.turnId)}`;
       let filename = `${base}.${extension}`;
       let suffix = index + 1;
       while (usedFilenames.has(filename)) filename = `${base}-${suffix++}.${extension}`;
       usedFilenames.add(filename);
       included.add(audio.turnId);
+      retainedBytes += buffer.byteLength;
       audioFiles.push({ name: filename, data: new Uint8Array(buffer) });
       manifestEntries.push({
         turnId: audio.turnId,
@@ -226,6 +250,10 @@ export async function createTranslatorDiagnosticBundle(input: {
     ...audioFiles,
   ];
 
+  if (files[0].data.byteLength + files[1].data.byteLength > 2 * 1024 * 1024) {
+    throw new Error("diagnostic_metadata_limit");
+  }
+  assertCurrent();
   const localParts: Uint8Array<ArrayBuffer>[] = [];
   const centralParts: Uint8Array<ArrayBuffer>[] = [];
   let offset = 0;

@@ -1,3 +1,4 @@
+import { projectTranslatorDiagnosticReport } from "@/lib/translator/diagnosticExportPolicy";
 import {
   LIVE_AUDIO_CONSTRAINTS,
   LIVE_TRANSLATOR_BETA,
@@ -454,7 +455,7 @@ export class LiveRealtimeClient {
   exportTestReport() {
     const report = this.getTestReport();
     if (!report || typeof document === "undefined") return false;
-    const blob = new Blob([JSON.stringify(report, null, 2)], {
+    const blob = new Blob([JSON.stringify(projectTranslatorDiagnosticReport(report), null, 2)], {
       type: "application/json",
     });
     const url = URL.createObjectURL(blob);

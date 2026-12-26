@@ -1,3 +1,5 @@
+import { translatorOwnerNamespace } from "./browserOwnerScope";
+
 export type TranslatorDiagnosticsSettings = {
   diagnosticsSharingEnabled: boolean;
   qualityContentSharingEnabled: boolean;
@@ -12,8 +14,8 @@ export const DEFAULT_TRANSLATOR_DIAGNOSTICS_SETTINGS: TranslatorDiagnosticsSetti
   internalQaModeEnabled: false,
 };
 
-const SETTINGS_KEY = "translator-diagnostics-settings-v1";
-const INSTALLATION_ID_KEY = "translator-installation-id-v1";
+const SETTINGS_KEY = "translator-diagnostics-settings-v2";
+const INSTALLATION_ID_KEY = "translator-installation-id-v2";
 
 function randomId(prefix: string) {
   return globalThis.crypto?.randomUUID?.() ??
@@ -24,46 +26,77 @@ export function createTranslatorSessionId() {
   return randomId("session");
 }
 
-export function getOrCreateInstallationId(storage: Pick<Storage, "getItem" | "setItem">) {
-  const existing = storage.getItem(INSTALLATION_ID_KEY);
-  if (existing) return existing;
-  const installationId = randomId("installation");
-  storage.setItem(INSTALLATION_ID_KEY, installationId);
-  return installationId;
+export function diagnosticsSettingsKey(ownerId: string) {
+  return translatorOwnerNamespace(SETTINGS_KEY, ownerId);
 }
 
-export function loadTranslatorDiagnosticsSettings(
-  storage: Pick<Storage, "getItem">,
-): TranslatorDiagnosticsSettings {
+export function getOrCreateInstallationId(storage: Pick<Storage, "getItem" | "setItem">, ownerId: string) {
+  const key = translatorOwnerNamespace(INSTALLATION_ID_KEY, ownerId);
+  if (!key) return null;
   try {
-    const parsed = JSON.parse(storage.getItem(SETTINGS_KEY) ?? "null") as
-      | Partial<TranslatorDiagnosticsSettings>
-      | null;
-    if (!parsed || typeof parsed !== "object") {
-      return { ...DEFAULT_TRANSLATOR_DIAGNOSTICS_SETTINGS };
-    }
+    const existing = storage.getItem(key);
+    if (existing) return existing;
+    const installationId = randomId("installation");
+    storage.setItem(key, installationId);
+    return installationId;
+  } catch {
+    return null;
+  }
+}
+
+type StoredSettings = TranslatorDiagnosticsSettings & { evidenceEpoch: string; telemetryEpoch: string };
+
+export function loadTranslatorDiagnosticsSettings(storage: Pick<Storage, "getItem">, ownerId: string): StoredSettings {
+  const initial = { ...DEFAULT_TRANSLATOR_DIAGNOSTICS_SETTINGS, evidenceEpoch: "initial-v2", telemetryEpoch: "initial-v2" };
+  try {
+    const key = diagnosticsSettingsKey(ownerId);
+    if (!key) return initial;
+    const read = (name: string) => JSON.parse(storage.getItem(name) ?? "null");
+    const base = read(key);
+    const evidence = read(`${key}:evidence`);
+    const telemetry = read(`${key}:telemetry`);
     return {
-      diagnosticsSharingEnabled: parsed.diagnosticsSharingEnabled === true,
-      qualityContentSharingEnabled: parsed.qualityContentSharingEnabled === true,
-      speechSampleSharingEnabled: parsed.speechSampleSharingEnabled === true,
-      internalQaModeEnabled:
-        process.env.NODE_ENV !== "production" && parsed.internalQaModeEnabled === true,
+      diagnosticsSharingEnabled: telemetry?.enabled === true && typeof telemetry.epoch === "string",
+      qualityContentSharingEnabled: base?.qualityContentSharingEnabled === true,
+      speechSampleSharingEnabled: evidence?.enabled === true && typeof evidence.epoch === "string",
+      internalQaModeEnabled: process.env.NODE_ENV !== "production" && base?.internalQaModeEnabled === true,
+      evidenceEpoch: typeof evidence?.epoch === "string" ? evidence.epoch : initial.evidenceEpoch,
+      telemetryEpoch: typeof telemetry?.epoch === "string" ? telemetry.epoch : initial.telemetryEpoch,
     };
   } catch {
-    return { ...DEFAULT_TRANSLATOR_DIAGNOSTICS_SETTINGS };
+    return { ...initial, evidenceEpoch: "", telemetryEpoch: "" };
   }
 }
 
 export function saveTranslatorDiagnosticsSettings(
-  storage: Pick<Storage, "setItem">,
-  settings: TranslatorDiagnosticsSettings,
+  storage: Pick<Storage, "getItem" | "setItem">,
+  ownerId: string,
+  settings: Partial<TranslatorDiagnosticsSettings>,
+  deleteEvidence = false,
 ) {
-  storage.setItem(SETTINGS_KEY, JSON.stringify({
-    diagnosticsSharingEnabled: settings.diagnosticsSharingEnabled,
-    qualityContentSharingEnabled: settings.qualityContentSharingEnabled,
-    speechSampleSharingEnabled: settings.speechSampleSharingEnabled,
-    internalQaModeEnabled:
-      process.env.NODE_ENV !== "production" && settings.internalQaModeEnabled,
-  }));
+  const key = diagnosticsSettingsKey(ownerId);
+  if (!key) throw new Error("diagnostic_owner_required");
+  const current = loadTranslatorDiagnosticsSettings(storage, ownerId);
+  if (!current.evidenceEpoch) throw new Error("diagnostic_storage_unavailable");
+  // Each permission and its generation change in one write. An update to
+  // another setting must never restore a previous generation in a second tab.
+  if (deleteEvidence || settings.speechSampleSharingEnabled !== undefined) {
+    storage.setItem(`${key}:evidence`, JSON.stringify({
+      enabled: !deleteEvidence && settings.speechSampleSharingEnabled === true,
+      epoch: randomId("evidence"),
+    }));
+  }
+  if (settings.diagnosticsSharingEnabled !== undefined) {
+    storage.setItem(`${key}:telemetry`, JSON.stringify({
+      enabled: settings.diagnosticsSharingEnabled, epoch: randomId("telemetry"),
+    }));
+  }
+  if (settings.qualityContentSharingEnabled !== undefined || settings.internalQaModeEnabled !== undefined) {
+    storage.setItem(key, JSON.stringify({
+      qualityContentSharingEnabled: settings.qualityContentSharingEnabled ?? current.qualityContentSharingEnabled,
+      internalQaModeEnabled: process.env.NODE_ENV !== "production" &&
+        (settings.internalQaModeEnabled ?? current.internalQaModeEnabled),
+    }));
+  }
+  return loadTranslatorDiagnosticsSettings(storage, ownerId);
 }
-
