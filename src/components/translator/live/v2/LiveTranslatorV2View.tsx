@@ -12,7 +12,7 @@ import LiveV2Transcript from "./LiveV2Transcript";
 
 const LANGUAGE = { de: "DE", sw: "SW", unknown: "–" } as const;
 
-export default function LiveTranslatorV2View({ owner }: { owner: string }) {
+export default function LiveTranslatorV2View({ owner, useVoiceSlots }: { owner: string; useVoiceSlots?: boolean }) {
   const [client] = useState(() => new LiveV2Client());
   const [snapshot, setSnapshot] = useState<LiveV2Snapshot>(client.getSnapshot());
 
@@ -87,7 +87,7 @@ export default function LiveTranslatorV2View({ owner }: { owner: string }) {
               {snapshot.error && snapshot.phase !== "error" ? (
                 <div className="status-note status-warning mx-2 mb-3" role="status">{snapshot.error}</div>
               ) : null}
-              <SpeechVoiceSelect voice={voice} onChange={setVoice} />
+              <SpeechVoiceSelect useSlots={useVoiceSlots} voice={voice} onChange={setVoice} />
               <label className="block rounded-xl border border-soft bg-surface px-3 py-3 text-sm text-primary">
                 <span className="flex items-center justify-between gap-3">
                   <span className="font-medium">Sprechtempo</span>

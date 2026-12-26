@@ -1,0 +1,30 @@
+import { createHash } from "node:crypto";
+import { legacySpeech, speechModel, speechProfile, type SpeechVoice } from "../speechConfig";
+import type { TranslationLanguage } from "../types";
+import { azureFormat, azureRegion, azureVoices } from "./azureSpeechRest.mjs";
+
+const azureModel = "azure-speech-standard-neural";
+
+export function speechRouteProfile(language: TranslationLanguage, env = process.env) {
+  const openai = { provider: "openai", model: speechModel, cacheProfile: speechProfile } as const;
+  if (env.VERCEL_ENV !== "preview" || env.TRANSLATOR_AZURE_PREVIEW_ENABLED !== "true") return openai;
+  const provider = env[language === "de" ? "TRANSLATOR_TTS_PROVIDER_DE" : "TRANSLATOR_TTS_PROVIDER_SW"];
+  if (!provider || provider === "openai") return openai;
+  const voices = language === "de"
+    ? [env.TRANSLATOR_AZURE_VOICE_DE ?? azureVoices.de[0], env.TRANSLATOR_AZURE_VOICE_DE_ALT ?? azureVoices.de[1]]
+    : [env.TRANSLATOR_AZURE_VOICE_SW ?? azureVoices.sw[0], env.TRANSLATOR_AZURE_VOICE_SW_ALT ?? azureVoices.sw[1]];
+  const allowed: readonly string[] = azureVoices[language];
+  const valid = !legacySpeech && provider === "azure" && voices.every((voice) => allowed.includes(voice));
+  const cacheProfile = createHash("sha256")
+    .update(JSON.stringify([azureModel, azureRegion, azureFormat, "ssml-v1", language, voices]))
+    .digest("hex");
+  return { provider: "azure", model: azureModel, cacheProfile, valid,
+    getVoice: (slot: SpeechVoice) => voices[slot === "marin" ? 1 : 0] } as const;
+}
+
+export function speechCacheProfiles() {
+  const de = speechRouteProfile("de"), sw = speechRouteProfile("sw");
+  // Only opaque cache identities cross into the preview player.
+  if (de.provider === "openai" && sw.provider === "openai") return undefined;
+  return { de: de.cacheProfile, sw: sw.cacheProfile };
+}

@@ -203,11 +203,14 @@ function DiscardRecordingButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-export default function TranslatorView({ initialFeedbackOwnerId }: { initialFeedbackOwnerId: string }) {
+export default function TranslatorView({ initialFeedbackOwnerId, speechProfiles }: {
+  initialFeedbackOwnerId: string;
+  speechProfiles?: import("@/lib/translator/speechSpeed").SpeechCacheProfiles;
+}) {
   return (
     <TranslatorAccountBoundary initialOwnerId={initialFeedbackOwnerId}>
       {(ownerId, isCurrentOwner) => (
-        <OwnedTranslatorView initialFeedbackOwnerId={ownerId} isCurrentOwner={isCurrentOwner} />
+        <OwnedTranslatorView initialFeedbackOwnerId={ownerId} isCurrentOwner={isCurrentOwner} speechProfiles={speechProfiles} />
       )}
     </TranslatorAccountBoundary>
   );
@@ -216,9 +219,11 @@ export default function TranslatorView({ initialFeedbackOwnerId }: { initialFeed
 function OwnedTranslatorView({
   initialFeedbackOwnerId,
   isCurrentOwner,
+  speechProfiles,
 }: {
   initialFeedbackOwnerId: string;
   isCurrentOwner: () => boolean;
+  speechProfiles?: import("@/lib/translator/speechSpeed").SpeechCacheProfiles;
 }) {
   const [state, dispatch] = useReducer(translatorReducer, initialTranslatorState);
   const [canDiscardProcessing, setCanDiscardProcessing] = useState(false);
@@ -346,7 +351,7 @@ function OwnedTranslatorView({
     stopPlayback,
     hasCachedTranslation,
     clearCache,
-  } = useTranslatorSpeech(voice);
+  } = useTranslatorSpeech(voice, speechProfiles);
   const [playbackReady, setPlaybackReady] = useState(false);
   const [failedReportTurns, setFailedReportTurns] = useState<
     ClassicTranslatorFailedTurn[]
@@ -3493,7 +3498,7 @@ function OwnedTranslatorView({
 
           <div className="mt-3 border-t border-soft pt-3">
             <div className="flex items-center justify-between gap-3 text-sm">
-              <SpeechVoiceSelect voice={voice} onChange={setVoice} disabled={controlsLocked} />
+              <SpeechVoiceSelect useSlots={!!speechProfiles} voice={voice} onChange={setVoice} disabled={controlsLocked} />
               <label className="font-medium text-primary" htmlFor="translator-speech-speed">
                 Sprechtempo
               </label>

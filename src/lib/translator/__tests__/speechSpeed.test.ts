@@ -28,5 +28,9 @@ describe("translator speech speed", () => {
     expect(getSpeechCacheKey(entry, 1.15)).not.toBe(key);
     expect(getSpeechCacheKey(entry, 1, "marin")).not.toBe(key);
     expect(getSpeechCacheKey({ ...entry, targetLanguage: "sw" }, 1)).not.toBe(key);
+    const preview = { de: "azure-synthesis-v1", sw: "openai-synthesis-v1" };
+    expect(getSpeechCacheKey(entry, 1, "alloy", preview)).not.toBe(key);
+    expect(getSpeechCacheKey(entry, 1, "alloy", { ...preview, de: "azure-other-voice-or-format" }))
+      .not.toBe(getSpeechCacheKey(entry, 1, "alloy", preview));
   });
 });

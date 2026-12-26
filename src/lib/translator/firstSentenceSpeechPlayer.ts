@@ -1,6 +1,6 @@
 import type { TranslationEntry, TranslationDiagnostics } from "@/lib/translator/types";
 import type { FirstSentenceSplit } from "@/lib/translator/firstSentenceFastTts";
-import { getSpeechCacheKey } from "@/lib/translator/speechSpeed";
+import { getSpeechCacheKey, type SpeechCacheProfiles } from "@/lib/translator/speechSpeed";
 import type { TranslatorSpeechAsset } from "@/lib/translator/speechClient";
 import type {
   TranslatorSpeechPlaybackOptions,
@@ -18,6 +18,7 @@ type CachedSpeech = { pair: Pair; audio: SegmentAudio };
 
 export type FirstSentenceSpeechDependencies = {
   voice?: import("./speechConfig").SpeechVoice;
+  speechProfiles?: SpeechCacheProfiles;
   requestSpeech: (text: string, entry: TranslationEntry, speed: number, signal: AbortSignal, segment: 1 | 2) => Promise<TranslatorSpeechAsset>;
   createObjectUrl: (blob: Blob) => string;
   revokeObjectUrl: (url: string) => void;
@@ -89,7 +90,7 @@ export class FirstSentenceSpeechPlayer {
   constructor(private readonly dependencies: FirstSentenceSpeechDependencies) {}
 
   hasCachedAudio(entry: TranslationEntry, speed: number) {
-    return this.cache.has(getSpeechCacheKey(entry, speed, this.dependencies.voice));
+    return this.cache.has(getSpeechCacheKey(entry, speed, this.dependencies.voice, this.dependencies.speechProfiles));
   }
 
   prepareForUserGesture() {
@@ -104,7 +105,7 @@ export class FirstSentenceSpeechPlayer {
     this.stopPlayback();
     const operation = this.operationId;
     const requestStart = performance.now();
-    const key = getSpeechCacheKey(entry, speed, this.dependencies.voice);
+    const key = getSpeechCacheKey(entry, speed, this.dependencies.voice, this.dependencies.speechProfiles);
     const fromCache = this.cache.has(key);
     const cached = this.cache.get(key);
     let pair = cached?.pair;

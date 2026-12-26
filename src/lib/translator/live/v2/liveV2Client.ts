@@ -477,7 +477,7 @@ export class LiveV2Client {
         { signal: this.requestController.signal, voice: this.voice },
       );
       if (operation !== this.operation || this.turn !== turn) return;
-      this.patchTurn(turn.turnId, { speechDiagnostics: speech.diagnostics });
+      this.patchTurn(turn.turnId, { speechDiagnostics: speech.diagnostics, ttsModel: speech.diagnostics.ttsModel });
       await this.playSpeech(turn, speech.audio, ttsStartedMs);
     } catch {
       if (operation !== this.operation || !this.turn || this.turn !== turn) return;

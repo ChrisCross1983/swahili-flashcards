@@ -72,6 +72,20 @@ test("offline Azure plan uses both Tanzanian voices on identical development tex
   }
 });
 
+test("German Azure plan is exactly eight default-tempo jobs including de-04", () => {
+  const { jobs, characters } = makeAzurePlan(corpus, "de");
+  const ids = ["de-01", "de-02", "de-03", "de-04"];
+  assert.deepEqual(jobs.map(({ id }) => id), ids.flatMap((id) => [id, id]));
+  assert.equal(characters, 634);
+  for (const id of ids) {
+    const target = corpus.find((item) => item.id === id);
+    assert.equal(target.split, "development");
+    const pair = jobs.filter((job) => job.id === id);
+    assert.deepEqual(pair.map((job) => job.voice), ["de-DE-ConradNeural", "de-DE-KatjaNeural"]);
+    assert.ok(pair.every((job) => job.ssml.includes(target.text) && !job.ssml.includes("<prosody")));
+  }
+});
+
 test("frozen corpus and stages give identical texts, controlled factors and isolated confirmation", async () => {
   assert.equal(corpus.filter((c) => c.language === "sw").length, 24);
   const model = makePlan(corpus, "model");

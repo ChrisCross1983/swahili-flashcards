@@ -28,6 +28,7 @@ export type TranslatorSpeechFailureKind =
 export type TranslatorSpeechGenerationDiagnostics = {
   ttsParts?: TranslatorSpeechGenerationDiagnostics[];
   ttsProvider?: string;
+  ttsProviderTimeToFirstByteMs?: number;
   ttsReportedModel?: string | null;
   ttsRequestedModel?: string;
   ttsVoice?: string;
@@ -156,6 +157,7 @@ export function getTranslatorSpeechFailure(
 type RequestOptions = {
   voice?: import("./speechConfig").SpeechVoice;
   fetcher?: typeof fetch;
+  speechProfile?: string;
   signal?: AbortSignal;
   correlationId?: string;
 };
@@ -178,6 +180,9 @@ export async function requestTranslatorSpeech(
   }
   const audio = await joinSpeechWav(files);
   return { audio, diagnostics: { ttsModel: reports[0].ttsModel, ttsParts: reports,
+    ttsProvider: reports[0].ttsProvider, ttsRequestedModel: reports[0].ttsRequestedModel,
+    ttsVoice: reports[0].ttsVoice, ttsSpeed: reports[0].ttsSpeed, ttsReportedModel: reports[0].ttsReportedModel,
+    ttsProviderTimeToFirstByteMs: reports[0].ttsProviderTimeToFirstByteMs,
     ttsGenerationMs: reports.reduce((total, r) => total + r.ttsGenerationMs, 0),
     ttsRequestMs: Math.round(performance.now()-started), ttsInputTextLength: text.length,
     ttsAudioByteLength: audio.size, ttsAudioMimeType: audio.type } } satisfies TranslatorSpeechAsset;
@@ -196,7 +201,7 @@ async function requestSpeechPart(text: string, language: TranslationLanguage, sp
         "Content-Type": "application/json",
         [TRANSLATOR_CORRELATION_HEADER]: correlationId,
       },
-      body: JSON.stringify({ text, language, speed, voice: options.voice }),
+      body: JSON.stringify({ text, language, speed, voice: options.voice, speechProfile: options.speechProfile }),
       signal: options.signal,
     });
   } catch (error) {

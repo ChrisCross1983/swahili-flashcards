@@ -2,12 +2,13 @@ export type SpeechServerStreamDiagnostics = {
   ttsRequestCorrelationId: string;
   ttsServerRequestReceivedAt: string;
   ttsServerParsingDoneAt: string;
-  ttsOpenAiRequestStartedAt: string;
+  ttsOpenAiRequestStartedAt: string | null;
+  ttsProviderRequestStartedAt?: string;
   ttsOpenAiFirstByteAt: string | null;
   ttsOpenAiCompletedAt: string | null;
   ttsServerFirstByteSentAt: string | null;
   ttsServerCompletedAt: string | null;
-  ttsServerPreOpenAiMs: number;
+  ttsServerPreOpenAiMs: number | null;
   ttsRouteReceivedAt: string;
   ttsAuthStartedAt: string | null;
   ttsAuthCompletedAt: string | null;
@@ -26,7 +27,7 @@ export type SpeechServerStreamDiagnostics = {
   ttsServiceEnteredAt: string;
   ttsInstructionPreparationStartedAt: string | null;
   ttsInstructionPreparationCompletedAt: string | null;
-  ttsOpenAiClientReadyAt: string;
+  ttsOpenAiClientReadyAt: string | null;
   ttsAuthMs: number | null;
   ttsAuthClientPreparationMs: number | null;
   ttsAuthUserLookupMs: number | null;

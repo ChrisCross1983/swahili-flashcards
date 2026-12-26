@@ -10,11 +10,11 @@ import LiveTranscript from "./LiveTranscript";
 import TranslatorAccountBoundary from "../TranslatorAccountBoundary";
 import LiveTranslatorV2View from "./v2/LiveTranslatorV2View";
 
-export default function LiveTranslatorView({ owner }: { owner: string }) {
+export default function LiveTranslatorView({ owner, useVoiceSlots }: { owner: string; useVoiceSlots?: boolean }) {
   return (
     <TranslatorAccountBoundary initialOwnerId={owner}>
       {(ownerId) => LIVE_PIPELINE === "v2"
-        ? <LiveTranslatorV2View owner={ownerId} /> : <LiveTranslatorV1View />}
+        ? <LiveTranslatorV2View useVoiceSlots={useVoiceSlots} owner={ownerId} /> : <LiveTranslatorV1View />}
     </TranslatorAccountBoundary>
   );
 }

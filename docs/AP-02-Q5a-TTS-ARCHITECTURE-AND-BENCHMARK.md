@@ -203,7 +203,7 @@ Nach gesonderter Kostenfreigabe ist derselbe Befehl mit `--run q5-mini-stimme-te
 
 ### Separater Azure-Speech-Vergleich
 
-Microsoft führt für tansanisches Kiswahili die Standard-Neural-Stimmen `sw-TZ-RehemaNeural` und `sw-TZ-DaudiNeural`. Für den isolierten Versuch eignet sich eine eigene Azure-Speech-Ressource in **West Europe** (`westeurope`) mit Tarif **Free F0**, sofern das Abonnement diesen Tarif anbietet. Microsoft dokumentiert **500.000 Neural-TTS-Zeichen pro Monat** für F0. Der öffentliche S1-Listenpreis für Standard Neural in West Europe beträgt **15 USD je Million Zeichen**. Der Plan enthält acht Synthesen, 638 Zeichen gesprochenen Text und rechnerisch **0,00957 USD** zum S1-Listenpreis vor Steuern und vertragsabhängigen Abweichungen. Innerhalb des verfügbaren F0-Kontingents beträgt der erwartete Synthesepreis **0 USD**. Für einen separat freigegebenen S1-Versuch ist ein lokales Limit von **0,02 USD** angemessen. [Stimmen](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/language-support) · [Regionen](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/regions) · [Preise und Kontingent](https://azure.microsoft.com/en-us/pricing/details/speech/) · [Azure Retail Prices API für West Europe](https://prices.azure.com/api/retail/prices?%24filter=armRegionName%20eq%20%27westeurope%27%20and%20contains%28productName%2C%20%27Speech%27%29)
+Microsoft führt für tansanisches Kiswahili die Standard-Neural-Stimmen `sw-TZ-RehemaNeural` und `sw-TZ-DaudiNeural`. Für den isolierten Versuch wurde die Ressource `swady-speech` in **Germany West Central** (`germanywestcentral`) im Tarif **Free F0** eingerichtet. West Europe war für die Neuanlage nicht verfügbar. Microsoft dokumentiert **500.000 Neural-TTS-Zeichen pro Monat** für F0. Der Plan umfasst acht Synthesen mit 638 Zeichen und erwarteten Synthesekosten von **0 USD** im Freikontingent. Die Sprach-API gibt den verbleibenden Monatsverbrauch in diesem Vergleich nicht zurück. Ein Tarifwechsel gehört nicht zum Ablauf. [Stimmen](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/language-support) · [Regionen](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/regions) · [Preise und Kontingent](https://azure.microsoft.com/en-us/pricing/details/speech/)
 
 ```sh
 npm run benchmark:translator:tts -- --stage azure-sw-plan
@@ -211,15 +211,15 @@ npm run benchmark:translator:tts -- --stage azure-sw-plan
 
 Der Offline-Plan erstellt für beide Stimmen denselben unveränderten Text als SSML mit `xml:lang="sw-TZ"` und jeweiliger Stimme im Standardtempo. Für den späteren Hörvergleich dienen dieselben vier Alloy-Clips bei 1,0 als Kontrolle. Rehema gegen Daudi vergleicht Stimmen innerhalb von Azure. Azure gegen Alloy vergleicht Anbieter und Stimme gemeinsam. Der tatsächlich gesprochene Rhythmus darf sich dabei unterscheiden.
 
-Nach Freigabe genügt ein lokaler REST-Adapter ohne zusätzliches SDK und ohne Änderung am Produktpfad. Vor der Synthese prüft der Adapter den regionalen Stimmenkatalog. Er sendet SSML mit `Content-Type: application/ssml+xml`, regiongebundenem Key im Header `Ocp-Apim-Subscription-Key` und `X-Microsoft-OutputFormat: raw-24khz-16bit-mono-pcm` an `https://westeurope.tts.speech.microsoft.com/cognitiveservices/v1`. WAV-Verpackung, PCM-Metriken, begrenzte sequenzielle Aufrufe, private Journale und lokale Blindbewertung können aus der vorhandenen Infrastruktur übernommen werden. Für den Azure-Adapter wären Timeout, Fehlerbereinigung, Abbruch und Herkunft separat zu testen. Integrationsschätzung für den lokalen Adapter und dessen Tests etwa ein halber bis ein Arbeitstag, zuzüglich Ressourceneinrichtung und Hörbewertung. Der aktuelle Azure-Befehl ist ausschließlich offline ausführbar. [Azure REST-Referenz](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/rest-text-to-speech)
+Der lokale REST-Adapter prüft vor der Synthese den regionalen Stimmenkatalog. Er sendet SSML mit `Content-Type: application/ssml+xml`, regiongebundenem Key im Header `Ocp-Apim-Subscription-Key` und `X-Microsoft-OutputFormat: raw-24khz-16bit-mono-pcm` an `https://germanywestcentral.tts.speech.microsoft.com/cognitiveservices/v1`. Der Adapter nutzt WAV-Verpackung, PCM-Metriken, Journal und Blindbewertung aus dem bestehenden Benchmark. Es gibt maximal acht sequenzielle Syntheseversuche in einem festen lokalen Laufverzeichnis. Bei einer Provider-Ablehnung stehen Status und Phase im Journal. [Azure REST-Referenz](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/rest-text-to-speech)
 
 Der Versuch sendet ausschließlich die vier synthetischen Zieltexte. Microsoft beschreibt für die Echtzeitsynthese mit vorgefertigten Stimmen, dass Eingabetext und Ausgabesprache nicht in Microsoft-Protokollen gespeichert werden. Dateien und Bewertungsdaten bleiben lokal im ignorierten Benchmark-Verzeichnis. [Microsoft-Datenschutz für Text-to-Speech](https://learn.microsoft.com/en-us/azure/foundry/responsible-ai/speech-service/text-to-speech/data-privacy-security)
 
 #### Azure-Ressource für Christian einrichten
 
 1. Im [Azure-Portal](https://portal.azure.com/) anmelden und das gewünschte Abonnement auswählen. Falls noch kein Abonnement vorhanden ist, zuerst im Portal eines anlegen.
-2. Nach **Speech** suchen und eine eigene **Speech**-Ressource anlegen. Eine bestehende Test-Ressourcengruppe auswählen oder eine neue erstellen. Einen eindeutigen Ressourcennamen, **West Europe** und **Free F0** auswählen. Wenn F0 fehlt, bei diesem Schritt stoppen und den angezeigten Tarif mitteilen.
-3. Die Ressource öffnen und unter **Keys and Endpoint** einen Schlüssel abrufen. In der lokalen Projektdatei `.env.local` den Schlüssel als `AZURE_SPEECH_KEY` und die Region als `AZURE_SPEECH_REGION=westeurope` hinterlegen. Den Schlüssel weder im Chat noch in Git teilen.
+2. Nach **Speech** suchen und eine eigene **Speech**-Ressource anlegen. Eine bestehende Test-Ressourcengruppe auswählen oder eine neue erstellen. Einen eindeutigen Ressourcennamen, **Germany West Central** und **Free F0** auswählen. Wenn F0 fehlt, bei diesem Schritt stoppen und den angezeigten Tarif mitteilen.
+3. Die Ressource öffnen und unter **Keys and Endpoint** einen Schlüssel abrufen. In der lokalen Projektdatei `.env.local` den Schlüssel als `AZURE_SPEECH_KEY` und die Region als `AZURE_SPEECH_REGION=germanywestcentral` hinterlegen. Den Schlüssel weder im Chat noch in Git teilen.
 4. Sobald die Ressource bereit ist, genügen eine kurze Bestätigung und die gesonderte Freigabe für den Azure-Test. Der Modell- und Stimmenzugriff wird erst dann mit der Ressource geprüft. [Microsoft-Schnellstart](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/get-started-text-to-speech)
 
 Beide Dry-Runs abgeschlossen. 17 TTS- und Benchmark-Tests bestanden. Gezieltes ESLint und `git diff --check` erfolgreich. Provideranfragen und Synthesekosten für Q5c.1 jeweils null. Sprachqualität und Live-Latenzen wurden in diesem Schritt noch nicht gemessen.
@@ -288,8 +288,185 @@ Die historischen Alloy-Clips verursachten in Q5c.1 keine neuen Kosten. Die acht 
 
 **Empfehlung für Kiswahili: Alloy bei Tempo 1,0 als künftigen Standard weiterverfolgen.** Alloy 1,0 führt bei Rhythmus und Tempo im Mittel, erreicht durchgehend 5/5 bei Aussprache, Verständlichkeit und Vollständigkeit und liegt bei Natürlichkeit gleichauf mit Alloy 0,85. Alloy 0,85 bleibt als wählbares langsameres Tempo sinnvoll. Der längere Werkstatttext zeigt einen möglichen Vorteil dieser Einstellung im Einzelfall. Marin hat auf dieser Stichprobe keinen sprachlichen Vorteil, der einen Wechsel rechtfertigt.
 
-Die Produktkonfiguration bleibt unverändert. Vier Texte und eine Einzelbewertung reichen für eine explorative Empfehlung. Für eine Freigabe bleiben die zweite unabhängige Hörbewertung und die Prüfung auf einem unabhängigen Bestätigungssatz offen. Der deutsche Fall `de-04` bleibt separat offen. Azure bleibt bis zur Rückmeldung von Microsoft zurückgestellt. Die Abschlussauswertung verbrauchte keine Provider-Anfragen.
+Die Produktkonfiguration bleibt unverändert. Vier Texte und eine Einzelbewertung reichen für eine explorative Empfehlung. Für eine Freigabe bleiben die zweite unabhängige Hörbewertung und die Prüfung auf einem unabhängigen Bestätigungssatz offen. Der deutsche Fall `de-04` bleibt separat offen. Zum Abschluss von Q5c.1 war Azure zurückgestellt. Der spätere Lauf ist in Q5c.2 dokumentiert. Die Abschlussauswertung verbrauchte keine Provider-Anfragen.
 
 ### Strategischer Abschluss von Q5
 
-GPT-Realtime-2.1 Mini bleibt das Produktmodell. Alloy bei 1,0 ist der vorläufige Favorit für Kiswahili, die produktive Konfiguration wird nicht geändert. Das Vollmodell ist zurückgestellt. Der Azure-Vergleich, eine zweite unabhängige Hörbewertung und die Prüfung auf dem Bestätigungssatz bleiben offen. Der kritische deutsche Aussprachebefund `de-04` geht als Diagnosefall in Q6 ein. Die Q5-Benchmarksoftware und der synthetische Korpus sind versionierbar. Audiodateien, Laufjournale, Blindzuordnungen und Einzelbewertungen bleiben privat.
+GPT-Realtime-2.1 Mini bleibt das Produktmodell. Alloy bei 1,0 ist der vorläufige Favorit für Kiswahili, die produktive Konfiguration wird nicht geändert. Das Vollmodell ist zurückgestellt. Die Azure-Hörbewertung, eine zweite unabhängige Bewertung der Q5-Vergleiche und die Prüfung auf dem Bestätigungssatz bleiben offen. Der kritische deutsche Aussprachebefund `de-04` geht als Diagnosefall in Q6 ein. Die Q5-Benchmarksoftware und der synthetische Korpus sind versionierbar. Audiodateien, Laufjournale, Blindzuordnungen und Einzelbewertungen bleiben privat.
+
+### Q5c.2 Kontrollierter Azure-Speech-Hörvergleich
+
+Der regionale Stimmenkatalog für `germanywestcentral` lieferte mit dem lokalen Schlüssel HTTP 200 und bestätigte `sw-TZ-RehemaNeural` sowie `sw-TZ-DaudiNeural` als Neural-Stimmen für `sw-TZ`. Ein vorangegangener Zugriff auf den ressourcenspezifischen Katalog endete vor der Synthese. Der regionale Katalog wurde lesend zur Diagnose und erneut als Vorabprüfung verwendet. Es gab keinen Synthese-Retry.
+
+Der lokale Lauf `q5-azure-f0` schloss acht Synthesen erfolgreich ab. Beide Stimmen erhielten `sw-02`, `sw-04`, `sw-07` und `sw-08` im Standardtempo mit unverändertem Text. Die vier Alloy-1,0-Kontrollclips aus Q5b wurden bytegleich und per SHA-256 verifiziert. Alle zwölf Dateien sind WAV PCM16 mono bei 24 kHz. Es wurden weder reale Gesprächsinhalte noch Bestätigungsfälle übertragen.
+
+| Messgröße je vier Clips | Rehema | Daudi | Alloy 1,0 (archiviert) |
+|---|---:|---:|---:|
+| Erstes Audio, Median / P90 | 0,287 / 0,809 s | 0,332 / 0,396 s | 2,493 / 2,999 s |
+| Vollständige Generierung, Median / P90 | 1,269 / 2,037 s | 1,455 / 2,509 s | 3,182 / 4,316 s |
+| Audiodauer, Median / P90 | 6,085 / 13,276 s | 5,691 / 12,473 s | 4,975 / 12,050 s |
+| Technische Fehler / Clipping-Proben | 0 / 0 | 0 / 0 | 0 / 0 |
+| Zeichen in den Syntheseanforderungen | 319 | 319 | 0 neu |
+
+Die Latenz reicht vom Start des HTTP-/WebSocket-Versuchs bis zum ersten Audioteil bzw. zum vollständigen Empfang. Sie misst keinen Browser-Wiedergabestart. Bei vier Clips entspricht P90 dem Maximum. Azure und Alloy verwenden verschiedene Transportpfade. Die Alloy-Werte stammen aus einem früheren Lauf. In allen Azure-Dateien lag ein leiser Ausklang von rund 0,74–0,79 s vor. Er wurde unverändert übernommen und zählt zur gemessenen Dateidauer. Klangartefakte und sprachliche Qualität bleiben Gegenstand der Hörprüfung.
+
+Insgesamt wurden 638 Zeichen gesprochenen Texts an Azure gesendet. Für den bestätigten Tarif F0 sind **0 USD** Synthesekosten zu erwarten. Die Messung zählt Zeichen aus den Eingabetexten. Einen Abrechnungswert oder den verbleibenden Monatsstand meldete die Speech-API nicht. Es gab keinen Tarifwechsel. [F0-Preise und Kontingent](https://azure.microsoft.com/en-us/pricing/details/speech/)
+
+Das [lokale Hörreview](http://127.0.0.1:4182/) wurde im Standardbrowser geöffnet. Alle zwölf WAV-Endpunkte wurden geprüft. Mit dem eigenen Namen anmelden, die Clips einzeln anhören und bewerten, anschließend die Bewertung exportieren. Die neutrale Ansicht enthält Clip-ID, Zieltext und Sprache. Die Zuordnung bleibt im privaten Laufverzeichnis. Der Vergleich ist eine Entwicklungsstichprobe. Aus den technischen Messwerten folgt keine produktive Modellentscheidung.
+
+Offline-Plan, Azure-Adapter mit HTTP-Stubs, 17 TTS- und Benchmarktests, gezieltes ESLint und Git-Whitespace-Prüfung bestanden.
+
+### Q5c.2 Abschlussauswertung der blinden Hörbewertung
+
+Der passende Download hieß `q5-hoerbewertung-Christian.json`. Die Lauf-ID `63416268-c5f4-44eb-b1f4-5ba10b770c8a` und alle zwölf Blind-IDs stimmen mit dem ursprünglichen Review überein. Schema, 84 Skalenwerte, zwölf kritische Markierungen, die Zuordnung zu den eingefrorenen Entwicklungsjobs, WAV-Hashes und PCM-Metriken wurden geprüft. Die vier Kontrollen stimmen bytegenau mit Q5b überein. Der unveränderte Import, die Einzelwerte und der genaue Kommentarwortlaut liegen privat im Git-ignorierten Laufverzeichnis. Die Auswertung umfasst vier gepaarte Zieltexte und genau einen menschlichen Reviewer.
+
+| Hörkriterium | Alloy 1,0 Mittel / Median | Rehema Mittel / Median | Daudi Mittel / Median |
+|---|---:|---:|---:|
+| Aussprache | 5,00 / 5 | 4,25 / 4 | 4,75 / 5 |
+| Verständlichkeit | 5,00 / 5 | 5,00 / 5 | 4,75 / 5 |
+| Natürlichkeit | 3,75 / 4 | 3,00 / 3 | 4,50 / 5 |
+| Betonung und Sprachrhythmus | 3,75 / 4 | 3,00 / 3 | 3,50 / 3,5 |
+| Tempo | 4,25 / 4 | 4,00 / 4 | 3,75 / 4 |
+| Vollständigkeit | 5,00 / 5 | 5,00 / 5 | 5,00 / 5 |
+| Freiheit von hörbaren Artefakten | 5,00 / 5 | 5,00 / 5 | 5,00 / 5 |
+| Kritische Fälle | 0/4 | 0/4 | 0/4 |
+
+Die ersten fünf Werte pro Clip stehen in der Reihenfolge **Aussprache · Verständlichkeit · Natürlichkeit · Rhythmus · Tempo**. Vollständigkeit und Artefaktfreiheit lagen bei allen zwölf Clips bei 5/5.
+
+| Zieltext | Alloy 1,0 · Werte / Dauer | Rehema · Werte / Dauer | Daudi · Werte / Dauer |
+|---|---|---|---|
+| `sw-02` Markt | 5 · 5 · 3 · 4 · 4 / 3,50 s | 4 · 5 · 3 · 3 · 4 / 3,86 s | 4 · 4 · 3 · 3 · 3 / 3,71 s |
+| `sw-04` Tiere | 5 · 5 · 4 · 4 · 4 / 4,95 s | 5 · 5 · 3 · 3 · 4 / 5,61 s | 5 · 5 · 5 · 4 · 4 / 5,29 s |
+| `sw-07` Schillingbetrag | 5 · 5 · 4 · 3 · 5 / 5,00 s | 4 · 5 · 3 · 3 · 4 / 6,57 s | 5 · 5 · 5 · 4 · 4 / 6,09 s |
+| `sw-08` Werkstattanweisung | 5 · 5 · 4 · 4 · 4 / 12,05 s | 4 · 5 · 3 · 3 · 4 / 13,28 s | 5 · 5 · 5 · 3 · 4 / 12,47 s |
+
+### Hörkommentare und Einordnung
+
+| Text | Stimme | Persönlicher Höreindruck, sinngemäß |
+|---|---|---|
+| `sw-02` | Alloy | Insgesamt gut. Innerhalb desselben Satzes klangen Stellen höher und tiefer, als ob die Stimme wechsle. |
+| `sw-02` | Daudi | Zu schnell und monoton. |
+| `sw-04` | Alloy | Ein kleines bisschen langsamer wäre ideal. |
+| `sw-04` | Rehema | Ein bisschen zu schnell. |
+| `sw-04` | Daudi | Ein bisschen langsamer wäre ideal. |
+| `sw-08` | Alloy | Etwas zu schnell, ansonsten sehr gut. |
+| `sw-08` | Daudi | Am natürlichsten empfunden. Mehr Dynamik in Betonung und Rhythmus sowie ein klein wenig langsamer wären erwünscht. |
+
+Für die übrigen fünf Clips lag kein Freitext vor. Daudi führt bei Natürlichkeit auf drei Texten und liegt beim vierten gleichauf mit beiden Vergleichsstimmen. Auf dem Markttext erhält Daudi zugleich 4/5 für Aussprache und Verständlichkeit, und auf dem langen Werkstatttext 3/5 für Rhythmus. Natürlichkeit und rhythmische Dynamik waren für den Reviewer erkennbar verschiedene Kriterien. Die gehörte Stimmlagenänderung betrifft Alloy beim Markttext. Das Journal dokumentiert für diesen Clip eine Alloy-Einstellung und eine einzelne, unveränderte Q5b-WAV. Ohne Zeitmarke oder unabhängiges Nachhören bleibt offen, ob Intonation, Klangfarbe oder eine hörbare Stimminkonsistenz gemeint war. Die Artefakt- und kritische Bewertung blieb bei diesem Clip unauffällig. Dieselben Alloy-Dateien erhielten in Q5c.1 teilweise andere Noten vom selben Reviewer. Das ist ein zusätzlicher Hinweis auf Bewertungsunsicherheit.
+
+### Technik und Freigabe
+
+Azure war im gemessenen Lauf schneller. Median bis zum ersten Audio und bis zur vollständigen Antwort lagen bei Rehema bei 0,287 und 1,269 s, bei Daudi bei 0,332 und 1,455 s. Die archivierten Alloy-Werte lagen bei 2,493 und 3,182 s. Die Messung erfasst Empfangslatenz auf unterschiedlichen Transportpfaden und stammt bei Alloy aus einem früheren Lauf. Die Azure-WAVs sind auf allen vier Texten länger. Alle acht enthalten rund 0,74–0,79 s leisen Ausklang. Gesamtdauer ist daher insbesondere bei kurzen Texten nur ein grober Maßstab für die wahrgenommene Sprechgeschwindigkeit. Bei `sw-04` wurde selbst der längste Clip, Rehema, als etwas zu schnell empfunden. Keine der Dateien zeigte Clipping und kein Clip wurde wegen hörbarer Artefakte abgewertet.
+
+Die acht Azure-Anfragen enthielten 638 Zeichen, 319 je Stimme. Für F0 sind 0 USD zu erwarten. Der Abrechnungsstand wurde nicht abgefragt. Der historische Nutzungsverbrauch der vier Alloy-Clips entsprach geschätzt 0,011035 USD bzw. 0,0260 USD je Audiominute. Die Wiederverwendung hatte keine neuen Kosten. Der kleine F0-Lauf liefert keine belastbare Aussage über Kosten oder Kapazität eines späteren Produktionsbetriebs.
+
+- **Abdeckung und kritische Fälle:** 12/12 technisch auswertbar, 84/84 Skalenwerte und keine kritische Markierung. Die zweite unabhängige Hörbewertung, unabhängige Bestätigungsfälle und die produktbezogene Browser- und Datenschutzabnahme bleiben offen. Das Freigabegate ist damit nicht bestanden.
+- **Sprachliche Schwellen, explorativ angewandt:** Daudi liegt bei Aussprache und Verständlichkeit jeweils genau an der Grenze von −0,25 gegenüber Alloy. Für Natürlichkeit liegt Daudi bei +0,75 und für Rhythmus bei −0,25. Der Rhythmusmedian von 3,5 verfehlt jedoch die absolute Schwelle 4. Rehema verfehlt die relativen Schwellen mit −0,75 bei Aussprache, Natürlichkeit und Rhythmus sowie die absoluten Mediane bei Natürlichkeit und Rhythmus. Die bestehende Schwelle gilt auf dem Bestätigungssatz. Die Entwicklungsmessung ändert sie nicht.
+- **Latenz und Kosten:** Der rechnerische Generierungs-P90-Grenzwert aus der Alloy-Kontrolle beträgt 5,645 s. Rehema (2,037 s) und Daudi (2,509 s) liegen in diesem Lauf darunter. Bei vier Clips entspricht P90 dem Maximum. Die Wirtschaftlichkeitsschwelle für einen Mehrpreis ist unter den beobachteten F0-Bedingungen nicht ausgelöst. Die Produktionswirtschaftlichkeit bleibt offen.
+
+### Vorläufige Empfehlung und möglicher Integrationspfad
+
+**OpenAI Mini mit Alloy bleibt für Kiswahili die bevorzugte bestehende Kombination.** Alloy bei 1,0 bleibt der vorläufige Standardfavorit, Alloy 0,85 eine langsamere Auswahl. In Q5c.2 wurde bei Azure ausschließlich Standardtempo getestet. Daudi bei 1,0 ist die bevorzugte alternative Stimme und der stärkste Azure-Kandidat für eine unabhängige Prüfung. Ein gezielter Nachtest mit Daudi 1,0 und etwa 0,95 könnte die Wünsche nach leicht niedrigerem Tempo auf kurzen und längeren Texten klären. 0,95 ist ein Vorschlag für einen späteren Versuch. Rehema bietet auf diesen vier Texten keinen Grund zur Priorisierung. Die Produktkonfiguration bleibt unverändert.
+
+Daudis Natürlichkeitsgewinn und die gemessenen Latenzen rechtfertigen eine geschützte Kiswahili-Preview nach separater Freigabe. Bei Bestätigung Azure für die Zielsprache `sw` serverseitig hinter dem vorhandenen `TranslatorSpeechGateway` und der bestehenden Speech-Route wählen. `de` bleibt bei OpenAI. Der Adapter verwendet feste erlaubte Stimmen, sicher erzeugtes SSML, serverseitige Schlüssel und dieselbe PCM/WAV- und Antwortschnittstelle. Cache-Identität um Provider, Stimme und Tempo erweitern. Gewählte und tatsächlich genutzte Route, Fehlerphase, Ausgabebytes und Abschluss getrennt erfassen, ohne Text oder Schlüssel in technische Logs zu schreiben. Vor Verarbeitung realer Texte Datenschutz und Nutzerhinweise freigeben. Ein Fehler soll den anderen Provider nicht stillschweigend mit demselben Text beliefern. Rollback erfolgt über einen serverseitigen Schalter, der die bestehende OpenAI-Route wieder wählt. Erst mit unabhängiger Hörabnahme, geschützten Browser- und Fehlertests sowie Kostenprüfung über eine produktive Auswahl entscheiden.
+
+Die Abschlussauswertung verwendete keine weiteren Provider-Aufrufe und keine Holdout-Fälle.
+
+## Q5d.1 Azure-Provider und deutscher Stimmenvergleich
+
+### Strategie und Integrationsumfang
+
+Azure Speech ist die bevorzugte Zielarchitektur für die **Sprachausgabe** in Deutsch und Kiswahili, vorbehaltlich sprachlicher, technischer und datenschutzbezogener Abnahme. Im Kiswahili-Entwicklungsreview lagen Daudi und Alloy im Mittel der sechs Kriterien ohne Tempo bei jeweils 4,58/5. Daudis Natürlichkeit war höher, seine Aussprache und Verständlichkeit lagen je 0,25 Punkte darunter und der Rhythmusmedian blieb unter 4. Die bisherigen Befunde stammen von einem Reviewer. Deutsch braucht eine eigenständige Bewertung. OpenAI bleibt für STT und Textübersetzung bestehen. Der aktuelle TTS-Standard bleibt ebenfalls unverändert.
+
+Classic und Live V2 nutzen weiterhin den authentifizierten `POST /api/translator/speech`, den gleichen Gateway-Vertrag und die vorhandenen Player. Die Serverroute wählt pro Zielsprache zwischen OpenAI und Azure. Live V1 gibt Audio direkt über die bestehende Realtime-Verbindung aus und liegt außerhalb dieser Azure-Umschaltung. Im Classic bleiben Blob-/WAV-Cache, Pause, Stop, Abbruch und der Schutz vor verspäteten Antworten bestehen. Das bestehende Textsplitting und die WAV-Verkettung werden weiterverwendet. Der experimentelle First-Sentence-Pfad ist separat branchgebunden und bleibt für eine spätere Azure-Abnahme gesondert zu prüfen.
+
+Der REST-Transport ist zwischen Benchmark und Gateway geteilt. Azure erhält SSML nur mit zulässiger Sprache und Stimme, escaped XML-Text und bei abweichendem Tempo eine numerische Rate. Unzulässige XML-Zeichen werden vor dem Versand abgewiesen. Tempo 1,0 benutzt Standardprosodie. Der vorhandene Bereich 0,80–1,20 bleibt unterstützt, einschließlich 0,95. Eine Qualitätsverbesserung bei 0,95 wurde nicht gemessen. Azure liefert begrenztes PCM16 mono bei 24 kHz, das im Server zu regulärem WAV verpackt wird. Der Gateway nutzt ein 35-Sekunden-Deadline-Signal zusammen mit dem Abbruchsignal der Anfrage. Er gibt Audio erst nach vollständigem Empfang zurück. Diagnosefelder enthalten Provider, angefordertes Modellprofil, tatsächlich gewählte Stimme, Tempo, geschätzte Eingabezeichen und Empfangszeiten. Azure meldet in diesem Pfad keinen separaten Modellbezeichner oder abrechnungsbestätigten Zeichenzähler. [Azure REST](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/rest-text-to-speech) · [Azure SSML](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/speech-synthesis-markup-voice)
+
+Classic erhält im Preview-Modus lediglich einen opaken Cache-Namensraum pro Zielsprache. Provider, Region, feste Stimmenzuordnung, Format und SSML-Version fließen serverseitig in dieses Profil ein. Stimme, Sprache, Tempo, Turn und Text bleiben Bestandteile des Player-Cache-Schlüssels. Bei einem veralteten mitgesendeten Profil fordert die API einen Reload. So landet ein neuer Provider-Output nicht im alten Cache. Replay eines vorhandenen Assets löst weiterhin keine Synthese aus. Die Anwendung unterhält kein kontoübergreifendes Audio-Cache und kein verteiltes Idempotenzjournal für beliebige Produktanfragen. Der Live-Benchmark verwendet sein vorhandenes lokales Journal und hält bei Fehlern an.
+
+### Geschützte Preview und Rollback
+
+Diese Werte sind ausschließlich für eine später genehmigte, zugriffsgeschützte Vercel-Preview vorgesehen. Das serverseitige Gate prüft `VERCEL_ENV=preview` und den ausdrücklichen Schalter. Vercel Deployment Protection separat aktivieren und nur freigegebenen Testkonten Zugang geben. Die Produktdefaults verwenden weiterhin OpenAI. Kein Azure-Schlüssel und keine Providerkonfiguration unter `NEXT_PUBLIC_*` ablegen. [Vercel Deployment Protection](https://vercel.com/docs/deployment-protection)
+
+| Servervariable | Preview-Wert oder Funktion |
+|---|---|
+| `TRANSLATOR_AZURE_PREVIEW_ENABLED` | `true` erst nach Genehmigung. Ohne Freigabe bleibt der Schalter aus. |
+| `TRANSLATOR_TTS_PROVIDER_DE`, `TRANSLATOR_TTS_PROVIDER_SW` | Jeweils `azure` oder `openai`. Fehlender Wert bedeutet OpenAI. Eine ungültige Auswahl in der aktivierten Preview wird abgewiesen. |
+| `TRANSLATOR_AZURE_VOICE_DE`, `TRANSLATOR_AZURE_VOICE_DE_ALT` | `de-DE-ConradNeural`, `de-DE-KatjaNeural` als erste Vergleichszuordnung. Reihenfolge serverseitig umstellbar. |
+| `TRANSLATOR_AZURE_VOICE_SW`, `TRANSLATOR_AZURE_VOICE_SW_ALT` | `sw-TZ-DaudiNeural`, `sw-TZ-RehemaNeural`. |
+| `AZURE_SPEECH_KEY`, `AZURE_SPEECH_REGION` | Secret der Speech-Ressource und `germanywestcentral`. |
+
+In der Preview zeigen Classic und Live V2 die beiden Stimmplätze als Standard und Alternative an. Der bestehende MP3-Legacy-Modus ist mit der Azure-Preview-Auswahl inkompatibel und wird für die betroffene Auswahl abgewiesen. Fehlende Konfiguration führt zu einer kontrollierten Ablehnung, ein Timeout zu 504 und ein Azure-429 zu 429. 429 kann auch regionale Kapazität betreffen. Die Anwendung nimmt keine automatische Wiederholung oder Weiterleitung an OpenAI vor. Rollback ist eine bewusste Betreiberentscheidung je Sprache oder über das Preview-Gate. Nach Umschaltung Seite neu laden. Keine Tarifänderung im Gateway.
+
+Für beide Sprachen gilt auf derselben F0-Ressource ein gemeinsames Kontingent von 500.000 Neural-TTS-Zeichen pro Monat und ein Dienstlimit von 20 Transaktionen je 60 Sekunden. Der Gateway behandelt die von Azure durchgesetzten Grenzen. Er führt keinen verteilten Anbieterzähler. Für eine breitere Preview vor Aktivierung den Azure-Zähler überwachen und einen gemeinsamen Grenzwert mit Betriebsverantwortung definieren. Realgespräche erst nach Q6b.1, geprüfter Datenverarbeitung, einem klaren Nutzerhinweis, abgesichertem Zugriff, Kostenfreigabe und technischer Abnahme verwenden. [Azure-Quotas](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/speech-services-quotas-and-limits) · [Azure-Preise und F0](https://azure.microsoft.com/en-us/pricing/details/speech/)
+
+### Deutscher Live-Benchmark
+
+Der Katalog in Germany West Central hat Conrad, Katja, Daudi und Rehema als Neural-Stimmen bestätigt. Acht deutsche F0-Synthesen für die bestätigten Entwicklungsfälle `de-01` bis `de-04` wurden ohne Fehler oder Retry abgeschlossen. `de-04` enthält den kritischen Referenzfall Wagen/Regen. Die vier historischen OpenAI-Alloy-Aufnahmen wurden per SHA-256 und Bytevergleich unverändert übernommen. Der Testsatz und die Synthesen enthalten ausschließlich synthetische Texte.
+
+| Messwert je vier Dateien | Conrad · 1,0 | Katja · 1,0 | OpenAI Alloy · 1,0 archiviert |
+|---|---:|---:|---:|
+| Erstes Audio, Median / P90 | 0,359 / 0,576 s | 0,284 / 0,342 s | 2,631 / 2,904 s |
+| Vollständiger Empfang, Median / P90 | 0,783 / 1,353 s | 0,743 / 1,174 s | 3,410 / 3,883 s |
+| Audiodauer, Median / P90 | 4,650 / 13,313 s | 4,913 / 13,775 s | 4,925 / 12,550 s |
+| Technische Fehler / Clipping-Proben | 0 / 0 | 0 / 0 | 0 / 0 |
+| Zeichen in neuen Anfragen | 317 | 317 | 0 |
+
+Alle zwölf Dateien sind WAV PCM16 mono bei 24 kHz. Die Azure-Dateien enden mit rund 0,84–0,87 s leisen Samples. Dieses Messsignal wurde unverändert in den Review übernommen. Hörbare Artefakte, Natürlichkeit und der Wortlaut von `de-04` bleiben im Hörreview zu prüfen. Der Latenzvergleich enthält Verbindungsaufbau und Übertragung auf unterschiedlichen Transportpfaden. Die Alloy-Kontrolle stammt aus einem früheren Lauf. P90 ist bei vier Dateien das Maximum.
+
+Für die 634 gesendeten Zeichen im bestätigten Tarif F0 sind **0 USD** zu erwarten. Azure meldete keinen Abrechnungsstand. Die archivierten Alloy-Clips entsprachen historisch rund 0,010888 USD geschätztem Verbrauch. Ihre Wiederverwendung kostete in diesem Lauf nichts. Das [deutsche Blindreview](http://127.0.0.1:4183/) wurde im Standardbrowser geöffnet. Es enthält zwölf zufällige Clip-IDs mit Zieltext, Wiedergabe und Export der eigenen Bewertung. Der private Zuordnungsschlüssel bleibt im ignorierten Laufverzeichnis. Der Bestätigungssatz blieb ungenutzt.
+
+### Abnahme Q5d.1
+
+- Vitest 1.458/1.458 in 237 Dateien. Die neuen Fälle prüfen Sprach- und Stimmenrouting, alte Cache-Profile, SSML-Escaping, Tempo 0,95, fehlende Konfiguration, HTTP 429, Upstream-Ausfall, Deadline und verspätete Antworten nach Abbruch. Bestehende OpenAI- und Player-Regressionen bestanden.
+- TTS-Audio-/Benchmarktests 18/18. TypeScript, gezieltes ESLint, Produktionsbuild mit lokalen Platzhaltern und `git diff --check` bestanden. Die statischen Client-Bundles enthielten keine Azure-Schlüsselvariablennamen, Region oder Azure-Stimmen-ID.
+- Lokale Chromium-/WebKit-Translatorabnahme 12/12 mit getrennten Testkonten und gemockten Providern. Zusätzlich alle zwölf echten deutschen Review-WAVs in beiden Browsern dekodiert und Wiedergabestart des ersten anonymisierten Clips geprüft. SEC-01 9/9 im isolierten lokalen Stack.
+- Deutsch-Hörbewertung, unabhängiger Bestätigungssatz, Datenschutzfreigabe und tatsächliche geschützte Azure-Preview offen. Keine produktive Aktivierung, kein Push und kein Deployment.
+
+### Q5d.1 Abschlussauswertung deutscher Stimmen
+
+Der passende Download hieß `q5-hoerbewertung-Christian.json`. Lauf-ID `ab0819c5-51ed-4574-8b76-7644d8f2eb99`, Blind-IDs, eingefrorene Entwicklungsjobs sowie WAV-Hashes und PCM-Metriken stimmten überein. Alle vier Alloy-Kontrollen sind bytegleich mit Q5b. Zwölf Bewertungen mit 83 von 84 Skalenwerten wurden importiert. Originalexport und Auswertung liegen privat im Git-ignorierten Laufverzeichnis.
+
+| Bewertung, Mittelwert von 5 | Alloy | Conrad | Katja |
+|---|---:|---:|---:|
+| Aussprache | 5,00 | 4,75 | 5,00 |
+| Verständlichkeit | 5,00 | 5,00 | 5,00 |
+| Natürlichkeit | 4,25 | 3,75 | 4,50 |
+| Betonung und Rhythmus | 5,00 | 3,75 | 4,75 |
+| Tempo | 5,00 | 5,00 | 5,00 |
+| Vollständigkeit | 5,00 | 5,00 | 5,00 |
+| Freiheit von Artefakten | 5,00 (4/4) | 5,00 (3/4) | 5,00 (4/4) |
+| **Alle Kriterien** | **4,893 (28)** | **4,593 (27)** | **4,893 (28)** |
+| **Ohne Tempo** | **4,875 (24)** | **4,522 (23)** | **4,875 (24)** |
+| **Vier sprachliche Kernkriterien** | **4,813 (16)** | **4,313 (16)** | **4,813 (16)** |
+| Kritische Markierungen im aktuellen Review | 0/4 | 0/4 | 0/4 |
+
+Die Kernkriterien sind Aussprache, Verständlichkeit, Natürlichkeit und Rhythmus. Die Mittelwerte gewichten jeden vorhandenen Einzelwert gleich. Bei Conrad fehlt der Artefaktwert für `de-04`. Er bleibt offen. Auf identischen bewerteten Feldern ändern sich Alloy und Katja auf je 4,889 über alle Kriterien und 4,870 ohne Tempo. Die Rangfolge bleibt gleich.
+
+Einzelwerte in der Reihenfolge **Aussprache · Verständlichkeit · Natürlichkeit · Rhythmus · Tempo · Vollständigkeit · Artefaktfreiheit**.
+
+| Fall | Alloy | Conrad | Katja |
+|---|---|---|---|
+| `de-01` | 5 · 5 · 4 · 5 · 5 · 5 · 5 | 5 · 5 · 4 · 4 · 5 · 5 · 5 | 5 · 5 · 5 · 5 · 5 · 5 · 5 |
+| `de-02` | 5 · 5 · 4 · 5 · 5 · 5 · 5 | 5 · 5 · 3 · 3 · 5 · 5 · 5 | 5 · 5 · 5 · 5 · 5 · 5 · 5 |
+| `de-03` | 5 · 5 · 5 · 5 · 5 · 5 · 5 | 5 · 5 · 4 · 4 · 5 · 5 · 5 | 5 · 5 · 4 · 5 · 5 · 5 · 5 |
+| `de-04` | 5 · 5 · 4 · 5 · 5 · 5 · 5 | 4 · 5 · 4 · 4 · 5 · 5 · offen | 5 · 5 · 4 · 4 · 5 · 5 · 5 |
+
+**Historischer und aktueller Höreindruck zu de-04.** In Q5c hörte Christian beim Alloy-Clip „Abwagen“ statt „Wagen“ und „Hegen“ statt „Regen“, markierte ihn kritisch und gab Verständlichkeit und Vollständigkeit jeweils 3/5 (Aussprache 5/5, Rhythmus 4/5). Im aktuellen Review bekam dieselbe WAV 5/5 für Aussprache, Verständlichkeit, Vollständigkeit und Rhythmus, ohne kritische Markierung oder Kommentar. Das sind zwei Höreindrücke derselben Person zur bytegleichen Datei. Der frühere Befund bleibt offen und sollte unabhängig mit Wort- und Zeitmarken geprüft werden. Conrad erhielt hier 4/5 für Aussprache, ohne Wortkommentar oder kritische Markierung. Katja erhielt 5/5 für Aussprache, Verständlichkeit und Vollständigkeit. Eine gezielte Bestätigung der beiden Wörter wurde im neuen Export nicht protokolliert.
+
+Katja erfüllt in der aktuellen Stichprobe numerisch die sprachlichen Medianschwellen und die gepaarte Nichtunterlegenheit. Gegenüber Alloy gewinnt sie 0,25 Punkte bei Natürlichkeit und verliert 0,25 beim Rhythmus. Conrad liegt bei Aussprache an der relativen Grenze von −0,25 und verfehlt beim Rhythmus die Grenze von −0,50 mit −1,25, auch wenn sein Rhythmusmedian 4 erreicht. Die Generierungs-P90 beider Azure-Stimmen liegt unter der aus der historischen Alloy-Kontrolle berechneten Grenze von rund 5,104 s. Vier Texte, ein Reviewer und ein offener historischer Befund lassen keine abschließende Sprachfreigabe zu. Die bestehenden Schwellen bleiben unverändert.
+
+### Q5-Strategie für beide Sprachen
+
+| Zielsprache | Vorläufige Auswahl für eine spätere geschützte Azure-Preview | Vergleich mit OpenAI und offener Qualitätsnachweis |
+|---|---|---|
+| Deutsch | **Katja, Standardtempo 1,0**. **Conrad** als optionale Azure-Alternativstimme mit schwächerem Rhythmus. | Katja und Alloy liegen in allen drei Gesamtwerten gleichauf. Katja ist im Mittel natürlicher, Alloy im Rhythmus stärker. Median vollständiger Empfang 0,74 s gegenüber 3,41 s bei archiviertem Alloy. `de-04` gezielt unabhängig nachhören. |
+| Kiswahili | **Daudi, Standardtempo 1,0** als bevorzugter Azure-Kandidat. Ein separater Test nahe 0,95 bleibt eine Option. | Daudi und Alloy erreichen ohne Tempo jeweils 4,58/5. Daudi ist natürlicher, verliert jeweils 0,25 in Aussprache und Verständlichkeit, und sein Rhythmusmedian von 3,5 verfehlt die Schwelle. Median vollständiger Empfang 1,46 s gegenüber 3,18 s bei archiviertem Alloy. Alloy 1,0 bleibt der Qualitätsvergleich und bisherige Standardfavorit. |
+
+**Entscheidung.** Azure bleibt die bevorzugte Zielarchitektur für TTS in beiden Sprachen. Die Evidenz für Katja ist in dieser Stichprobe stärker als für Daudi. Der Geschwindigkeitsvorteil stammt aus separaten Läufen und unterschiedlichen Transporten. Für 634 deutsche und 638 Kiswahili-Zeichen sind im F0-Kontingent jeweils 0 USD zu erwarten. Historischer Alloy-Verbrauch entsprechend rund 0,0109 und 0,0110 USD. Die bestehenden Kontrollclips verursachten bei Wiederverwendung keine neuen Kosten. F0 ist ein gemeinsames Ressourcenlimit, kein Nachweis für Produktionskosten oder Produktionskapazität. Azure-429, regionale Kapazität, Verfügbarkeit, Datenschutzfreigabe und ein kontrollierbarer Rollback bleiben für eine Preview relevant.
+
+Produktiv bleibt der heutige OpenAI-TTS-Pfad unverändert. OpenAI bleibt auch für STT und Übersetzung gesetzt. Eine spätere Umschaltung erfolgt pro Sprache nach unabhängiger Zweitbewertung, Bestätigungssatz und Datenschutzfreigabe. OpenAI kann dann als bewusst gewählte Rückfalloption dienen. Die Abschlussauswertung enthielt keine Provider-Aufrufe, keine Holdout-Nutzung und keine Preview-Aktivierung.
+
+### Übergabe an Q6b
+
+Azure bleibt die bevorzugte TTS-Zielarchitektur. Die vorgesehene Stimmenbelegung ist Katja mit Conrad als Alternative für Deutsch und Daudi mit Rehema als Alternative für Kiswahili. OpenAI bleibt bewusst konfigurierbare TTS-Alternative und bedient weiterhin STT und Textübersetzung. Die produktive Konfiguration und die Preview-Aktivierung bleiben bis zur jeweiligen Freigabe ausgenommen. Unabhängige Sprachabnahme und Holdout-Prüfung stehen aus.

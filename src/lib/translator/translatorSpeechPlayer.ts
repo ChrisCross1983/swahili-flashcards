@@ -1,5 +1,5 @@
 import type { TranslationDiagnostics, TranslationEntry } from "@/lib/translator/types";
-import { getSpeechCacheKey } from "@/lib/translator/speechSpeed";
+import { getSpeechCacheKey, type SpeechCacheProfiles } from "@/lib/translator/speechSpeed";
 import {
   getSpeechErrorName,
   isSpeechPlaybackBlockedError,
@@ -40,6 +40,7 @@ export type TranslatorSpeechPlaybackPosition = {
 
 export type TranslatorSpeechPlayerDependencies = {
   voice?: import("./speechConfig").SpeechVoice;
+  speechProfiles?: SpeechCacheProfiles;
   requestSpeech: (
     entry: TranslationEntry,
     speed: number,
@@ -122,7 +123,7 @@ export class TranslatorSpeechPlayer {
   constructor(private readonly dependencies: TranslatorSpeechPlayerDependencies) {}
 
   hasCachedAudio(entry: TranslationEntry, speed: number) {
-    return this.cache.has(getSpeechCacheKey(entry, speed, this.dependencies.voice));
+    return this.cache.has(getSpeechCacheKey(entry, speed, this.dependencies.voice, this.dependencies.speechProfiles));
   }
 
   prepareForUserGesture() {
@@ -141,7 +142,7 @@ export class TranslatorSpeechPlayer {
 
     this.stopPlayback();
     const operationId = this.operationId;
-    const cacheKey = getSpeechCacheKey(entry, speed, this.dependencies.voice);
+    const cacheKey = getSpeechCacheKey(entry, speed, this.dependencies.voice, this.dependencies.speechProfiles);
     let cachedSpeech = this.cache.get(cacheKey);
     const fromCache = cachedSpeech !== undefined;
 

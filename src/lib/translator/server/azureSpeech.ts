@@ -1,0 +1,55 @@
+import { azureFormat, azureRegion, azureSpeechSsml, synthesizeAzure } from "./azureSpeechRest.mjs";
+import { ComparisonError, wav } from "./realtimeAudio.mjs";
+import { TranslatorPipelineError } from "./errors";
+import type { TranslatorSpeechGateway } from "./speech";
+
+export class AzureSpeechFailure extends TranslatorPipelineError {
+  constructor(readonly reason: "quota" | "timeout" | "abort" | "request" | "unavailable",
+    readonly upstreamStatus: number | null = null) {
+    super("speech_failed", "Azure speech failed");
+  }
+}
+
+export function createAzureSpeechGateway(options: {
+  voice: string;
+  model: string;
+  onSpeechRequestStarted: () => void;
+}, env = process.env): TranslatorSpeechGateway {
+  const key = env.AZURE_SPEECH_KEY;
+  if (!key || !/^[!-~]{16,512}$/.test(key) || env.AZURE_SPEECH_REGION !== azureRegion ||
+      env.TRANSLATOR_TTS_DISABLED === "true") {
+    throw new TranslatorPipelineError("configuration", "Azure speech unavailable");
+  }
+  return {
+    async synthesize(text, language, speed, signal) {
+      const deadline = AbortSignal.timeout(35_000);
+      const active = signal ? AbortSignal.any([deadline, signal]) : deadline;
+      try {
+        active.throwIfAborted();
+        const ssml = azureSpeechSsml(text, language, options.voice, speed);
+        const started = performance.now();
+        options.onSpeechRequestStarted();
+        const result = await synthesizeAzure({ key, ssml, signal: active, maxBytes: 4_200_000 });
+        active.throwIfAborted();
+        const audio = wav(result.pcm, 4_200_000);
+        return new Response(audio, { headers: {
+          "Content-Type": "audio/wav",
+          "X-Synthesis-Metadata": JSON.stringify({
+            ttsProvider: "azure", ttsRequestedModel: options.model, ttsReportedModel: null,
+            ttsVoice: options.voice, ttsSpeed: speed, ttsFormat: azureFormat,
+            ttsAudioDurationMs: result.pcm.length / 48, ttsGenerationMs: Math.round(performance.now() - started),
+            ttsProviderTimeToFirstByteMs: Math.round(result.firstAudioMs),
+            ttsUsage: { estimatedInputCharacters: [...text].length },
+          }),
+        } });
+      } catch (error) {
+        const status = error instanceof ComparisonError ? error.diagnostics.handshakeStatus ?? null : null;
+        if (signal?.aborted) throw new AzureSpeechFailure("abort");
+        if (deadline.aborted) throw new AzureSpeechFailure("timeout");
+        if (status === 429) throw new AzureSpeechFailure("quota", status);
+        if (error instanceof Error && error.message === "invalid_azure_speech_text") throw new AzureSpeechFailure("request");
+        throw new AzureSpeechFailure("unavailable", status);
+      }
+    },
+  };
+}

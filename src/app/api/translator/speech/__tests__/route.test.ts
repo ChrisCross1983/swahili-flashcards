@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { wav } from "@/lib/translator/server/realtimeAudio.mjs";
 import { MAX_SPEECH_TEXT_LENGTH } from "@/lib/translator/server/speech";
 
@@ -213,5 +213,126 @@ describe("POST /api/translator/speech", () => {
       "[translator] speech request failed",
       { code: "speech_failed" },
     );
+  });
+});
+
+describe("Azure Speech preview routing", () => {
+  const upstream = vi.fn<typeof fetch>();
+  const key = "fixture-azure-key-not-real";
+  beforeEach(() => {
+    requireUserMock.mockResolvedValue({ user: { id: "user-1" }, response: null });
+    createSpeechGatewayMock.mockClear();
+    synthesizeMock.mockImplementation(async () => new Response(wav(Buffer.from([1, 2])), {
+      headers: { "Content-Type": "audio/wav" },
+    }));
+    upstream.mockReset();
+    upstream.mockImplementation(async () => new Response(Uint8Array.of(1, 2, 3, 4), {
+      headers: { "Content-Type": "audio/basic" },
+    }));
+    vi.stubGlobal("fetch", upstream);
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("TRANSLATOR_AZURE_PREVIEW_ENABLED", "true");
+    vi.stubEnv("TRANSLATOR_TTS_PROVIDER_DE", "openai");
+    vi.stubEnv("TRANSLATOR_TTS_PROVIDER_SW", "azure");
+    vi.stubEnv("AZURE_SPEECH_REGION", "germanywestcentral");
+    vi.stubEnv("AZURE_SPEECH_KEY", key);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("maps per-language voices, escapes SSML, and exposes only safe metadata", async () => {
+    vi.stubEnv("TRANSLATOR_AZURE_VOICE_SW_ALT", "sw-TZ-RehemaNeural");
+    const text = "A & <voice> 'B'";
+    const response = await post({ text, language: "sw", speed: 0.95, voice: "marin" });
+    expect(response.status).toBe(200);
+    expect(createSpeechGatewayMock).not.toHaveBeenCalled();
+    expect(upstream).toHaveBeenCalledOnce();
+    const [url, options] = upstream.mock.calls[0];
+    expect(url).toBe("https://germanywestcentral.tts.speech.microsoft.com/cognitiveservices/v1");
+    expect(options).toMatchObject({ method: "POST", redirect: "error",
+      headers: { "Ocp-Apim-Subscription-Key": key, "X-Microsoft-OutputFormat": "raw-24khz-16bit-mono-pcm" },
+    });
+    expect(options?.body).toContain('<voice name="sw-TZ-RehemaNeural"><prosody rate="0.95">A &amp; &lt;voice&gt;');
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(wav(Buffer.from([1, 2, 3, 4])));
+    const timing = response.headers.get("X-Translator-Speech-Timing")!;
+    expect(timing).not.toContain(key);
+    expect(timing).not.toContain(text);
+    expect(JSON.parse(timing)).toMatchObject({ ttsProvider: "azure", ttsVoice: "sw-TZ-RehemaNeural", ttsReportedModel: null,
+      ttsProviderTimeToFirstByteMs: expect.any(Number), ttsUsage: { estimatedInputCharacters: text.length }, ttsOpenAiRequestStartedAt: null });
+    expect((await post({ text: "Deutsch", language: "de" })).status).toBe(200);
+    expect(createSpeechGatewayMock).toHaveBeenCalledOnce();
+    expect(upstream).toHaveBeenCalledOnce();
+    vi.stubEnv("TRANSLATOR_TTS_PROVIDER_DE", "azure");
+    const german = await post({ text: "Deutsch", language: "de" });
+    expect(german.status).toBe(200);
+    expect(upstream.mock.calls[1][1]?.body).toContain('name="de-DE-ConradNeural">Deutsch');
+  });
+
+  it("keeps production on OpenAI and rejects stale profiles before synthesis", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    expect((await post({ text: "Habari", language: "sw" })).status).toBe(200);
+    expect(createSpeechGatewayMock).toHaveBeenCalledOnce();
+    expect(upstream).not.toHaveBeenCalled();
+    vi.stubEnv("VERCEL_ENV", "preview");
+    expect((await post({ text: "Habari", language: "sw", speechProfile: "stale" })).status).toBe(409);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it.each([[429, 429, "speech_quota"], [401, 502, "speech_unavailable"], [503, 502, "speech_unavailable"]])(
+    "reports upstream HTTP %i safely without automatic relay or retry", async (upstreamStatus, publicStatus, code) => {
+      upstream.mockResolvedValueOnce(new Response("provider payload " + key, { status: upstreamStatus }));
+      const response = await post({ text: "Habari", language: "sw" });
+      expect(response.status).toBe(publicStatus);
+      const body = await response.text();
+      expect(JSON.parse(body)).toMatchObject({ code });
+      expect(body).not.toContain(key);
+      expect(upstream).toHaveBeenCalledOnce();
+      expect(createSpeechGatewayMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("rejects missing credentials, disallowed voices and invalid XML without dispatch", async () => {
+    vi.stubEnv("AZURE_SPEECH_KEY", "");
+    expect((await post({ text: "Habari", language: "sw" })).status).toBe(503);
+    vi.stubEnv("AZURE_SPEECH_KEY", key);
+    vi.stubEnv("TRANSLATOR_AZURE_VOICE_SW", "de-DE-ConradNeural");
+    expect((await post({ text: "Habari", language: "sw" })).status).toBe(503);
+    vi.stubEnv("TRANSLATOR_AZURE_VOICE_SW", "sw-TZ-DaudiNeural");
+    expect((await post({ text: "Habari\u0000", language: "sw" })).status).toBe(400);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it("discards a response that arrives after caller abort", async () => {
+    const controller = new AbortController();
+    upstream.mockImplementationOnce(async () => {
+      controller.abort();
+      return new Response(Uint8Array.of(1, 2), { headers: { "Content-Type": "audio/basic" } });
+    });
+    const { POST } = await import("../route");
+    const response = await POST(new Request("http://localhost/api/translator/speech", {
+      method: "POST", signal: controller.signal, body: JSON.stringify({ text: "Habari", language: "sw", speed: 1 }),
+    }));
+    expect(response.status).toBe(499);
+    expect(upstream).toHaveBeenCalledOnce();
+  });
+
+  it("maps a provider deadline to 504 without starting a second request", async () => {
+    const deadline = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(deadline.signal);
+    try {
+      upstream.mockImplementationOnce(async () => {
+        deadline.abort();
+        return new Response(Uint8Array.of(1, 2), { headers: { "Content-Type": "audio/basic" } });
+      });
+      const response = await post({ text: "Habari", language: "sw" });
+      expect(response.status).toBe(504);
+      expect(upstream).toHaveBeenCalledOnce();
+      expect(createSpeechGatewayMock).not.toHaveBeenCalled();
+    } finally {
+      timeout.mockRestore();
+    }
   });
 });

@@ -15,8 +15,10 @@ export function isValidSpeechSpeed(value: unknown): value is number {
   );
 }
 
-export function getSpeechCacheKey(entry: Pick<TranslationEntry, "id" | "translatedText" | "targetLanguage">, speed: number, voice: SpeechVoice = "alloy") {
-  return JSON.stringify([speechProfile, voice, speed, entry.targetLanguage, entry.id, entry.translatedText]);
+export type SpeechCacheProfiles = Readonly<Record<"de" | "sw", string>>;
+
+export function getSpeechCacheKey(entry: Pick<TranslationEntry, "id" | "translatedText" | "targetLanguage">, speed: number, voice: SpeechVoice = "alloy", profiles?: SpeechCacheProfiles) {
+  return JSON.stringify([profiles?.[entry.targetLanguage] ?? speechProfile, voice, speed, entry.targetLanguage, entry.id, entry.translatedText]);
 }
 
 export function formatSpeechSpeed(speed: number) {

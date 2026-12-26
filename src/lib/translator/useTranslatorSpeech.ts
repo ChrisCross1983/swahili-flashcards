@@ -1,5 +1,6 @@
 "use client";
 
+import type { SpeechCacheProfiles } from "./speechSpeed";
 import { useCallback, useEffect, useRef } from "react";
 import type { TranslationDiagnostics, TranslationEntry } from "@/lib/translator/types";
 import { requestTranslatorSpeech, TranslatorSpeechClientError } from "@/lib/translator/speechClient";
@@ -13,7 +14,7 @@ import type {
   TranslatorSpeechPlaybackPosition,
 } from "@/lib/translator/translatorSpeechPlayer";
 
-export function useTranslatorSpeech(voice: import("./speechConfig").SpeechVoice = "alloy") {
+export function useTranslatorSpeech(voice: import("./speechConfig").SpeechVoice = "alloy", speechProfiles?: SpeechCacheProfiles) {
   const playerRef = useRef<TranslatorSpeechPlayer | null>(null);
   const segmentedPlayerRef = useRef<FirstSentenceSpeechPlayer | null>(null);
   const activeSegmentedRef = useRef(false);
@@ -24,30 +25,32 @@ export function useTranslatorSpeech(voice: import("./speechConfig").SpeechVoice 
   const createPlayer = useCallback(() =>
     new TranslatorSpeechPlayer({
       voice,
+      speechProfiles,
       requestSpeech: (entry, speed, signal) =>
         requestTranslatorSpeech(entry.translatedText, entry.targetLanguage, speed, {
-          voice, signal,
+          voice, signal, speechProfile: speechProfiles?.[entry.targetLanguage],
           correlationId: `tts-${entry.id}`,
         }),
       createObjectUrl: (blob) => URL.createObjectURL(blob),
       revokeObjectUrl: (url) => URL.revokeObjectURL(url),
       createAudio: (url) => new Audio(url),
       isDocumentVisible: () => document.visibilityState === "visible",
-    }), [voice]);
+    }), [voice, speechProfiles]);
 
   const createSegmentedPlayer = useCallback(() =>
     new FirstSentenceSpeechPlayer({
       voice,
+      speechProfiles,
       requestSpeech: (text, entry, speed, signal) =>
         requestTranslatorSpeech(text, entry.targetLanguage, speed, {
-          voice, signal,
+          voice, signal, speechProfile: speechProfiles?.[entry.targetLanguage],
           correlationId: createCorrelationId("tts"),
         }),
       createObjectUrl: (blob) => URL.createObjectURL(blob),
       revokeObjectUrl: (url) => URL.revokeObjectURL(url),
       createAudio: () => new Audio(),
       isDocumentVisible: () => document.visibilityState === "visible",
-    }), [voice]);
+    }), [voice, speechProfiles]);
 
   if (playerRef.current === null) {
     playerRef.current = createPlayer();

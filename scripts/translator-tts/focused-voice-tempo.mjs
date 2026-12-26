@@ -1,13 +1,15 @@
 import { readJson } from "../translator-stt/run.mjs";
 import { corpusHash, digest, makePlan, mini } from "./plan.mjs";
 import { verifiedAudio } from "./run.mjs";
+import { azureSpeechSsml, azureVoices } from "../../src/lib/translator/server/azureSpeechRest.mjs";
 
 const selected = new Set(["sw-02", "sw-04", "sw-07", "sw-08"]);
-const azureVoices = ["sw-TZ-RehemaNeural", "sw-TZ-DaudiNeural"];
+const germanSelected = new Set(["de-01", "de-02", "de-03", "de-04"]);
 
-function controls(cases) {
-  const jobs = makePlan(cases, "model").filter((job) => selected.has(job.id) && job.model === mini);
-  if (jobs.length !== selected.size || jobs.some(({ id }) => cases.find((item) => item.id === id).language !== "sw")) {
+export function controls(cases, language = "sw") {
+  const selection = language === "de" ? germanSelected : selected;
+  const jobs = makePlan(cases, "model").filter((job) => selection.has(job.id) && job.model === mini);
+  if (jobs.length !== selection.size || jobs.some(({ id }) => cases.find((item) => item.id === id).language !== language)) {
     throw new Error("invalid_focused_cases");
   }
   return jobs;
@@ -38,11 +40,11 @@ export function verifyFocusedReference(directory, jobs, protocolHash, referenceR
   }
 }
 
-export function makeAzurePlan(cases) {
-  const escapeXml = (text) => text.replace(/[&<>]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[char]);
-  const jobs = controls(cases).flatMap(({ id, text }) => azureVoices.map((voice) => ({
-    id, voice, characters: [...text].length,
-    ssml: `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="sw-TZ"><voice name="${voice}">${escapeXml(text)}</voice></speak>`,
+export function makeAzurePlan(cases, language = "sw") {
+  // Preserve the previous Kiswahili run manifest for audit and review.
+  const voices = language === "sw" ? [...azureVoices.sw].reverse() : azureVoices.de;
+  const jobs = controls(cases, language).flatMap(({ id, text }) => voices.map((voice) => ({
+    id, voice, characters: [...text].length, ssml: azureSpeechSsml(text, language, voice, 1),
   })));
   const characters = jobs.reduce((sum, job) => sum + job.characters, 0);
   return { jobs, characters, estimatedStandardUsd: characters * 15 / 1e6 };

@@ -33,7 +33,8 @@ export async function generateTranslatorSpeech(
 
   try {
     response = await gateway.synthesize(text, language, speed, signal);
-  } catch {
+  } catch (error) {
+    if (error instanceof TranslatorPipelineError) throw error;
     throw new TranslatorPipelineError(
       "speech_failed",
       "Speech generation failed",

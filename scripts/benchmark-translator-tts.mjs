@@ -8,7 +8,8 @@ import { readBoundedFile } from "./translator-stt/import.mjs";
 import { corpusHash, digest, estimatedPlanCost, makePlan, validateCorpus } from "./translator-tts/plan.mjs";
 import { executeJobs, preflight } from "./translator-tts/run.mjs";
 import { makeReviewServer } from "./translator-tts/review.mjs";
-import { makeAzurePlan, makeFocusedPlan, verifyFocusedReference } from "./translator-tts/focused-voice-tempo.mjs";
+import { controls, makeAzurePlan, makeFocusedPlan, verifyFocusedReference } from "./translator-tts/focused-voice-tempo.mjs";
+import { azureRegion, runAzureStudy } from "./translator-tts/azure.mjs";
 
 const root = fileURLToPath(new URL("../.tts-comparison/", import.meta.url));
 const corpusFile = new URL("./translator-tts/corpus.v1.json", import.meta.url);
@@ -44,6 +45,7 @@ async function main() {
     "reference-run": { type: "string" }, "reference-review": { type: "string" },
     "max-requests": { type: "string" }, "budget-usd": { type: "string" },
     "timeout-ms": { type: "string", default: "35000" },
+    "azure-f0": { type: "boolean" },
     execute: { type: "boolean" }, "accept-provider-cost": { type: "boolean" },
     review: { type: "boolean" }, port: { type: "string", default: "4179" },
   } });
@@ -59,13 +61,42 @@ async function main() {
     return;
   }
   if (Boolean(opt.execute) !== Boolean(opt["accept-provider-cost"])) throw new Error("separate_provider_cost_acceptance_required");
-  if (opt.stage === "azure-sw-plan") {
+  const azureStage = /^azure-(sw|de)-(plan|f0)$/.exec(opt.stage);
+  const azureLanguage = azureStage?.[1];
+  if (azureStage?.[2] === "plan") {
     if (opt.execute) throw new Error("azure_plan_is_offline_only");
-    const { jobs, characters, estimatedStandardUsd } = makeAzurePlan(cases);
-    console.log(JSON.stringify({ dryRun: true, stage: opt.stage, corpusHash, providerRequests: 0,
-      plannedRequests: jobs.length, characters, estimatedStandardUsd,
+    const { jobs, characters } = makeAzurePlan(cases, azureLanguage);
+    console.log(JSON.stringify({ dryRun: true, stage: opt.stage, corpusHash, region: azureRegion, providerRequests: 0,
+      plannedRequests: jobs.length, characters, estimatedF0Usd: 0,
       cases: [...new Set(jobs.map((job) => job.id))], voices: [...new Set(jobs.map((job) => job.voice))],
     }, null, 2));
+    return;
+  }
+  if (azureStage?.[2] === "f0") {
+    if (!opt.execute || !opt["azure-f0"] || process.env.VERCEL) throw new Error("azure_f0_live_confirmation_required");
+    const key = process.env.AZURE_SPEECH_KEY;
+    if (process.env.AZURE_SPEECH_REGION !== azureRegion || !key || !/^[!-~]{16,512}$/.test(key)) {
+      throw new Error("azure_local_configuration_invalid");
+    }
+    const reference = localRun("q5-modell-fortsetzung");
+    const review = readBoundedFile(join(root, "q5b-zieltext-review.json"), 64 * 1024);
+    const referenceJobs = controls(cases, azureLanguage);
+    const plan = makeAzurePlan(cases, azureLanguage);
+    const directory = privateDirectory(localRun(azureLanguage === "de" ? "q5-azure-de-f0" : "q5-azure-f0"));
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    process.once("SIGINT", cancel);
+    process.once("SIGTERM", cancel);
+    try {
+      const report = await runAzureStudy(directory, reference, referenceJobs, plan,
+        { protocolHash, referenceReviewHash: digest(review), language: azureLanguage }, key, controller.signal);
+      console.log(JSON.stringify({ providerAttempts: report.providerAttempts, stopReason: report.stopReason,
+        azure: report.azure, summary: report.summary }, null, 2));
+      if (report.rows.length !== 12 || report.rows.some((row) => row.status !== "completed")) process.exitCode = 1;
+    } finally {
+      process.off("SIGINT", cancel);
+      process.off("SIGTERM", cancel);
+    }
     return;
   }
   const focused = opt.stage === "mini-voice-tempo-sw" ? makeFocusedPlan(cases) : null;
