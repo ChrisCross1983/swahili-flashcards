@@ -1,5 +1,6 @@
 "use client";
 
+import type { SpeechEvidenceObserver } from "./speechEvidence";
 import type { SpeechCacheProfiles } from "./speechSpeed";
 import { useCallback, useEffect, useRef } from "react";
 import type { TranslationDiagnostics, TranslationEntry } from "@/lib/translator/types";
@@ -91,6 +92,7 @@ export function useTranslatorSpeech(voice: import("./speechConfig").SpeechVoice 
     onPlaybackAttempt?: (identity: TranslatorSpeechPlaybackIdentity) => void,
     onPlaybackInterrupted?: (position: TranslatorSpeechPlaybackPosition) => void,
     onSegmentedDiagnostics?: (diagnostics: Partial<TranslationDiagnostics>) => void,
+    onEvidence?: SpeechEvidenceObserver,
   ) => {
     const player = playerRef.current;
     if (!player) return Promise.reject(new Error("Speech player unavailable"));
@@ -108,6 +110,7 @@ export function useTranslatorSpeech(voice: import("./speechConfig").SpeechVoice 
       onPlaybackAttempt,
       onPlaybackInterrupted,
       onSegmentedDiagnostics,
+      onEvidence,
     };
     const mode = qaMode();
     onSegmentedDiagnostics?.({ translatorTtsQaMode: mode });
@@ -153,9 +156,9 @@ export function useTranslatorSpeech(voice: import("./speechConfig").SpeechVoice 
     return player.resumePlayback();
   }, []);
 
-  const stopPlayback = useCallback(() => {
-    playerRef.current?.stopPlayback();
-    segmentedPlayerRef.current?.stopPlayback();
+  const stopPlayback = useCallback((kind?: "stopped" | "aborted") => {
+    playerRef.current?.stopPlayback(kind);
+    segmentedPlayerRef.current?.stopPlayback(kind);
   }, []);
 
   const hasCachedTranslation = useCallback((entry: TranslationEntry, speed: number) =>

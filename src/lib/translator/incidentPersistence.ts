@@ -1,3 +1,4 @@
+import type { SpeechEvidenceSnapshot } from "./speechEvidence";
 import type { TranslatorAudioQualityMetrics } from "./audioQuality";
 import { isWebKitCaptureEnvironment } from "./capturePolicy";
 import { translatorOwnerNamespace } from "./browserOwnerScope";
@@ -22,6 +23,7 @@ export type PersistedTranslatorIncident = {
   turnCount: number;
   report: unknown;
   audio: PersistedTranslatorIncidentAudio[];
+  speechEvidence?: SpeechEvidenceSnapshot;
   privacyEpoch?: string;
   storageRevision?: string;
 };
@@ -47,7 +49,7 @@ export class TranslatorIncidentStore {
     const bounded: PersistedTranslatorIncident = {
       ...input,
       storageRevision: globalThis.crypto?.randomUUID?.() ?? `${this.now()}-${Math.random()}`,
-      expiresAt: new Date(this.now() + TRANSLATOR_INCIDENT_TTL_MS).toISOString(),
+      expiresAt: new Date(Math.min(this.now() + TRANSLATOR_INCIDENT_TTL_MS, input.speechEvidence?.expiresAt ?? Infinity)).toISOString(),
       audio: input.audio.slice(-TRANSLATOR_INCIDENT_MAX_AUDIO_TURNS),
     };
     await this.adapter.put(bounded, allowed);
@@ -129,12 +131,21 @@ function requestResult<T>(request: IDBRequest<T>) {
   });
 }
 
-type StoredIncident = Omit<PersistedTranslatorIncident, "audio"> & {
-  audio: Array<PersistedTranslatorIncidentAudio | (Omit<PersistedTranslatorIncidentAudio, "blob"> & {
-    audioBytes: ArrayBuffer;
-    audioType: string;
-  })>;
+type StoredAudio<T extends { blob: Blob }> = T | (Omit<T, "blob"> & { audioBytes: ArrayBuffer; audioType: string });
+type StoredIncident = Omit<PersistedTranslatorIncident, "audio" | "speechEvidence"> & {
+  audio: StoredAudio<PersistedTranslatorIncidentAudio>[];
+  speechEvidence?: Omit<SpeechEvidenceSnapshot, "assets"> & { assets: StoredAudio<SpeechEvidenceSnapshot["assets"][number]>[] };
 };
+
+async function storeAudioBytes<T extends { blob: Blob }>({ blob, ...metadata }: T) {
+  return { ...metadata, audioBytes: await blob.arrayBuffer(), audioType: blob.type };
+}
+
+function restoreAudio<T extends { blob: Blob }>(item: StoredAudio<T>): T {
+  if ("blob" in item) return item;
+  const { audioBytes, audioType, ...metadata } = item;
+  return { ...metadata, blob: new Blob([audioBytes], { type: audioType }) } as unknown as T;
+}
 
 function transactionCompleted(transaction: IDBTransaction) {
   return new Promise<void>((resolve, reject) => {
@@ -157,22 +168,25 @@ export function createBrowserTranslatorIncidentStore(ownerId: string | null, cur
         );
         return rows.map((row) => ({
           ...row,
-          audio: row.audio.map((item) => {
-            if ("blob" in item) return item;
-            const { audioBytes, audioType, ...metadata } = item;
-            return { ...metadata, blob: new Blob([audioBytes], { type: audioType }) };
-          }),
+          audio: row.audio.map(restoreAudio<PersistedTranslatorIncidentAudio>),
+          speechEvidence: row.speechEvidence && {
+            ...row.speechEvidence,
+            assets: row.speechEvidence.assets.map(restoreAudio<SpeechEvidenceSnapshot["assets"][number]>),
+          },
         }));
       } finally {
         database.close();
       }
     },
     async put(incident, allowed) {
+      if (allowed && !allowed()) return;
       const row: StoredIncident = storeBytes ? {
         ...incident,
-        audio: await Promise.all(incident.audio.map(async ({ blob, ...metadata }) => ({
-          ...metadata, audioBytes: await blob.arrayBuffer(), audioType: blob.type,
-        }))),
+        audio: await Promise.all(incident.audio.map(storeAudioBytes)),
+        speechEvidence: incident.speechEvidence && {
+          ...incident.speechEvidence,
+          assets: await Promise.all(incident.speechEvidence.assets.map(storeAudioBytes)),
+        },
       } : incident;
       const database = await openIncidentDatabase(databaseName);
       try {

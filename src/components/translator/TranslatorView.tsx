@@ -109,6 +109,7 @@ import {
   TranslatorTelemetryQueue,
   type TranslatorTechnicalEvent,
 } from "@/lib/translator/telemetry";
+import { SpeechEvidenceJournal, type SpeechEvidenceObserver } from "@/lib/translator/speechEvidence";
 import { projectTranslatorDiagnosticReport } from "@/lib/translator/diagnosticExportPolicy";
 import {
   createTranslatorDiagnosticBundle,
@@ -279,6 +280,8 @@ function OwnedTranslatorView({
   const telemetryQueueRef = useRef<TranslatorTelemetryQueue | null>(null);
   const qualityByTurnRef = useRef(new Map<string, TranslatorSpeechQualitySample>());
   const audioBlobByTurnRef = useRef(new Map<string, Blob>());
+  const speechEvidenceRef = useRef(new SpeechEvidenceJournal());
+  const [speechEvidenceRevision, setSpeechEvidenceRevision] = useState(0);
   const diagnosticEventsByTurnRef = useRef(new Map<string, TranslatorDiagnosticEvent[]>());
   const consentByTurnRef = useRef(new Map<string, TranslatorTurnConsent>());
   const consentEventsRef = useRef<TranslatorConsentEvent[]>([]);
@@ -425,6 +428,7 @@ function OwnedTranslatorView({
     diagnosticStorageBlocked.current ? "" : readDiagnosticPrivacy().evidenceEpoch, [readDiagnosticPrivacy]);
   const clearInMemoryEvidence = useCallback(() => {
     audioBlobByTurnRef.current.clear();
+    speechEvidenceRef.current.clear();
     evidenceEpochByTurnRef.current.clear();
     sameAudioBenchmarkRunnerRef.current.reset();
     safeSttModelBenchmarkRunnerRef.current.reset();
@@ -495,11 +499,15 @@ function OwnedTranslatorView({
       }
       observedPrivacyEpochs.current = { evidence: next.evidenceEpoch, telemetry: next.telemetryEpoch };
     };
+    const expiryCheck = setInterval(() => {
+      if (speechEvidenceRef.current.expire()) void pruneDiagnosticIncidents();
+    }, 60_000);
     window.addEventListener("online", flushOnline);
     window.addEventListener("storage", onPrivacyChanged);
     return () => {
       active = false;
       queue.dispose();
+      clearInterval(expiryCheck);
       window.removeEventListener("online", flushOnline);
       window.removeEventListener("storage", onPrivacyChanged);
       stopPendingAudioRef.current?.();
@@ -625,7 +633,8 @@ function OwnedTranslatorView({
     if (!isEvidenceTurn(turnId) || audioBlob.size === 0 || audioBlob.size > MAX_DIAGNOSTIC_AUDIO_BYTES) return;
     audioBlobByTurnRef.current.set(turnId, audioBlob);
     while (audioBlobByTurnRef.current.size > 20 ||
-      Array.from(audioBlobByTurnRef.current.values()).reduce((bytes, blob) => bytes + blob.size, 0) > MAX_DIAGNOSTIC_AUDIO_BYTES) {
+      Array.from(audioBlobByTurnRef.current.values()).reduce((bytes, blob) => bytes + blob.size, 0) +
+      speechEvidenceRef.current.byteLength > MAX_DIAGNOSTIC_AUDIO_BYTES) {
       const oldestTurnId = audioBlobByTurnRef.current.keys().next().value;
       if (typeof oldestTurnId !== "string") break;
       audioBlobByTurnRef.current.delete(oldestTurnId);
@@ -1254,7 +1263,7 @@ function OwnedTranslatorView({
       state.status === "playing" ||
       state.status === "paused"
     ) {
-      handleStopPlayback();
+      handleStopPlayback("aborted");
     }
     dispatch({ type: "OPEN_MICROPHONE" });
     if (state.autoPlay) preparePlaybackForUserGesture();
@@ -1468,6 +1477,20 @@ function OwnedTranslatorView({
       }, "ttsSkippedWhilePlaybackBusy");
       return;
     }
+    const processingAttemptId = processingAttemptsRef.current.findLast((attempt) =>
+      attempt.turnId === entry.id && attempt.outcome === "success")?.attemptId ?? null;
+    const evidenceSessionId = sessionIdRef.current;
+    const evidenceAllowed = () => sessionIdRef.current === evidenceSessionId && isEvidenceTurn(entry.id);
+    const evidenceObserver: SpeechEvidenceObserver | undefined = evidenceAllowed() ? (event) => {
+      if (!evidenceAllowed()) return;
+      const remaining = MAX_DIAGNOSTIC_AUDIO_BYTES -
+        Array.from(audioBlobByTurnRef.current.values()).reduce((size, blob) => size + blob.size, 0);
+      const recorded = speechEvidenceRef.current.record(entry.id, processingAttemptId, speechSpeed, event, remaining,
+        evidenceAllowed, () => { setSpeechEvidenceRevision((revision) => revision + 1); });
+      if (recorded && ["completed", "stopped", "aborted", "error"].includes(event.kind)) {
+        setSpeechEvidenceRevision((revision) => revision + 1);
+      }
+    } : undefined;
     const runId = playbackRunIdRef.current + 1;
     const attemptId = `${entry.id}:${runId}`;
     playbackRunIdRef.current = runId;
@@ -1643,6 +1666,7 @@ function OwnedTranslatorView({
             updateEntryDiagnostics(entry, diagnostics, "segmentedTtsDiagnostics");
           }
         },
+        evidenceObserver,
       );
       const latestDiagnostics = latestDiagnosticsByEntryRef.current.get(entry.id);
       const recovery = diagnosticEventsByTurnRef.current.get(entry.id)?.at(-1);
@@ -1755,10 +1779,10 @@ function OwnedTranslatorView({
       });
   }
 
-  function handleStopPlayback() {
+  function handleStopPlayback(reason?: "aborted" | React.MouseEvent) {
     // Stop first so the active attempt can record its intentional interruption.
     // Only then invalidate its callbacks for the next playback generation.
-    stopPlayback();
+    stopPlayback(reason === "aborted" ? "aborted" : "stopped");
     playbackRunIdRef.current += 1;
     playbackInFlightRef.current = false;
     playbackResumeInFlightRef.current = false;
@@ -2881,6 +2905,7 @@ function OwnedTranslatorView({
     feedbackByTurnRef.current.clear();
     qualityByTurnRef.current.clear();
     audioBlobByTurnRef.current.clear();
+    speechEvidenceRef.current.clear();
     evidenceEpochByTurnRef.current.clear();
     telemetryEpochByTurnRef.current.clear();
     diagnosticEventsByTurnRef.current.clear();
@@ -3016,9 +3041,13 @@ function OwnedTranslatorView({
     if (!allowed() || !window.confirm(DIAGNOSTIC_EXPORT_CONFIRMATION) || !allowed()) return;
     const audio = currentEvidenceAudio();
     const included = new Set(audio.map(({ turnId }) => turnId));
+    const speechEvidence = speechEvidenceRef.current.snapshot(isEvidenceTurn);
+    const contentTurns = new Set([...included, ...(speechEvidence?.events.map(({ turnId }) => turnId) ?? [])]);
     try {
       const bundle = await createTranslatorDiagnosticBundle({
-        report: projectTranslatorDiagnosticReport(buildCurrentReport(undefined, included), included),
+        report: projectTranslatorDiagnosticReport(buildCurrentReport(undefined, included), contentTurns),
+        speechEvidence,
+        includeTtsEvidence: true,
         identity: { sessionId, reportId, snapshot: "current" },
         includeAudio: true,
         audioFiles: audio.map((entry) => ({ ...entry, consentEligible: true })),
@@ -3039,23 +3068,32 @@ function OwnedTranslatorView({
     );
     const store = incidentStoreRef.current;
     const privacyEpoch = evidenceEpoch();
-    if ((failedReportTurns.length === 0 && !hasInternalQaLearning) || !store || !privacyEpoch) return;
+    const speechEvidence = speechEvidenceRef.current.snapshot(isEvidenceTurn);
+    if ((failedReportTurns.length === 0 && !hasInternalQaLearning && !speechEvidence) || !store || !privacyEpoch) return;
     const raw = buildCurrentReport();
     const audio = currentEvidenceAudio();
-    const report = projectTranslatorDiagnosticReport(raw, audio.length ? new Set(audio.map(({ turnId }) => turnId)) : undefined);
+    const contentTurns = new Set([...audio.map(({ turnId }) => turnId),
+      ...(speechEvidence?.events.map(({ turnId }) => turnId) ?? [])]);
+    const report = projectTranslatorDiagnosticReport(raw, contentTurns.size ? contentTurns : undefined);
     const snapshot = {
       sessionId: sessionIdRef.current, reportId: reportIdRef.current, privacyEpoch,
-      createdAt: new Date().toISOString(), turnCount: report.turns.length, report, audio,
+      createdAt: new Date().toISOString(), turnCount: report.turns.length, report, audio, speechEvidence,
     };
     const allowed = () => isCurrentOwner() && sessionIdRef.current === snapshot.sessionId &&
       reportIdRef.current === snapshot.reportId && evidenceEpoch() === privacyEpoch;
-    preTurnPersistenceChainRef.current = preTurnPersistenceChainRef.current
-      .catch(() => undefined)
-      .then(() => store.save(snapshot, allowed)).then(() => undefined)
-      .catch(() => void pruneDiagnosticIncidents());
+    const timeout = setTimeout(() => {
+      preTurnPersistenceChainRef.current = preTurnPersistenceChainRef.current
+        .catch(() => undefined)
+        .then(() => store.save(snapshot, allowed)).then(() => undefined)
+        .catch(() => {
+          if (allowed()) setDiagnosticPrivacyError("Die Diagnoseevidenz konnte nicht lokal gespeichert werden.");
+          else void pruneDiagnosticIncidents();
+        });
+    }, speechEvidence ? 300 : 0);
+    return () => clearTimeout(timeout);
     // The revision tracks mutations of the diagnostic refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [failedReportTurns, qualityRevision, state.entries]);
+  }, [failedReportTurns, qualityRevision, speechEvidenceRevision, state.entries]);
 
   function handleExportLastIncident() {
     if (!lastIncident || !isCurrentOwner() || !incidentStoreRef.current?.isCurrent(lastIncident)) return;
@@ -3068,14 +3106,17 @@ function OwnedTranslatorView({
     const epoch = evidenceEpoch();
     const allowed = () => isCurrentOwner() && !!incident && !!store && !!epoch && epoch === evidenceEpoch() &&
       store.isCurrent(incident) && readDiagnosticPrivacy().speechSampleSharingEnabled;
-    if (!incident?.audio.length || !allowed() || !window.confirm(DIAGNOSTIC_EXPORT_CONFIRMATION) || !allowed()) return;
+    if (!(incident?.audio.length || incident?.speechEvidence) || !allowed() || !window.confirm(DIAGNOSTIC_EXPORT_CONFIRMATION) || !allowed()) return;
     try {
       const bundle = await createTranslatorDiagnosticBundle({
-        report: { ...projectTranslatorDiagnosticReport(incident.report, new Set(incident.audio.map(({ turnId }) => turnId))),
+        report: { ...projectTranslatorDiagnosticReport(incident.report, new Set([...incident.audio.map(({ turnId }) => turnId),
+          ...(incident.speechEvidence?.events.map(({ turnId }) => turnId) ?? [])])),
           incidentExpiresAt: incident.expiresAt },
         identity: { sessionId: incident.sessionId, reportId: incident.reportId, snapshot: "previous", turnCount: incident.turnCount },
         includeAudio: true,
         audioFiles: incident.audio.map((entry) => ({ ...entry, consentEligible: true })),
+        speechEvidence: incident.speechEvidence,
+        includeTtsEvidence: true,
         isCurrent: allowed,
       });
       if (allowed()) downloadTranslatorDiagnosticBundle(bundle);
@@ -3672,10 +3713,10 @@ function OwnedTranslatorView({
             <div className="flex items-start justify-between gap-4">
               <div>
                 <label className="font-medium text-primary" htmlFor="speech-sharing">
-                  Text und Mikrofonaufnahmen für lokale Diagnosen aufbewahren
+                  Text, Mikrofonaufnahme und Sprachausgabe für lokale Diagnosen aufbewahren
                 </label>
                 <p className="mt-1 text-sm text-muted">
-                  Gilt für neue Aufnahmen ab der Zustimmung. Ein ZIP-Download braucht eine separate Bestätigung. Ausschalten löscht lokale Diagnosebestände. Im internen Sprach-Qualitätsmodus sind gesondert aktivierte Vergleichsanfragen möglich.
+                  Gilt für neue Aufnahmen und ihre Sprachausgabe ab der Zustimmung. Ein ZIP-Download braucht eine separate Bestätigung. Ausschalten löscht lokale Diagnosebestände. Im internen Sprach-Qualitätsmodus sind gesondert aktivierte Vergleichsanfragen möglich.
                 </p>
               </div>
               <input
@@ -3933,7 +3974,7 @@ function OwnedTranslatorView({
                   Letzte Diagnose exportieren
                 </button>
               ) : null}
-              {lastIncident?.audio.length && diagnosticsSettings.speechSampleSharingEnabled ? (
+              {(lastIncident?.audio.length || lastIncident?.speechEvidence) && diagnosticsSettings.speechSampleSharingEnabled ? (
                 <button type="button" className="btn btn-secondary mt-2 min-h-12 w-full"
                   onClick={() => void handleExportLastIncidentEvidence()}>
                   Frühere Diagnose mit Text und Audio exportieren

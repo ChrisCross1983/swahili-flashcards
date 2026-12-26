@@ -225,6 +225,13 @@ describe("browser Pending Audio storage", () => {
     const saveIncidentA = aIncident.save({
       sessionId: "session-a", reportId: "report-a", privacyEpoch: "new-epoch", createdAt: new Date().toISOString(),
       turnCount: 1, report: { turns: [{ turnId: original.turnId, speechAudioEligibleForTurn: true }] },
+      speechEvidence: {
+        expiresAt: Date.now() + 60_000, omittedFiles: 0, omittedEvents: 0, events: [],
+        assets: [{ id: "tts-1", turnId: original.turnId, attemptId: null, segment: 1, segmentCount: 1,
+          blob: new Blob(["private speech"], { type: "audio/wav" }), sha256: "test-digest",
+          inputTextLength: 10, provider: "azure", model: "test", reportedModel: null, voice: "de-DE-KatjaNeural",
+          speed: 1, durationMs: 300, parts: [] }],
+      },
       audio: [{
         turnId: original.turnId, blob: original.blob, durationMs: 54_000, recognitionReviewStatus: null,
         audioQualityMetrics: { source: "unavailable", rmsDbfs: null, peakDbfs: null,
@@ -249,6 +256,7 @@ describe("browser Pending Audio storage", () => {
     const snapshot = await createBrowserTranslatorIncidentStore("owner-a", () => "new-epoch")!.latest();
     expect(snapshot).toMatchObject({ sessionId: "session-a", reportId: "report-a" });
     expect(await snapshot?.audio[0].blob.bytes()).toEqual(await original.blob.bytes());
+    expect(await snapshot?.speechEvidence?.assets[0].blob.text()).toBe("private speech");
     expect(open.mock.calls.flat()).not.toContain("translator-pending-audio-v1");
     expect(open.mock.calls.flat()).not.toContain("translator-incidents-v1");
     expect(databases.get("translator-pending-audio-v1")?.get(legacy.turnId)).toBe(legacy);

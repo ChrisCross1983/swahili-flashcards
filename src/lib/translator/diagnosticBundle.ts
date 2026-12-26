@@ -1,3 +1,4 @@
+import type { SpeechEvidenceSnapshot } from "./speechEvidence";
 import type { TranslatorAudioQualityMetrics } from "./audioQuality";
 
 export type DiagnosticAudioFile = {
@@ -12,7 +13,7 @@ export type DiagnosticAudioFile = {
 const encoder = new TextEncoder();
 export const MAX_DIAGNOSTIC_AUDIO_BYTES = 16 * 1024 * 1024;
 export const DIAGNOSTIC_EXPORT_CONFIRMATION =
-  "Dieses ZIP kann Gesprächsinhalte und Originalaufnahmen enthalten. Es wird auf dieses Gerät heruntergeladen. Möchtest du es exportieren?";
+  "Dieses ZIP kann Gesprächsinhalte, Originalaufnahmen und erzeugte Sprachausgabe enthalten. Es wird auf dieses Gerät heruntergeladen. Möchtest du es exportieren?";
 
 function safeTurnId(value: string) {
   return value.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 100) || "turn";
@@ -50,7 +51,7 @@ function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" ? value as Record<string, unknown> : {};
 }
 
-async function hashAudio(bytes: ArrayBuffer) {
+export async function hashAudio(bytes: ArrayBuffer) {
   if (!globalThis.crypto?.subtle) return null;
   try {
     const hash = await crypto.subtle.digest("SHA-256", bytes);
@@ -67,9 +68,13 @@ export async function createTranslatorDiagnosticBundle(input: {
   identity?: { sessionId: string; reportId: string; snapshot: "current" | "previous"; turnCount?: number };
   exportedAt?: string;
   isCurrent?: () => boolean;
+  speechEvidence?: SpeechEvidenceSnapshot;
+  includeTtsEvidence?: boolean;
 }) {
   const assertCurrent = () => {
-    if (input.isCurrent?.() === false) throw new Error("diagnostic_export_revoked");
+    if (input.isCurrent?.() === false || input.speechEvidence && Date.now() >= input.speechEvidence.expiresAt) {
+      throw new Error("diagnostic_export_revoked");
+    }
   };
   assertCurrent();
   const metadata = record(input.report);
@@ -204,6 +209,92 @@ export async function createTranslatorDiagnosticBundle(input: {
     }
   }
 
+  // Playback is tied to a local asset ID, never inferred from a matching text or timestamp.
+  const ttsFiles: typeof audioFiles = [];
+  const ttsAssets: Array<Record<string, unknown> & { id: string; turnId: string; segment: number }> = [];
+  const ttsIssues: Array<{ assetId: string | null; reason: string }> = [];
+  const evidence = input.includeAudio && validIdentity ? input.speechEvidence : undefined;
+  const extended = input.includeAudio && validIdentity && (input.includeTtsEvidence || !!evidence);
+  const allowedTurn = (turnId: string, attemptId: string | null) =>
+    turnsById.get(turnId)?.length === 1 && turnsById.get(turnId)?.[0].speechAudioEligibleForTurn === true &&
+    (attemptId === null || attemptsByTurn.get(turnId)?.some((attempt) => attempt.attemptId === attemptId));
+  const ttsEvents = evidence?.events.filter((event) => {
+    const linked = allowedTurn(event.turnId, event.attemptId);
+    if (!linked) ttsIssues.push({ assetId: event.assetId, reason: "invalid_playback_association" });
+    return linked;
+  }) ?? [];
+  let retainedBytes = audioFiles.reduce((sum, file) => sum + file.data.byteLength, 0);
+  for (const asset of evidence?.assets ?? []) {
+    assertCurrent();
+    const extension = extensionForMimeType(asset.blob.type);
+    const matching = ttsEvents.filter((event) => event.assetId === asset.id);
+    const linked = /^[a-zA-Z0-9_-]{1,100}$/.test(asset.id) && allowedTurn(asset.turnId, asset.attemptId) &&
+      !ttsAssets.some((existing) => existing.id === asset.id) && matching.some((event) => event.kind === "generated") &&
+      matching.every((event) => event.turnId === asset.turnId && event.attemptId === asset.attemptId &&
+        event.segment === asset.segment && event.segmentCount === asset.segmentCount);
+    let reason = !linked ? "invalid_tts_asset_association" : !extension ? "unsupported_tts_mime" :
+      !asset.sha256 ? "tts_hash_unavailable" : asset.blob.size === 0 || retainedBytes + asset.blob.size > MAX_DIAGNOSTIC_AUDIO_BYTES
+        ? "tts_audio_limit" : null;
+    let buffer: ArrayBuffer | undefined;
+    if (!reason) {
+      try {
+        buffer = await asset.blob.arrayBuffer();
+        const sha = await hashAudio(buffer);
+        if (buffer.byteLength !== asset.blob.size || sha !== asset.sha256) reason = "tts_hash_mismatch";
+      } catch {
+        reason = "tts_audio_unreadable";
+      }
+    }
+    assertCurrent();
+    if (reason || !buffer) {
+      ttsIssues.push({ assetId: asset.id, reason: reason ?? "tts_audio_unreadable" });
+      continue;
+    }
+    const name = `tts/${asset.id}.${extension}`;
+    const { blob, ...details } = asset;
+    let pcmOffset = 44;
+    const joinedWav = extension === "wav" && details.parts.length > 1 &&
+      details.parts.every((part) => typeof part.bytes === "number" && part.bytes > 44) &&
+      details.parts.reduce((sum, part) => sum + (part.bytes! - 44), 44) === blob.size;
+    const parts = details.parts.map((part) => {
+      if (!joinedWav || part.bytes === null) return part;
+      const offset = pcmOffset;
+      pcmOffset += part.bytes - 44;
+      return { ...part, pcmByteOffset: offset, pcmByteLength: part.bytes - 44 };
+    });
+    const view = new DataView(buffer);
+    const canonicalPcm = extension === "wav" && buffer.byteLength >= 44 &&
+      view.getUint32(0) === 0x52494646 && view.getUint32(8) === 0x57415645 &&
+      view.getUint32(36) === 0x64617461 && view.getUint16(20, true) === 1 &&
+      view.getUint16(22, true) === 1 && view.getUint32(24, true) === 24000 &&
+      view.getUint16(34, true) === 16 && view.getUint32(40, true) === buffer.byteLength - 44;
+    const browserDuration = matching.findLast((event) => event.position?.duration != null)?.position?.duration;
+    ttsAssets.push({ ...details, parts, filename: name, mimeType: blob.type, sizeBytes: blob.size,
+      durationMs: canonicalPcm ? (buffer.byteLength - 44) / 48
+        : details.durationMs ?? (browserDuration == null ? null : browserDuration * 1000),
+      durationSource: canonicalPcm ? "pcm_bytes" : details.durationMs !== null ? "synthesis_metadata"
+        : browserDuration == null ? null : "browser_media" });
+    ttsFiles.push({ name, data: new Uint8Array(buffer) });
+    retainedBytes += buffer.byteLength;
+  }
+  const available = new Set(ttsAssets.map(({ id }) => id));
+  for (const id of new Set(ttsEvents.flatMap((event) => event.assetId ? [event.assetId] : []))) {
+    if (!available.has(id) && !ttsIssues.some((issue) => issue.assetId === id)) {
+      ttsIssues.push({ assetId: id, reason: "tts_asset_missing" });
+    }
+  }
+  const ttsPlayback = [...new Set(ttsEvents.map((event) => event.playbackId))].map((playbackId) => {
+    const events = ttsEvents.filter((event) => event.playbackId === playbackId);
+    const ended = events.filter((event) => event.kind === "ended");
+    const complete = events.some((event) => event.kind === "completed");
+    const covered = new Set(ended.filter((event) => event.assetId && available.has(event.assetId) &&
+      events.slice(0, events.indexOf(event)).some((previous) =>
+        previous.kind === "attached" && previous.assetId === event.assetId)).map((event) => event.segment));
+    return { playbackId, turnId: events[0].turnId, attemptId: events[0].attemptId, fromCache: events[0].fromCache,
+      expectedSegments: events[0].segmentCount, browserEndedSegments: [...new Set(ended.map((event) => event.segment))].sort(),
+      browserCompleted: complete, fullyLinkedCompletion: complete && covered.size === events[0].segmentCount };
+  });
+
   const missingAudio = Array.from(turnsById, ([turnId, group]) => {
     if (included.has(turnId)) return null;
     const eligible = group.some((turn) => turn.speechAudioEligibleForTurn === true);
@@ -230,7 +321,7 @@ export async function createTranslatorDiagnosticBundle(input: {
     },
   };
   const manifest = {
-    bundleVersion: "5.2.7",
+    bundleVersion: extended ? "5.2.7+tts-evidence-v1" : "5.2.7",
     exportedAt: input.exportedAt ?? new Date().toISOString(),
     sessionId: exportedReport.sessionId,
     reportId: exportedReport.reportId,
@@ -243,11 +334,19 @@ export async function createTranslatorDiagnosticBundle(input: {
     issues: [...errors],
     missingAudio,
     audio: manifestEntries,
+    ...(extended ? { tts: { assets: ttsAssets, events: ttsEvents, playback: ttsPlayback, issues: ttsIssues,
+      omittedFiles: evidence?.omittedFiles ?? 0, omittedEvents: evidence?.omittedEvents ?? 0,
+      coverage: turns.filter((turn) => turn.speechAudioEligibleForTurn === true).map((turn) => ({
+        turnId: turn.turnId,
+        status: ttsAssets.some((asset) => asset.turnId === turn.turnId) ? "audio_available"
+          : ttsEvents.some((event) => event.turnId === turn.turnId) ? "events_only" : "not_recorded",
+      })) } } : {}),
   };
   const files = [
     { name: "report.json", data: encoder.encode(JSON.stringify(exportedReport, null, 2)) },
     { name: "manifest.json", data: encoder.encode(JSON.stringify(manifest, null, 2)) },
     ...audioFiles,
+    ...ttsFiles,
   ];
 
   if (files[0].data.byteLength + files[1].data.byteLength > 2 * 1024 * 1024) {

@@ -1,3 +1,4 @@
+import { newSpeechEvidenceId, observeSpeechPlayback, type SpeechEvidenceKind, type SpeechEvidenceObserver } from "./speechEvidence";
 import type { TranslationDiagnostics, TranslationEntry } from "@/lib/translator/types";
 import { getSpeechCacheKey, type SpeechCacheProfiles } from "@/lib/translator/speechSpeed";
 import {
@@ -18,13 +19,14 @@ type AudioElement = Pick<
   | "play"
   | "preload"
   | "src"
->;
+> & Partial<Pick<HTMLAudioElement, "onplaying">>;
 
 type CachedSpeech = {
   byteLength: number;
   objectUrl: string;
   audio: AudioElement;
   generationId: string;
+  evidenceId: string;
 };
 
 export type TranslatorSpeechPlaybackIdentity = {
@@ -54,6 +56,7 @@ export type TranslatorSpeechPlayerDependencies = {
 
 export type TranslatorSpeechPlaybackOptions = {
   autoplay?: boolean;
+  onEvidence?: SpeechEvidenceObserver;
   onSpeechGenerated?: (
     diagnostics: TranslatorSpeechGenerationDiagnostics,
   ) => void;
@@ -112,7 +115,8 @@ function logPlaybackFailure(error: unknown, autoplay: boolean) {
 
 export class TranslatorSpeechPlayer {
   private readonly cache = new Map<string, CachedSpeech>();
-  private activeStop: (() => void) | null = null;
+  private activeStop: ((kind: "stopped" | "aborted") => void) | null = null;
+  private activeEvidence: ((kind: SpeechEvidenceKind) => void) | null = null;
   private activeFail: ((error: unknown) => void) | null = null;
   private activeAudio: AudioElement | null = null;
   private requestController: AbortController | null = null;
@@ -145,10 +149,15 @@ export class TranslatorSpeechPlayer {
     const cacheKey = getSpeechCacheKey(entry, speed, this.dependencies.voice, this.dependencies.speechProfiles);
     let cachedSpeech = this.cache.get(cacheKey);
     const fromCache = cachedSpeech !== undefined;
+    const evidence = observeSpeechPlayback(options.onEvidence, fromCache, 1);
+    const evidenceId = cachedSpeech?.evidenceId ?? newSpeechEvidenceId();
+    evidence?.("requested");
 
     if (!cachedSpeech) {
       const requestController = new AbortController();
       this.requestController = requestController;
+      const pendingEvidence = (kind: SpeechEvidenceKind) => evidence?.(kind);
+      this.activeEvidence = pendingEvidence;
       let speechAsset: TranslatorSpeechAsset;
       options.onSpeechRequestStarted?.();
       try {
@@ -157,7 +166,11 @@ export class TranslatorSpeechPlayer {
           speed,
           requestController.signal,
         );
+      } catch (error) {
+        if (operationId === this.operationId) evidence?.(requestController.signal.aborted ? "aborted" : "error");
+        throw error;
       } finally {
+        if (this.activeEvidence === pendingEvidence) this.activeEvidence = null;
         if (this.requestController === requestController) {
           this.requestController = null;
         }
@@ -166,6 +179,7 @@ export class TranslatorSpeechPlayer {
       if (operationId !== this.operationId || this.disposed) {
         throw createAbortError();
       }
+      evidence?.("generated", evidenceId, 1, undefined, { blob: speechAsset.audio, diagnostics: speechAsset.diagnostics });
       options.onSpeechGenerated?.(speechAsset.diagnostics);
       if (speechAsset.serverDiagnostics) {
         void speechAsset.serverDiagnostics.then((diagnostics) => {
@@ -180,12 +194,14 @@ export class TranslatorSpeechPlayer {
       this.preparedAudio = null;
       audio.preload = "auto";
       audio.src = objectUrl;
+      evidence?.("attached", evidenceId, 1);
       audio.load();
       cachedSpeech = {
         byteLength: speechAsset.audio.size,
         objectUrl,
         audio,
         generationId: `tts-generation-${operationId}`,
+        evidenceId,
       };
       let retained = cachedSpeech.byteLength;
       for (const item of this.cache.values()) retained += item.byteLength;
@@ -209,6 +225,7 @@ export class TranslatorSpeechPlayer {
       options.autoplay === true &&
       this.dependencies.isDocumentVisible?.() === false
     ) {
+      evidence?.("error");
       throw new DOMException(
         "Automatic playback requires a visible page",
         "NotAllowedError",
@@ -216,6 +233,8 @@ export class TranslatorSpeechPlayer {
     }
 
     const audio = cachedSpeech.audio;
+    const mediaEvidence = (kind: SpeechEvidenceKind) => evidence?.(kind, evidenceId, 1, playbackPosition(audio));
+    if (fromCache) mediaEvidence("attached");
     const playbackIdentity: TranslatorSpeechPlaybackIdentity = {
       generationId: cachedSpeech.generationId,
       playbackAttemptId: `tts-playback-${operationId}`,
@@ -227,12 +246,13 @@ export class TranslatorSpeechPlayer {
 
     await new Promise<void>((resolve, reject) => {
       let settled = false;
-      let naturalEnd = false;
 
       const finish = (error?: unknown) => {
         if (settled) return;
         settled = true;
         audio.onended = null;
+        audio.onplaying = null;
+        if (this.activeEvidence === mediaEvidence) this.activeEvidence = null;
         audio.onerror = null;
         if (this.activeStop === stop) this.activeStop = null;
         if (this.activeAudio === audio) this.activeAudio = null;
@@ -243,14 +263,16 @@ export class TranslatorSpeechPlayer {
 
       const failPlayback = (error: unknown) => {
         if (settled) return;
+        mediaEvidence("error");
         resetAudio(audio);
         logPlaybackFailure(error, options.autoplay === true);
         finish(error);
       };
 
-      const stop = () => {
+      const stop = (kind: "stopped" | "aborted") => {
         if (settled) return;
-        if (!naturalEnd) options.onPlaybackInterrupted?.(playbackPosition(audio));
+        mediaEvidence(kind);
+        options.onPlaybackInterrupted?.(playbackPosition(audio));
         resetAudio(audio);
         finish();
       };
@@ -258,9 +280,14 @@ export class TranslatorSpeechPlayer {
       this.activeStop = stop;
       this.activeFail = failPlayback;
       this.activeAudio = audio;
+      this.activeEvidence = mediaEvidence;
+      if (evidence) audio.onplaying = () => {
+        if (operationId === this.operationId && !this.disposed && !settled) mediaEvidence("playing");
+      };
       audio.onended = () => {
         if (operationId !== this.operationId || this.disposed || settled) return;
-        naturalEnd = true;
+        mediaEvidence("ended");
+        mediaEvidence("completed");
         options.onPlaybackCompleted?.(playbackPosition(audio));
         resetAudio(audio);
         finish();
@@ -273,8 +300,8 @@ export class TranslatorSpeechPlayer {
       try {
         void audio.play().then(
           () => {
-            if (operationId !== this.operationId || this.disposed) {
-              stop();
+            if (operationId !== this.operationId || this.disposed || settled) {
+              stop("aborted");
               return;
             }
             if (process.env.NODE_ENV === "development") {
@@ -284,6 +311,7 @@ export class TranslatorSpeechPlayer {
                 ),
               })}`);
             }
+            mediaEvidence("play_resolved");
             options.onPlaybackStarted?.();
           },
           (error) => failPlayback(error),
@@ -297,6 +325,7 @@ export class TranslatorSpeechPlayer {
   pausePlayback() {
     if (!this.activeAudio) return false;
     this.activeAudio.pause();
+    this.activeEvidence?.("paused");
     return true;
   }
 
@@ -309,25 +338,28 @@ export class TranslatorSpeechPlayer {
     try {
       await audio.play();
       if (operationId !== this.operationId || this.disposed) {
-        resetAudio(audio);
+        if (this.activeAudio !== audio) resetAudio(audio);
         return;
       }
+      this.activeEvidence?.("resume_resolved");
       if (process.env.NODE_ENV === "development") {
         console.info(`[translator] playback timing ${JSON.stringify({
           playbackStartMs: Math.round(performance.now() - playbackRequestedAt),
         })}`);
       }
     } catch (error) {
-      this.activeFail?.(error);
+      if (operationId === this.operationId) this.activeFail?.(error);
       throw error;
     }
   }
 
-  stopPlayback() {
+  stopPlayback(kind: "stopped" | "aborted" = "aborted") {
     this.operationId += 1;
+    if (this.requestController) this.activeEvidence?.(kind);
     this.requestController?.abort();
     this.requestController = null;
-    this.activeStop?.();
+    this.activeStop?.(kind);
+    this.activeEvidence = null;
     this.activeStop = null;
     this.activeFail = null;
     this.activeAudio = null;

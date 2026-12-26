@@ -1,3 +1,4 @@
+import type { SpeechPlaybackEvent } from "../speechEvidence";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TranslationEntry, TranslationDiagnostics } from "@/lib/translator/types";
 import type { TranslatorSpeechAsset } from "@/lib/translator/speechClient";
@@ -100,7 +101,8 @@ afterEach(() => vi.restoreAllMocks());
 describe("FirstSentenceSpeechPlayer", () => {
   it("sends exact Terra text in two ordered requests and completes only after segment 2", async () => {
     const h = harness();
-    const playback = h.player.play(entry, 1, split, h.options);
+    const evidence: SpeechPlaybackEvent[] = [];
+    const playback = h.player.play(entry, 1, split, { ...h.options, onEvidence: (event) => evidence.push(event) });
     expect(h.requests.map((r) => r.segment)).toEqual([1, 2]);
     await firstStarted(h);
     expect(h.requests[0].text + h.requests[1].text).toBe(text);
@@ -118,6 +120,10 @@ describe("FirstSentenceSpeechPlayer", () => {
     expect(h.audios[0].pause).not.toHaveBeenCalled();
     expect(h.audios[0].playedSources).toEqual(["blob:seg-1", "blob:seg-2"]);
     expect(h.audios[0].loadedSources).toEqual(["blob:seg-1", "blob:seg-2"]);
+    expect(evidence.filter((event) => event.kind === "generated").map((event) => event.segment).sort()).toEqual([1, 2]);
+    expect(evidence.filter((event) => event.kind === "attached").map((event) => event.segment)).toEqual([1, 2]);
+    expect(evidence.filter((event) => event.kind === "ended").map((event) => event.segment)).toEqual([1]);
+    expect(evidence.some((event) => event.kind === "completed")).toBe(false);
     h.audios[0].oncanplay?.call(h.audios[0], new Event("canplay"));
     h.audios[0].onplaying?.call(h.audios[0], new Event("playing"));
     expect(diagnosed(h, "segmentedTtsSegment2LoadStartAt")).toBeTruthy();
@@ -131,6 +137,8 @@ describe("FirstSentenceSpeechPlayer", () => {
     expect(h.diagnostics.some((value) => value.segmentedTtsSegment2ReadyBeforeSegment1End === true)).toBe(true);
     end(h.audios[0]);
     await playback;
+    expect(evidence.filter((event) => event.kind === "ended").map((event) => event.segment)).toEqual([1, 2]);
+    expect(evidence.at(-1)?.kind).toBe("completed");
     expect(diagnosed(h, "segmentedTtsSegment2EndedAt")).toBeTruthy();
     expect(h.onPlaybackCompleted).toHaveBeenCalledOnce();
     expect(h.diagnostics.some((value) => value.segmentedTtsTotalPlaybackCompletedAt)).toBe(true);

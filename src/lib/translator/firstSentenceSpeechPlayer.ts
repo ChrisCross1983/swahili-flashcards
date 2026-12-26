@@ -1,3 +1,4 @@
+import { newSpeechEvidenceId, observeSpeechPlayback, type SpeechEvidenceKind } from "./speechEvidence";
 import type { TranslationEntry, TranslationDiagnostics } from "@/lib/translator/types";
 import type { FirstSentenceSplit } from "@/lib/translator/firstSentenceFastTts";
 import { getSpeechCacheKey, type SpeechCacheProfiles } from "@/lib/translator/speechSpeed";
@@ -12,7 +13,7 @@ type SegmentAudio = Pick<HTMLAudioElement,
   "oncanplay" | "onended" | "onerror" | "onloadstart" | "onplaying" |
   "pause" | "paused" | "play" | "preload" | "readyState" | "src">;
 
-type Asset = { url: string; byteLength: number; mimeType: string };
+type Asset = { url: string; byteLength: number; mimeType: string; evidenceId: string };
 type Pair = [Asset, Asset];
 type CachedSpeech = { pair: Pair; audio: SegmentAudio };
 
@@ -84,7 +85,8 @@ export class FirstSentenceSpeechPlayer {
   private readonly requestControllers = new Set<AbortController>();
   private activeAudio: SegmentAudio | null = null;
   private preparedAudio: SegmentAudio | null = null;
-  private activeCancel: (() => void) | null = null;
+  private activeCancel: ((kind: "stopped" | "aborted") => void) | null = null;
+  private activeEvidence: ((kind: SpeechEvidenceKind) => void) | null = null;
   private disposed = false;
 
   constructor(private readonly dependencies: FirstSentenceSpeechDependencies) {}
@@ -107,6 +109,8 @@ export class FirstSentenceSpeechPlayer {
     const requestStart = performance.now();
     const key = getSpeechCacheKey(entry, speed, this.dependencies.voice, this.dependencies.speechProfiles);
     const fromCache = this.cache.has(key);
+    const evidence = observeSpeechPlayback(options.onEvidence, fromCache, 2);
+    evidence?.("requested");
     const cached = this.cache.get(key);
     let pair = cached?.pair;
     let ownedByCache = fromCache;
@@ -135,9 +139,11 @@ export class FirstSentenceSpeechPlayer {
         typeof error.name === "string" ? error.name : "UnknownError",
       segmentedTtsSegment2PlayErrorMessage: error instanceof Error ? error.message.slice(0, 300) : null,
     });
-    const cancel = () => {
+    const cancel = (kind: "stopped" | "aborted") => {
       if (completed) return;
       const activePosition = this.activeAudio ? position(this.activeAudio) : { currentTime: null, duration: null };
+      if (this.activeEvidence) this.activeEvidence(kind);
+      else evidence?.(kind);
       if (firstStarted) options.onPlaybackInterrupted?.({
         currentTime: activePosition.currentTime === null ? null :
           (activeSegment === 2 && firstDuration !== null
@@ -212,10 +218,12 @@ export class FirstSentenceSpeechPlayer {
         this.requestControllers.delete(controller);
       }
     };
-    const prepareAsset = (asset: TranslatorSpeechAsset): Asset => {
+    const prepareAsset = (asset: TranslatorSpeechAsset, segment: 1 | 2): Asset => {
       assertCurrent();
+      const evidenceId = newSpeechEvidenceId();
+      evidence?.("generated", evidenceId, segment, undefined, { blob: asset.audio, diagnostics: asset.diagnostics });
       const url = this.dependencies.createObjectUrl(asset.audio);
-      return { url, byteLength: asset.audio.size, mimeType: asset.audio.type };
+      return { url, byteLength: asset.audio.size, mimeType: asset.audio.type, evidenceId };
     };
     const reportFullReady = () => {
       if (!first || !second || fullReadyEmitted) return;
@@ -240,24 +248,29 @@ export class FirstSentenceSpeechPlayer {
       }
       element.preload = "auto";
       element.src = asset.url;
+      evidence?.("attached", asset.evidenceId, segment);
       element.load();
     };
-    const playAsset = (element: SegmentAudio, onStart: () => void, segment: 1 | 2) => {
+    const playAsset = (element: SegmentAudio, asset: Asset, onStart: () => void, segment: 1 | 2) => {
       const started = deferred<void>();
       const ended = deferred<TranslatorSpeechPlaybackPosition>();
       pending.add(started as Deferred<unknown>);
       pending.add(ended as Deferred<unknown>);
       this.activeAudio = element;
       activeSegment = segment;
-      if (segment === 2) {
-        element.onplaying = () => {
-          if (current()) emit({ segmentedTtsSegment2PlayingAt: new Date().toISOString(), ...secondAudioState(element) });
-        };
-      }
+      const mediaEvidence = (kind: SpeechEvidenceKind) => evidence?.(kind, asset.evidenceId, segment, position(element));
+      this.activeEvidence = mediaEvidence;
+      element.onplaying = () => {
+        if (!current() || this.activeEvidence !== mediaEvidence) return;
+        mediaEvidence("playing");
+        if (segment === 2) emit({ segmentedTtsSegment2PlayingAt: new Date().toISOString(), ...secondAudioState(element) });
+      };
       element.onended = () => {
         if (!current()) return;
         if (segment === 2) emit({ segmentedTtsSegment2EndedAt: new Date().toISOString(), ...secondAudioState(element) });
         const atEnd = position(element);
+        mediaEvidence("ended");
+        this.activeEvidence = null;
         if (segment === 2) stopAudio(element);
         else clearAudioHandlers(element);
         if (this.activeAudio === element) this.activeAudio = null;
@@ -286,6 +299,7 @@ export class FirstSentenceSpeechPlayer {
           if (!current()) { started.reject(abortError()); ended.reject(abortError()); return; }
           if (segment === 2) emit({ segmentedTtsSegment2PlayResolvedAt: new Date().toISOString(), ...secondAudioState(element) });
           pending.delete(started as Deferred<unknown>);
+          if (this.activeEvidence === mediaEvidence) mediaEvidence("play_resolved");
           onStart();
           started.resolve();
         }, rejectPlay);
@@ -298,7 +312,7 @@ export class FirstSentenceSpeechPlayer {
       // generated. Only the first asset is ever attached to the audio element.
       const firstRequest = first ? null : request(split.first, 1);
       const secondReady = (async () => {
-        if (!second) second = prepareAsset(await request(split.rest, 2));
+        if (!second) second = prepareAsset(await request(split.rest, 2), 2);
         assertCurrent();
         reportFullReady();
         emit({ segmentedTtsSegment2ReadyBeforeSegment1End: firstEndAt === null });
@@ -310,7 +324,7 @@ export class FirstSentenceSpeechPlayer {
       if (firstRequest) {
         const firstAsset = await firstRequest;
         options.onAudioPreparationStarted?.();
-        first = prepareAsset(firstAsset);
+        first = prepareAsset(firstAsset, 1);
         reportFullReady();
       }
       if (secondRequestError) throw secondRequestError;
@@ -333,7 +347,7 @@ export class FirstSentenceSpeechPlayer {
         fromCache,
       });
       options.onPlayRequested?.();
-      const firstPlay = playAsset(audio, () => {
+      const firstPlay = playAsset(audio, first, () => {
         firstStarted = true;
         const now = new Date().toISOString();
         emit({
@@ -359,7 +373,7 @@ export class FirstSentenceSpeechPlayer {
       }
       if (!second) throw new Error("Second speech segment unavailable");
       setSource(audio, second, 2);
-      const secondPlay = playAsset(audio, () => {
+      const secondPlay = playAsset(audio, second, () => {
         emit({
           segmentedTtsSegment2PlaybackStartedAt: new Date().toISOString(),
           segmentedTtsGapMs: firstEndAt === null ? null : elapsed(firstEndAt),
@@ -369,6 +383,7 @@ export class FirstSentenceSpeechPlayer {
       const secondEnd = await secondPlay.ended;
       assertCurrent();
       completed = true;
+      evidence?.("completed");
       if (first && second && !pair) {
         pair = [first, second];
         const size = (assets: Pair) => assets[0].byteLength + assets[1].byteLength;
@@ -397,6 +412,8 @@ export class FirstSentenceSpeechPlayer {
       });
     } catch (error) {
       if (!current()) throw abortError();
+      if (this.activeEvidence) this.activeEvidence("error");
+      else evidence?.("error");
       if (!firstStarted) {
         emit({ segmentedTtsFallbackUsed: true, segmentedTtsFallbackReason: "segment1_before_playback_failed" });
         throw new FirstSegmentNotStartedError(error);
@@ -412,6 +429,7 @@ export class FirstSentenceSpeechPlayer {
         this.requestControllers.clear();
         stopAudio(audio);
         this.activeAudio = null;
+        this.activeEvidence = null;
         this.activeCancel = null;
       }
       if (!ownedByCache) {
@@ -424,19 +442,29 @@ export class FirstSentenceSpeechPlayer {
   pausePlayback() {
     if (!this.activeAudio) return false;
     this.activeAudio.pause();
+    this.activeEvidence?.("paused");
     return true;
   }
 
   async resumePlayback() {
     if (!this.activeAudio) throw new Error("No segmented speech audio is paused");
-    await this.activeAudio.play();
+    const evidence = this.activeEvidence;
+    const operation = this.operationId;
+    try {
+      await this.activeAudio.play();
+      if (operation === this.operationId && this.activeEvidence === evidence) evidence?.("resume_resolved");
+    } catch (error) {
+      if (operation === this.operationId && this.activeEvidence === evidence) evidence?.("error");
+      throw error;
+    }
   }
 
-  stopPlayback() {
+  stopPlayback(kind: "stopped" | "aborted" = "aborted") {
     this.operationId += 1;
     for (const controller of this.requestControllers) controller.abort();
     this.requestControllers.clear();
-    this.activeCancel?.();
+    this.activeCancel?.(kind);
+    this.activeEvidence = null;
     this.activeCancel = null;
     this.activeAudio = null;
   }

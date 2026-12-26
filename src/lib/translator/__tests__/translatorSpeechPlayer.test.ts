@@ -1,3 +1,4 @@
+import type { SpeechPlaybackEvent } from "../speechEvidence";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TranslationEntry } from "@/lib/translator/types";
 import {
@@ -92,6 +93,44 @@ describe("TranslatorSpeechPlayer", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
+  });
+
+  it("records browser events and reuses the same asset when replaying from cache", async () => {
+    const { player, audios, requestSpeech } = createHarness();
+    const events: SpeechPlaybackEvent[] = [];
+    const options = { onEvidence: (event: SpeechPlaybackEvent) => events.push(event) };
+    const playback = player.play(entry, 1, options);
+    await waitForAudio(audios, 1);
+    const audio = audios[0];
+    audio.onplaying?.call(audio, new Event("playing"));
+    player.pausePlayback();
+    await player.resumePlayback();
+    audio.currentTime = 1.25;
+    player.stopPlayback("stopped");
+    await playback;
+    expect(events.map((event) => event.kind)).toEqual(expect.arrayContaining(
+      ["generated", "attached", "playing", "paused", "resume_resolved", "stopped"],
+    ));
+    expect(events.at(-1)).toMatchObject({ kind: "stopped", position: { currentTime: 1.25 } });
+    const assetId = events.find((event) => event.kind === "generated")?.assetId;
+    const replay = player.play(entry, 1, options);
+    finishAudio(audio);
+    await replay;
+    expect(events.filter((event) => event.kind === "generated")).toHaveLength(1);
+    expect(events.at(-1)).toMatchObject({ kind: "completed", fromCache: true, assetId });
+    expect(requestSpeech).toHaveBeenCalledOnce();
+  });
+
+  it("records cancellation before response without retaining stale audio", async () => {
+    let deliver: (asset: TranslatorSpeechAsset) => void = () => {};
+    const { player, createObjectUrl } = createHarness([], true, () => new Promise((resolve) => { deliver = resolve; }));
+    const events: SpeechPlaybackEvent[] = [];
+    const playback = player.play(entry, 1, { onEvidence: (event) => events.push(event) });
+    player.stopPlayback();
+    deliver({ audio: new Blob(["stale"], { type: "audio/wav" }), diagnostics: { ttsModel: "fixture", ttsGenerationMs: 1 } });
+    await expect(playback).rejects.toHaveProperty("name", "AbortError");
+    expect(events.map((event) => event.kind)).toEqual(["requested", "aborted"]);
+    expect(createObjectUrl).not.toHaveBeenCalled();
   });
 
   it("starts automatic playback normally when the browser permits it", async () => {

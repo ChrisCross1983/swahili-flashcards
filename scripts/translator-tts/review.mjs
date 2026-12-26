@@ -33,6 +33,10 @@ export function makeReviewServer(directory, report, cases) {
     const row = report.rows.find((entry) => entry.key === key);
     assets.set(`/audio/${slot}.wav`, ["audio/wav", () => verifiedAudio(directory, row)]);
   }
+  return createLocalReviewServer(assets);
+}
+
+export function createLocalReviewServer(assets) {
   return createServer((request, response) => {
     const localHost = `127.0.0.1:${request.socket.localPort}`;
     const asset = request.headers.host === localHost && ["GET","HEAD"].includes(request.method)
@@ -43,7 +47,7 @@ export function makeReviewServer(directory, report, cases) {
       const data = Buffer.from(read());
       const headers = { "Content-Type": type, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
         "Content-Security-Policy": "default-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'" };
-      const range = type === "audio/wav" && request.headers.range?.match(/^bytes=(\d+)-(\d*)$/);
+      const range = type.startsWith("audio/") && request.headers.range?.match(/^bytes=(\d+)-(\d*)$/);
       if (range) {
         const start = Number(range[1]), end = range[2] ? Math.min(Number(range[2]), data.length - 1) : data.length - 1;
         if (start >= data.length || end < start) {
@@ -55,7 +59,7 @@ export function makeReviewServer(directory, report, cases) {
         response.end(request.method === "HEAD" ? undefined : data.subarray(start, end + 1));
       } else {
         response.writeHead(200, { ...headers, "Content-Length": data.length,
-          ...(type === "audio/wav" ? { "Accept-Ranges": "bytes" } : {}) });
+          ...(type.startsWith("audio/") ? { "Accept-Ranges": "bytes" } : {}) });
         response.end(request.method === "HEAD" ? undefined : data);
       }
     } catch { response.writeHead(500).end(); }

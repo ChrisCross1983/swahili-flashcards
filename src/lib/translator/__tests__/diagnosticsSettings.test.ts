@@ -41,6 +41,8 @@ describe("translator diagnostics consent", () => {
   it("does not adopt ownerless consent and changes evidence generation on revoke", () => {
     const storage = memoryStorage();
     storage.setItem("translator-diagnostics-settings-v1", JSON.stringify({ speechSampleSharingEnabled: true }));
+    storage.setItem("translator-diagnostics-settings-v2-owner-a:evidence",
+      JSON.stringify({ enabled: true, epoch: "old-microphone-only" }));
     const base = loadTranslatorDiagnosticsSettings(storage, "a");
     expect(base.speechSampleSharingEnabled).toBe(false);
     const allowed = saveTranslatorDiagnosticsSettings(storage, "a", { ...base, speechSampleSharingEnabled: true });

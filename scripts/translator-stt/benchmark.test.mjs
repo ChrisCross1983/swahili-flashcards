@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createTranslatorDiagnosticBundle } from "../../src/lib/translator/diagnosticBundle.ts";
-import { importBundles, sha256 } from "./import.mjs";
+import { makeDiagnosticReview } from "../review-translator-evidence.mjs";
+import { importBundles, parseDiagnosticArchive, sha256 } from "./import.mjs";
 import { emptyReference, normalize, referenceSchema, scoreResult, summarize, validateReferences } from "./evaluation.mjs";
 import { candidates, createProvider, costFor } from "./providers.mjs";
 import { executePlan, exportReport, makePlan, planTotals, locked, readJson, writeJson } from "./run.mjs";
@@ -96,6 +97,53 @@ test("imports an actual Classic ZIP, verifies the original, decodes WAV duration
   assert.deepEqual(emptyReference(sample).text, "");
   assert.equal(emptyReference(sample).language, "unknown");
   assert.notEqual(sample.sampleId, importBundles([first], Buffer.alloc(32, 2)).samples[0].sampleId);
+});
+
+test("validates extended evidence without turning TTS into an STT sample", async (t) => {
+  const turnId = "turn-evidence";
+  const attemptId = "attempt-evidence";
+  const consent = { speechSampleSharingEnabled: true };
+  const mic = wav(12), output = wav(24);
+  const id = "test-asset";
+  const event = { turnId, attemptId, playbackId: "test-playback", assetId: id, at: new Date().toISOString(),
+    segment: 1, segmentCount: 1, fromCache: false };
+  const bundle = await createTranslatorDiagnosticBundle({
+    report: { sessionId: "session-evidence", reportId: "report-evidence",
+      turns: [{ turnId, attemptId, originalText: "Synthetisches Original", translatedText: "Synthese & <Beispiel>",
+        speechAudioEligibleForTurn: true, consentAtRecordingStart: consent, consentAtTurnFinalization: consent }],
+      processingAttempts: [{ sessionId: "session-evidence", turnId, attemptId, originalRecordingId: "mic-1" }] },
+    includeAudio: true,
+    audioFiles: [{ turnId, consentEligible: true, blob: new Blob([mic], { type: "audio/wav" }) }],
+    speechEvidence: { expiresAt: Date.now() + 10_000, omittedEvents: 0, omittedFiles: 0,
+      assets: [{ id, turnId, attemptId, segment: 1, segmentCount: 1, inputTextLength: 17,
+        provider: "azure", model: "fixture", speed: 1, blob: new Blob([output], { type: "audio/wav" }), sha256: sha256(output),
+        voice: "de-DE-KatjaNeural", reportedModel: null, durationMs: null, parts: [] }],
+      events: ["generated", "attached", "playing", "ended", "completed"].map((kind) => ({ ...event, kind })) },
+  });
+  const bytes = Buffer.from(await bundle.arrayBuffer());
+  const { manifest } = parseDiagnosticArchive(bytes);
+  assert.equal(manifest.tts.assets[0].sha256, sha256(output));
+  assert.equal(manifest.tts.assets[0].durationMs, 200);
+  assert.equal(manifest.tts.playback[0].fullyLinkedCompletion, true);
+  const filename = join(temporary(t), "evidence.zip");
+  writeFileSync(filename, bytes);
+  const imported = importBundles([filename], salt);
+  assert.deepEqual(imported.samples.map((sample) => sample.audioSha256), [sha256(mic)]);
+  const changed = replaceMember(bytes, "tts/test-asset.wav", (buffer) => { buffer[80] ^= 1; return buffer; });
+  assert.throws(() => parseDiagnosticArchive(changed), /tts_asset_integrity/);
+  const server = makeDiagnosticReview(bytes);
+  let html;
+  server.emit("request", { method: "GET", url: "/", headers: { host: "127.0.0.1:4184" }, socket: { localPort: 4184 } }, {
+    writeHead(status, headers) {
+      assert.equal(status, 200);
+      assert.match(headers["Content-Security-Policy"], /default-src 'self'/);
+      return this;
+    },
+    end(body) { html = String(body); },
+  });
+  assert.match(html, /Synthese &amp; &lt;Beispiel&gt;/);
+  assert.match(html, /Browser-Abschluss vollständig zugeordnet/);
+  server.close();
 });
 
 test("rejects consent, audio duration, association, format, ZIP traversal and expanded-size violations", async (t) => {

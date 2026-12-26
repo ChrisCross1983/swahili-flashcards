@@ -53,7 +53,7 @@ export function loadTranslatorDiagnosticsSettings(storage: Pick<Storage, "getIte
     if (!key) return initial;
     const read = (name: string) => JSON.parse(storage.getItem(name) ?? "null");
     const base = read(key);
-    const evidence = read(`${key}:evidence`);
+    const evidence = read(`${key}:evidence-with-tts`);
     const telemetry = read(`${key}:telemetry`);
     return {
       diagnosticsSharingEnabled: telemetry?.enabled === true && typeof telemetry.epoch === "string",
@@ -81,7 +81,7 @@ export function saveTranslatorDiagnosticsSettings(
   // Each permission and its generation change in one write. An update to
   // another setting must never restore a previous generation in a second tab.
   if (deleteEvidence || settings.speechSampleSharingEnabled !== undefined) {
-    storage.setItem(`${key}:evidence`, JSON.stringify({
+    storage.setItem(`${key}:evidence-with-tts`, JSON.stringify({
       enabled: !deleteEvidence && settings.speechSampleSharingEnabled === true,
       epoch: randomId("evidence"),
     }));

@@ -1,12 +1,30 @@
 import { expect, test } from "@playwright/test";
 import { readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { wav } from "../src/lib/translator/server/realtimeAudio.mjs";
+import { createHash } from "node:crypto";
 
 const requireFixture = createRequire(import.meta.url);
 const { DEFAULT_SPEECH_SPEED, SPEECH_SPEED_STEP, formatSpeechSpeed } = requireFixture("../src/lib/translator/speechSpeed.ts");
 const autoAudioResponse = requireFixture("./fixtures/translator-auto-audio-response.json");
 
 const mockRecordingSize = 4096;
+
+function storedZipMember(zip, expectedName) {
+  let offset = 0;
+  // The diagnostic writer uses stored entries with sizes in local headers.
+  while (offset + 30 <= zip.length && zip.readUInt32LE(offset) === 0x04034b50) {
+    const size = zip.readUInt32LE(offset + 18);
+    const nameLength = zip.readUInt16LE(offset + 26);
+    const extraLength = zip.readUInt16LE(offset + 28);
+    const start = offset + 30 + nameLength + extraLength;
+    if (zip.toString("utf8", offset + 30, offset + 30 + nameLength) === expectedName) {
+      return zip.subarray(start, start + size);
+    }
+    offset = start + size;
+  }
+  throw new Error("Expected diagnostic ZIP member missing");
+}
 
 const testEmail = process.env.SECURITY_TEST_EMAIL || process.env.PLAYWRIGHT_TEST_EMAIL;
 const testPassword =
@@ -187,7 +205,9 @@ async function mockTranslatorApis(page, { failTranslation = false, delaySecondTr
     await route.fulfill({
       status: 200,
       contentType: "audio/wav",
-      body: "mock-speech-audio",
+      body: wav(Buffer.alloc(960)),
+      headers: { "X-Translator-Speech-Timing": JSON.stringify({ ttsProvider: "openai", ttsVoice: "marin",
+        ttsRequestedModel: "fixture-tts" }) },
     });
   });
   return { speechRequests, translationRequests, releaseDelayedResponse: delayedResponse?.resolve };
@@ -384,7 +404,7 @@ test("AUTO recording result exposes entry-bound play pause and stop", async ({
   await page.getByRole("combobox", { name: "Stimme" }).selectOption("marin");
 
   await page.getByText("Erweiterte Einstellungen").click();
-  const evidence = page.getByRole("checkbox", { name: /Text und Mikrofonaufnahmen/ });
+  const evidence = page.getByRole("checkbox", { name: /Text, Mikrofonaufnahme und Sprachausgabe/ });
   await evidence.check();
 
   const beforeRecording = await page.evaluate(() => performance.now());
@@ -428,9 +448,23 @@ test("AUTO recording result exposes entry-bound play pause and stop", async ({
   const archive = page.waitForEvent("download");
   page.once("dialog", (dialog) => dialog.accept());
   await evidenceButton.click();
-  const archiveBytes = await readFile(await (await archive).path());
+  const archivePath = await (await archive).path();
+  const archiveBytes = await readFile(archivePath);
   expect(archiveBytes.toString("utf8")).toContain("Habari za asubuhi.");
   expect(archiveBytes.toString("utf8")).toContain('"audioCount": 1');
+  const manifest = JSON.parse(storedZipMember(archiveBytes, "manifest.json").toString("utf8"));
+  expect(manifest.tts.assets).toHaveLength(1);
+  expect(manifest.tts.assets[0]).toMatchObject({ provider: "openai", voice: "marin", durationSource: "pcm_bytes" });
+  const exported = storedZipMember(archiveBytes, manifest.tts.assets[0].filename);
+  expect(exported).toEqual(wav(Buffer.alloc(960)));
+  expect(createHash("sha256").update(exported).digest("hex")).toBe(manifest.tts.assets[0].sha256);
+  expect(manifest.tts.events.map((event) => event.kind)).toEqual(expect.arrayContaining(
+    ["generated", "attached", "play_resolved", "paused", "resume_resolved", "stopped"],
+  ));
+  expect(manifest.tts.playback.some((event) => event.fromCache)).toBe(true);
+  expect(manifest.tts.playback.every((event) => !event.browserCompleted)).toBe(true);
+  expect(technicalText).not.toContain(manifest.tts.assets[0].sha256);
+  expect(technicalText).not.toContain(manifest.tts.assets[0].id);
 
   await evidence.uncheck();
   await expect(evidenceButton).toBeDisabled();

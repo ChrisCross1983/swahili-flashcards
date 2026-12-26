@@ -12,6 +12,7 @@ export const maxAudioMs = 180_000;
 const maxArchiveBytes = 128 * 1024 * 1024;
 const maxAudioBytes = 25_000_000;
 const audioPath = /^audio\/[A-Za-z0-9_-]{1,110}\.(webm|m4a|ogg|mp3|wav)$/;
+const ttsPath = /^tts\/[A-Za-z0-9_-]{1,100}\.(m4a|ogg|mp3|wav|webm)$/;
 const sampleRateBytes = 48_000;
 
 export class BenchmarkError extends Error {}
@@ -69,7 +70,7 @@ function readClassicZip(bytes) {
       local + 30 + nameSize + size <= start && size === u32(central + 20), "zip_entry_size");
     const name = bytes.toString("utf8", central + 46, central + 46 + nameSize);
     const isMetadata = name === "report.json" || name === "manifest.json";
-    requireValid((isMetadata || audioPath.test(name)) && !entries.has(name), "zip_entry_name");
+    requireValid((isMetadata || audioPath.test(name) || ttsPath.test(name)) && !entries.has(name), "zip_entry_name");
     requireValid(size > 0 && size <= (isMetadata ? 16 * 1024 * 1024 : maxAudioBytes),
       "zip_unpacked_size");
     requireValid(u32(local) === 0x04034b50 && u16(local + 6) === 0x0800 &&
@@ -164,20 +165,28 @@ function validId(value) {
   return typeof value === "string" && value.length > 0 && value.length <= 256;
 }
 
-function parseArchive(archive) {
+export function parseDiagnosticArchive(archive, { allowRecordedIssues = false } = {}) {
   const entries = readClassicZip(archive);
   const manifest = JSON.parse(entries.get("manifest.json").toString("utf8"));
   const report = JSON.parse(entries.get("report.json").toString("utf8"));
-  requireValid(manifest?.bundleVersion === "5.2.7", "unsupported_bundle_version");
+  const extended = manifest?.bundleVersion === "5.2.7+tts-evidence-v1";
+  requireValid(extended || manifest?.bundleVersion === "5.2.7", "unsupported_bundle_version");
+  const ttsCount = [...entries.keys()].filter((name) => ttsPath.test(name)).length;
+  requireValid(extended ? Array.isArray(manifest.tts?.assets) && manifest.tts.assets.length === ttsCount &&
+    Array.isArray(manifest.tts.events) && Array.isArray(manifest.tts.issues) && Array.isArray(manifest.tts.playback) &&
+    Array.isArray(manifest.tts.coverage) && ttsCount <= 20 && manifest.tts.events.length <= 240
+    : ttsCount === 0 && manifest.tts == null, "tts_manifest_counts");
   requireValid(validId(manifest.sessionId) && validId(manifest.reportId) &&
     report?.sessionId === manifest.sessionId && report.reportId === manifest.reportId &&
     ["current", "previous", null].includes(manifest.snapshot) &&
     report.reportIntegrity?.snapshot === manifest.snapshot &&
-    manifest.audioManifestConsistent === true && report.reportIntegrity?.audioManifestConsistent === true,
+    (manifest.audioManifestConsistent === true ||
+      allowRecordedIssues && manifest.audioManifestConsistent === false && Array.isArray(manifest.issues)) &&
+    manifest.audioManifestConsistent === report.reportIntegrity?.audioManifestConsistent,
   "report_manifest_identity");
   requireValid(Array.isArray(report.turns) && Array.isArray(report.processingAttempts) &&
     Array.isArray(manifest.audio) && manifest.turnCount === report.turns.length &&
-    manifest.audioCount === manifest.audio.length && manifest.audioCount === entries.size - 2 &&
+    manifest.audioCount === manifest.audio.length && manifest.audioCount === entries.size - 2 - ttsCount &&
     report.audioIncludedTurnCount === manifest.audioCount, "report_manifest_counts");
   const turns = new Map();
   for (const turn of report.turns) {
@@ -214,6 +223,60 @@ function parseArchive(archive) {
   for (const turn of turns.values()) {
     requireValid(turn.attemptId == null || attempts.get(turn.attemptId)?.turnId === turn.turnId, "turn_attempt");
   }
+  if (extended) {
+    const assets = new Map();
+    const associated = (item) => {
+      const turn = turns.get(item.turnId);
+      return turn?.speechAudioEligibleForTurn === true && speechAudioEligibleForTurn(turn) &&
+        (item.attemptId === null || attempts.get(item.attemptId)?.turnId === item.turnId);
+    };
+    for (const item of manifest.tts.assets) {
+      const file = entries.get(item.filename);
+      const model = getSupportedAudioFormat(typeof item.mimeType === "string" ? item.mimeType : "");
+      const extension = item.filename?.split(".").at(-1);
+      const validMime = extension === "ogg" ? normalizeAudioMimeType(item.mimeType ?? "") === "audio/ogg"
+        : model && (extension === model.extension || extension === "m4a" && model.extension === "mp4");
+      requireValid(associated(item) && file && ttsPath.test(item.filename) &&
+        item.filename === `tts/${item.id}.${extension}` && validMime && !assets.has(item.id) &&
+        file.length === item.sizeBytes && sha256(file) === item.sha256 &&
+        (extension !== "wav" || readCanonicalWav(file)), "tts_asset_integrity");
+      assets.set(item.id, item);
+    }
+    const missing = new Set(manifest.tts.issues.map((issue) => issue.assetId));
+    const eventGroups = new Map();
+    for (const event of manifest.tts.events) {
+      requireValid(associated(event) && validId(event.playbackId) &&
+        ["requested", "generated", "attached", "play_resolved", "playing", "paused", "resume_resolved",
+          "ended", "completed", "stopped", "aborted", "error"].includes(event.kind) &&
+        [1, 2].includes(event.segmentCount) && (event.assetId === null ||
+        ([1, 2].includes(event.segment) && event.segment <= event.segmentCount &&
+          (assets.has(event.assetId) || missing.has(event.assetId)))), "tts_playback_association");
+      const asset = assets.get(event.assetId);
+      requireValid(!asset || asset.turnId === event.turnId && asset.attemptId === event.attemptId &&
+        asset.segment === event.segment && asset.segmentCount === event.segmentCount, "tts_playback_asset_link");
+      const group = eventGroups.get(event.playbackId) ?? [];
+      group.push(event);
+      eventGroups.set(event.playbackId, group);
+    }
+    const generated = new Set(manifest.tts.events.filter((event) => event.kind === "generated").map((event) => event.assetId));
+    requireValid([...assets.keys()].every((id) => generated.has(id)), "tts_generation_link");
+    const seenPlayback = new Set();
+    for (const item of manifest.tts.playback) {
+      const group = eventGroups.get(item.playbackId);
+      requireValid(group?.length && !seenPlayback.has(item.playbackId) && group.every((event) =>
+        event.turnId === item.turnId && event.attemptId === item.attemptId && event.fromCache === item.fromCache &&
+        event.segmentCount === item.expectedSegments), "tts_playback_identity");
+      seenPlayback.add(item.playbackId);
+      const ended = group.filter((event) => event.kind === "ended");
+      const covered = new Set(ended.filter((event) => assets.has(event.assetId) &&
+        group.slice(0, group.indexOf(event)).some((previous) =>
+          previous.kind === "attached" && previous.assetId === event.assetId)).map((event) => event.segment));
+      const complete = group.some((event) => event.kind === "completed");
+      requireValid(item.browserCompleted === complete && item.fullyLinkedCompletion ===
+        (complete && covered.size === item.expectedSegments), "tts_playback_completion");
+    }
+    requireValid(seenPlayback.size === eventGroups.size, "tts_playback_counts");
+  }
   return { entries, manifest, turns, byTurn, archiveSha256: sha256(archive) };
 }
 
@@ -226,7 +289,7 @@ export function importBundles(paths, salt, decode = decodeAudio, includePcm = fa
   for (const [index, path] of paths.entries()) {
     try {
       const { entries, manifest, turns, byTurn, archiveSha256 } =
-        parseArchive(readBoundedFile(path, maxArchiveBytes));
+        parseDiagnosticArchive(readBoundedFile(path, maxArchiveBytes));
       const filenames = new Set();
       const seenTurns = new Set();
       for (const item of manifest.audio) {
