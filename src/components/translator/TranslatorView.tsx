@@ -242,7 +242,7 @@ function OwnedTranslatorView({
     kind: TranslatorSpeechFailureKind;
     message: string;
   } | null>(null);
-  const { voice, setVoice, speed: speechSpeed, setSpeed: setSpeechSpeed } = useSpeechPreferences(initialFeedbackOwnerId, !!speechProfiles);
+  const { voice, setVoice, speed: speechSpeed, setSpeed: setSpeechSpeed } = useSpeechPreferences(initialFeedbackOwnerId, !!speechProfiles, dualSpeaker ? 0.9 : 1);
   const [feedbackEntryId, setFeedbackEntryId] = useState<string | null>(null);
   const [savedFeedbackIds, setSavedFeedbackIds] = useState<Set<string>>(
     () => new Set(),
@@ -3320,22 +3320,24 @@ function OwnedTranslatorView({
         <div className="grid grid-cols-2 gap-2">
           {(["de-to-sw", "sw-to-de"] as const).map((mode) => (
             <button key={mode} type="button"
-              className="btn btn-primary min-h-24 min-w-0 flex-col gap-2 px-2 touch-manipulation"
+              className={`btn translator-speaker-button translator-speaker-${mode === "de-to-sw" ? "de" : "sw"} min-h-36 min-w-0 flex-col gap-2 px-2 touch-manipulation`}
+              aria-label={mode === "de-to-sw" ? "Deutsch sprechen" : "Kiswahili sprechen"}
               disabled={recorderStatus !== "idle"}
               onClick={() => void handleStartRecording(mode)}>
-              <span className="flex items-center gap-2 text-xl" aria-hidden="true">
+              <span className="flex flex-wrap items-center justify-center gap-2 text-4xl leading-none" aria-hidden="true">
                 {mode === "de-to-sw" ? "🇩🇪" : "🇹🇿"}
-                <svg width="20" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <svg width="24" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <rect x="9" y="2" width="6" height="12" rx="3" />
                   <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8" />
                 </svg>
               </span>
-              <span>{mode === "de-to-sw" ? "Deutsch sprechen" : "Kiswahili sprechen"}</span>
+              <span className="translator-speaker-language text-lg font-bold leading-tight">{mode === "de-to-sw" ? "Deutsch" : "Kiswahili"}</span>
+              <span className="text-base leading-tight" lang={mode === "de-to-sw" ? "de" : "sw"}>{mode === "de-to-sw" ? "Sprechen" : "Ongea"}</span>
             </button>
           ))}
         </div>
         <button type="button" ref={startRecordingButtonRef}
-          className="btn btn-secondary min-h-12 w-full touch-manipulation"
+          className="btn btn-secondary min-h-12 w-full touch-manipulation font-medium"
           aria-label="Aufnahme starten – AUTO experimentell"
           disabled={recorderStatus !== "idle"} onClick={() => void handleStartRecording("auto")}>
           AUTO · Experimentell
@@ -3366,7 +3368,7 @@ function OwnedTranslatorView({
           />
         </section>}
 
-        <section className={`panel mt-4 p-5 sm:p-6 ${dualSpeaker ? "min-h-[15rem]" : ""}`}>
+        <section className={`panel mt-4 p-5 sm:p-6 ${dualSpeaker ? "min-h-[23rem]" : ""}`}>
           {state.status === "idle" ? (
             <>
               <p className="text-center text-sm font-medium text-muted">
@@ -3443,7 +3445,7 @@ function OwnedTranslatorView({
               <div className="flex items-center justify-center gap-3 text-accent-danger-strong" role="status">
                 <span className="h-3 w-3 rounded-full bg-accent-danger" aria-hidden="true" />
                 <p className="font-semibold">
-                  {dualSpeaker && <span className="block text-sm">{activeTurnModeRef.current === "auto" ? "AUTO" : activeTurnModeRef.current === "de-to-sw" ? "Deutsch → Kiswahili" : "Kiswahili → Deutsch"}</span>}
+                  {dualSpeaker && <span className={`mb-2 inline-block rounded-lg px-3 py-1 text-base ${activeTurnModeRef.current === "auto" ? "bg-surface-elevated text-primary" : activeTurnModeRef.current === "de-to-sw" ? "translator-speaker-de" : "translator-speaker-sw"}`}>{activeTurnModeRef.current === "auto" ? "AUTO" : activeTurnModeRef.current === "de-to-sw" ? "Deutsch → Kiswahili" : "Kiswahili → Deutsch"}</span>}
                   {state.status === "starting"
                     ? SHARED_CONVERSATION_LABELS.openingMicrophone.de
                     : SHARED_CONVERSATION_LABELS.recording.de}
@@ -3457,7 +3459,7 @@ function OwnedTranslatorView({
               <div className="mt-4 grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  className="btn btn-primary min-h-16 min-w-0 px-2 touch-manipulation hover:translate-y-0 active:scale-[0.98]"
+                  className={`btn min-h-16 min-w-0 px-2 touch-manipulation hover:translate-y-0 active:scale-[0.98] ${dualSpeaker && activeTurnModeRef.current !== "auto" ? activeTurnModeRef.current === "de-to-sw" ? "translator-speaker-de" : "translator-speaker-sw" : "btn-primary"}`}
                   disabled={state.status === "starting" || recorderStatus !== "recording"}
                   onClick={() => void handleStopRecording()}
                 >

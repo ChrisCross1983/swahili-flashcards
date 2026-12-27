@@ -13,8 +13,10 @@ describe("translator speech speed", () => {
     const storage = { getItem: (key: string) => entries.get(key) ?? null };
     expect(loadSpeechPreferences(storage, "a")).toEqual({ voice: "marin", speed: 0.9 });
     expect(loadSpeechPreferences(storage, "a", true)).toEqual({ voice: "alloy", speed: 1 });
+    expect(loadSpeechPreferences(storage, "a", true, 0.9)).toEqual({ voice: "alloy", speed: 0.9 });
     entries.set("translator.speech.preview.a.speed", "0.95");
     expect(loadSpeechPreferences(storage, "a", true).speed).toBe(0.95);
+    expect(loadSpeechPreferences(storage, "a", true, 0.9).speed).toBe(0.95);
     expect(loadSpeechPreferences(storage, "a").speed).toBe(0.9);
   });
 

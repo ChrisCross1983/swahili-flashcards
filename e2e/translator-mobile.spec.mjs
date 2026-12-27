@@ -10,7 +10,7 @@ const autoAudioResponse = requireFixture("./fixtures/translator-auto-audio-respo
 
 const dualSpeaker = process.env.PLAYWRIGHT_TRANSLATOR_DUAL_SPEAKER === "1";
 const azurePreview = process.env.PLAYWRIGHT_TRANSLATOR_AZURE_PREVIEW === "1";
-const defaultTempo = azurePreview ? 1 : DEFAULT_SPEECH_SPEED;
+const defaultTempo = azurePreview ? (dualSpeaker ? 0.9 : 1) : DEFAULT_SPEECH_SPEED;
 
 const mockRecordingSize = 4096;
 
@@ -369,12 +369,12 @@ test("native IndexedDB roundtrips audio bytes outside the translator", async ({ 
   }
 });
 
-test("translator controls fit at mobile and desktop widths", async ({ page }) => {
+test("translator controls fit at mobile and desktop widths", async ({ page }, testInfo) => {
   await login(page);
   await installMediaMocks(page);
   const { speechRequests, translationRequests } = await mockTranslatorApis(page);
 
-  for (const width of [320, 375, 390, 430, 1280]) {
+  for (const width of [320, 360, 375, 390, 430, 768, 1024, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto("/translator");
 
@@ -393,17 +393,36 @@ test("translator controls fit at mobile and desktop widths", async ({ page }) =>
       .getByRole("button", { name: dualSpeaker ? "Deutsch sprechen" : /^Aufnahme starten/ })
       .boundingBox();
     expect(recordBox?.height).toBeGreaterThanOrEqual(88);
+    if (dualSpeaker) {
+      const de = page.getByRole("button", { name: "Deutsch sprechen" });
+      const sw = page.getByRole("button", { name: "Kiswahili sprechen" });
+      expect(await de.evaluate(el => getComputedStyle(el).backgroundColor)).toBe("rgb(36, 85, 138)");
+      expect(await sw.evaluate(el => getComputedStyle(el).backgroundColor)).toBe("rgb(35, 115, 77)");
+      await page.screenshot({ path: testInfo.outputPath(`speaker-${width}.png`) });
+    }
   }
   if (dualSpeaker) {
+    await page.setViewportSize({ width: 844, height: 390 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath("speaker-landscape.png") });
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath("speaker-large-text.png") });
+    await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("button", { name: "Deutsch sprechen" }).focus();
+    await expect(page.getByRole("button", { name: "Deutsch sprechen" })).toBeFocused();
     await page.getByRole("switch", { name: "Übersetzung automatisch vorlesen" }).click();
     for (const [index, name] of ["Deutsch sprechen", "Kiswahili sprechen", "Deutsch sprechen", "Kiswahili sprechen", "Aufnahme starten – AUTO experimentell"].entries()) {
       await page.getByRole("button", { name, exact: true }).click();
       await expect(page.getByText("Aufnahme läuft …")).toBeVisible();
+      if (index < 2) await page.screenshot({ path: testInfo.outputPath(`speaker-recording-${index}.png`) });
       await expect(page.getByRole("button", { name: "Deutsch sprechen" })).toHaveCount(0);
       await page.getByRole("button", { name: /^Übersetzen/ }).click();
       await expect(page.getByTestId("translation-entry")).toHaveCount(index + 1);
       await expect(page.getByText("Sprachausgabe läuft", { exact: false })).toBeVisible();
+      if (index < 2) await page.screenshot({ path: testInfo.outputPath(`speaker-playing-${index}.png`) });
     }
     const uploads = await page.evaluate(() => window.testTranslationUploads);
     expect(translationRequests).toHaveLength(5);

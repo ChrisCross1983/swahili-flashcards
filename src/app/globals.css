@@ -64,6 +64,32 @@
     box-shadow: var(--shadow-warm);
   }
 
+  .translator-speaker-de {
+    background-color: #24558a;
+    color: #fff;
+  }
+
+  .translator-speaker-sw {
+    background-color: #23734d;
+    color: #fff;
+  }
+
+  .translator-speaker-button {
+    letter-spacing: normal;
+    overflow-wrap: anywhere;
+    text-align: center;
+  }
+
+  .translator-speaker-language {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .translator-speaker-button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -4px;
+  }
+
   .btn-primary {
     background-color: var(--accent-cta);
     color: var(--text-on-accent);
