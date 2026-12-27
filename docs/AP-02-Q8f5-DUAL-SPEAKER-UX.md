@@ -77,3 +77,42 @@ Je Turn vier Befunde getrennt festhalten: (1) Transkript vollständig und in Ori
 Praktische geschützte Preview-Abnahme der sechs Turns mit dem vorhandenen Modellprofil. Ein kritischer Bedeutungsverlust blockiert die Qualitätsfreigabe. AUTO bleibt als experimenteller Pfad offen. Realtime-Qualität, unabhängige sprachliche Abnahme und Production-Migration haben eigene Gates.
 
 **Separater Folgeauftrag AP-02.Q8f.6 – Vokabelimport AUTO:** Die bisherige zeilenweise Richtungserkennung auf Importebene untersuchen. Eindeutige Einträge als Orientierung für eine gemeinsame Richtung verwenden, mehrdeutige Zeilen separat sichtbar behandeln, eine manuelle Korrektur der Gesamtrichtung ermöglichen und vollständige Zeilenbilanz (neu, ungültig, Duplikat, Konflikt, Review, Header) sicherstellen. Regression mit den ursprünglichen 196 Zeilen, sobald lokal verfügbar. Q8f.4 hatte diesen Folgeauftrag vorläufig Q8f.5 genannt. Der aktuelle Auftrag reserviert Q8f.5 für Dual-Speaker UX.
+
+## 7. Q8f.5.1 – Geschützte gehostete Preview
+
+Stand 27.12.2026. Die Bereitstellung ist abgeschlossen.
+
+- Branch `ap-02/translator-reliability-ux`, vorheriger Remote-Stand `da9b547`. Die bereits lokalen Q7b/Q7c- und Q8a-Commits `4df7b56` und `484d6a3` wurden mitgeführt. Die bisherige Benchmark-Evidenz liegt im Commit `17e584a`. Dual-Speaker-Implementierung und Masterplan/Roadmap liegen im Commit `d33b4b55c4ca1ba80fcb13b0f2e533b115217fa3`.
+- Git-Push löste das Preview-Deployment `dpl_72cqu2JnAJimYV8pE5ssVTDGdHt6` aus. Vercel meldete Ready am 27.12.2026. [Feste Deployment-URL](https://swahili-flashcards-c2jyfzaht-chriscross-projects-79715c15.vercel.app/translator) · [Stabiler Branch-Alias](https://swahili-flashcards-git-ap-0-3cfc24-chriscross-projects-79715c15.vercel.app/translator).
+- Projekt-Link, Production-Branch `main` und isoliertes Supabase-Testprojekt bestätigt. Die Branch-Preview-URLs der Datenbank stimmen untereinander und mit dem vorhandenen Testkonto überein und unterscheiden sich von Production. Der vorhandene freigegebene lokale Q7B-OpenAI-Schlüssel wurde gegen den tatsächlich lesbaren Production-Schlüssel geprüft und anschließend ausschließlich als sensitiver Branch-Preview-Wert erneut hinterlegt. Der zuvor gespeicherte Preview-Schlüssel war maskiert. Azure-Schlüssel und sonstige Dienstkonfiguration blieben unverändert.
+- Verifiziertes Profil `gpt-transcribe-dual-speaker` im Branch-Scope mit `VERCEL=1` und `VERCEL_ENV=preview`. Beide TTS-Sprachen Azure, Region `germanywestcentral`, Katja/Daudi im Standardplatz, Remote-Diagnostik aus. Die konfigurierte Profilaktivierung und die tatsächliche gehostete UI bestätigen den erwarteten Pfad. Der zusätzliche CLI-Versuch, die Umgebung direkt über die fertige Deployment-ID zu exportieren, scheiterte mit `Deployment is in READY state, expected INITIALIZING.` Die CLI konnte die Branch-Variablen vor dem Build erfolgreich prüfen.
+- Anonym erreichten alle sechs HEAD-Abfragen auf `/translator`, `/login` und `/api/translator/speech` an beiden Preview-Adressen HTTP 302. Vercel Authentication (`all_except_custom_domains`) und der ursprüngliche Schutzstatus wurden bestätigt.
+- Der bestehende Browser-Share-Link führte bei beiden Engines zum Login-Timeout. Der autorisierte CLI-Aufruf `vercel curl` erzeugte für den Zugriff einen temporären Automation-Bypass. Mit der erfolgreich authentifizierten isolierten Supabase-Sitzung wurde die feste Deployment-URL in WebKit und Chromium bei 390 × 844 geprüft. Beide HTTP 200, beide Sprachbuttons sichtbar, AUTO experimentell sichtbar, Tempo 1,0, Standardstimme, keine horizontale Überbreite. Es wurden keine Translator-Provider-Anfragen ausgelöst, auch keine durch die Testblockade verhinderten Anfragen. Der von der CLI erzeugte Bypass wurde anschließend widerrufen. Anzahl der Automation-Bypasses vor/nach der Prüfung 0/0. Keine Schutzkonfiguration gelockert.
+- Production-Alias blieb beim Ready-Deployment `dpl_3RkubbTV5QEkvMXcTiMW1AxSdp6R`, Git `main` unverändert `eeece0ca90c1deaa5339f2094546950b6774813d`. Keine Production-Änderung. Die lokale technische Abnahme aus Abschnitt 4 bleibt gültig.
+
+### Praktische Abnahme auf dem iPhone
+
+1. In Safari [die geschützte Preview öffnen](https://swahili-flashcards-git-ap-0-3cfc24-chriscross-projects-79715c15.vercel.app/translator). Bei Vercel mit dem bereits zugelassenen Vercel-Konto anmelden.
+2. Danach in Swady mit dem existierenden synthetischen Preview-Testkonto anmelden. Die Zugangsdaten stehen lokal in der Git-ignorierten Datei `.vercel/q7b-test-login.env`. Bei Bedarf die Datei auf dem Mac im vorhandenen Terminal/Finder öffnen. Keine Zugangsdaten in die Diagnose übernehmen.
+3. Standardstimme und Tempo 1,0 einstellen, automatisches Vorlesen einschalten. Nur die sechs Sätze aus Abschnitt 5 in der dort angegebenen Reihenfolge sprechen. Die beiden Buttons abwechseln. Bei kritischem Fehler oder technischer Fehlermeldung den Lauf anhalten und den Stand dokumentieren.
+4. Unter dem Gespräch auf **Testreport exportieren** tippen. Die Datei aus Safari/Downloads lokal sichern. Der technische Report ist für die technische Auswertung vorgesehen und enthält keine Gesprächsinhalte.
+5. Optional bei ausdrücklicher Zustimmung zur Audioevidenz unter **Erweiterte Einstellungen** die Option für Text, Mikrofonaufnahme und Sprachausgabe aktivieren, bevor die Testaufnahmen starten. Anschließend **Diagnosepaket mit Text und Audio exportieren** wählen und den Dialog bewusst bestätigen. Nur die vorgegebenen Testphrasen verwenden. Das ZIP privat halten und bei Bedarf die lokale Diagnoseevidenz über die vorhandene Löschfunktion entfernen.
+
+### Erwarteter Request- und Kostenplan
+
+Bei sechs kurzen expliziten Turns ohne technische Erholung jeweils ein GPT-Transcribe-Upload mit `languages:["de"]` beziehungsweise `["sw"]`, eine Terra-Übersetzung und eine Azure-TTS-Generierung mit der jeweiligen Zielsprache. AUTO, Live/WebRTC, zusätzliche Hörproben und weitere Benchmark-Anfragen sind nicht Bestandteil der sechs Testfälle. Der vorhandene Realtime-Pfad bleibt für AUTO erreichbar. Der direkte Upload und ein gegebenenfalls erneut verarbeiteter Pending-Audio-Turn behalten die explizite Richtung.
+
+| Komponente | Planung | Schätzung USD |
+|---|---|---:|
+| GPT Transcribe | 6 × 10 s Audio, 0,0045 USD/Minute | 0,00450 |
+| GPT-5.6 Terra | 6 × ca. 350 Input- und 80 Output-Tokens, 2/12 USD je Mio. | 0,00996 |
+| Azure TTS | 6 kurze Zieltexte, grob unter 1.000 Zeichen, F0 | 0,00 bei verfügbarem Freikontingent |
+| Summe | 18 Provideranfragen im fehlerfreien Verlauf | ca. 0,01446 |
+
+Die alten Q8a.1-Messwerte mit 38 Audiosekunden und 2.196 Input-/227 Output-Tokens für acht kurze Turns stützen die Größenordnung. Eine konservative Planreserve nach Q8a.1 mit sechs vollen Audiominuten, 5.120 Input- und 1.200 Output-Tokens je Terra-Aufruf beträgt 0,17484 USD einschließlich F0-TTS. Die normale interaktive Preview besitzt technische Request- und Recovery-Grenzen, jedoch keinen globalen Dollar-Hardcap. Bei Fehlern stoppen und keine Testserien wiederholen. Azure-F0 wurde vom Ressourceninhaber in Q8f.2 bestätigt. Restkontingent wurde nicht erneut geprüft. [GPT Transcribe](https://developers.openai.com/api/docs/models/gpt-transcribe) · [Terra](https://developers.openai.com/api/docs/models/gpt-5.6-terra) · [Azure Speech](https://azure.microsoft.com/en-us/pricing/details/speech/).
+
+Kostenpflichtige Aufrufe während Bereitstellung und Verifikation: **0**. Die tatsächliche Sprachqualität, TTS-Verständlichkeit und iPhone-Mikrofonbedienung bleiben Gegenstand der praktischen Abnahme. Keine allgemeine Produktionsfreigabe.
+
+### Rollback
+
+Den Branch-Wert `TRANSLATOR_STT_PREVIEW_PROFILE` auf `gpt-transcribe-upload-consolidated` zurückstellen und ausschließlich den Preview-Branch neu bauen, wenn nur die Dual-Speaker-Bedienung zurückgenommen werden soll. Alternativ kann der vorherige geschützte Stand `dpl_2TXbCXuwPgF7WVznne8ChU1hc2JJ` als historischer Referenz- und Rückfallstand verwendet werden, dessen ältere Modellkonfiguration separat zu berücksichtigen ist. Die Production-Zuordnung bleibt unverändert.
