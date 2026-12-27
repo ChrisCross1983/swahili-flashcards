@@ -51,6 +51,7 @@ import { useTranslatorSpeech } from "@/lib/translator/useTranslatorSpeech";
 import type {
   TranslationDiagnostics,
   TranslationEntry,
+  TranslationMode,
 } from "@/lib/translator/types";
 import { TranslatorTurnPerformance } from "@/lib/translator/turnPerformance";
 import { REALTIME_TRANSCRIPTION_MODEL } from "@/lib/translator/server/models";
@@ -208,14 +209,15 @@ function DiscardRecordingButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-export default function TranslatorView({ initialFeedbackOwnerId, speechProfiles }: {
+export default function TranslatorView({ initialFeedbackOwnerId, speechProfiles, dualSpeaker = false }: {
   initialFeedbackOwnerId: string;
+  dualSpeaker?: boolean;
   speechProfiles?: import("@/lib/translator/speechSpeed").SpeechCacheProfiles;
 }) {
   return (
     <TranslatorAccountBoundary initialOwnerId={initialFeedbackOwnerId}>
       {(ownerId, isCurrentOwner) => (
-        <OwnedTranslatorView initialFeedbackOwnerId={ownerId} isCurrentOwner={isCurrentOwner} speechProfiles={speechProfiles} />
+        <OwnedTranslatorView initialFeedbackOwnerId={ownerId} isCurrentOwner={isCurrentOwner} speechProfiles={speechProfiles} dualSpeaker={dualSpeaker} />
       )}
     </TranslatorAccountBoundary>
   );
@@ -225,9 +227,11 @@ function OwnedTranslatorView({
   initialFeedbackOwnerId,
   isCurrentOwner,
   speechProfiles,
+  dualSpeaker = false,
 }: {
   initialFeedbackOwnerId: string;
   isCurrentOwner: () => boolean;
+  dualSpeaker?: boolean;
   speechProfiles?: import("@/lib/translator/speechSpeed").SpeechCacheProfiles;
 }) {
   const [state, dispatch] = useReducer(translatorReducer, initialTranslatorState);
@@ -373,6 +377,7 @@ function OwnedTranslatorView({
     globalThis.crypto?.randomUUID?.() ?? `report-${Date.now()}`,
   );
   const activeTurnCreatedAtRef = useRef<string | null>(null);
+  const activeTurnModeRef = useRef<TranslationMode>("auto");
   const activeTurnIdRef = useRef<string | null>(null);
   const activeTurnStateBeforeRecordingRef = useRef<string | null>(null);
   const audioMetadataByTurnRef = useRef(
@@ -767,7 +772,9 @@ function OwnedTranslatorView({
       timestamp: new Date().toISOString(),
       ...buildMetadataRef.current,
       ...platform,
-      translatorMode: state.mode,
+      translatorMode: entry
+        ? entry.sourceWasDetected ? "auto" : entry.sourceLanguage === "de" ? "de-to-sw" : "sw-to-de"
+        : activeTurnIdRef.current === input.turnId ? activeTurnModeRef.current : state.mode,
       sourceLanguage: entry?.sourceLanguage ?? null,
       targetLanguage: entry?.targetLanguage ?? null,
       transcriptionPath: d?.transcriptionPath ?? null,
@@ -904,7 +911,7 @@ function OwnedTranslatorView({
         (event) => event.eventKind === "failure",
       )
     ) {
-      const direction = getTranslationRequestDirection(state.mode);
+      const direction = getTranslationRequestDirection(activeTurnModeRef.current);
       const consent = finalizeTurnConsent(turnId);
       const recorderEvent = rememberDiagnosticEvent(
         turnId,
@@ -920,7 +927,7 @@ function OwnedTranslatorView({
         {
           turnId,
           createdAt: activeTurnCreatedAtRef.current ?? new Date().toISOString(),
-          mode: state.mode,
+          mode: activeTurnModeRef.current,
           sourceLanguage: direction.sourceLanguage === "auto"
             ? null
             : direction.sourceLanguage,
@@ -1238,7 +1245,7 @@ function OwnedTranslatorView({
     await preTurnPersistenceChainRef.current;
   }
 
-  async function handleStartRecording() {
+  async function handleStartRecording(mode: TranslationMode = state.mode) {
     if (!isCurrentOwner()) return;
     if (activeTurnIdRef.current || translationInFlightRef.current ||
         recordingStartInFlightRef.current) return;
@@ -1251,6 +1258,8 @@ function OwnedTranslatorView({
       return;
     }
     recordingStartInFlightRef.current = true;
+    activeTurnModeRef.current = mode;
+    stopPendingAudioRef.current?.();
     const operationGeneration = ++recordingStartGenerationRef.current;
     const attemptId = recordingStartTrackerRef.current.begin(
       recordingStartSnapshot(),
@@ -1314,6 +1323,7 @@ function OwnedTranslatorView({
         realtimeTurn = realtimeManager.prepareTurn(
           stream,
           () => turnPerformance.markFirstTranscriptDelta(),
+          dualSpeaker && mode !== "auto",
         );
         activeRealtimeTurnRef.current = realtimeTurn;
         turnPerformance.markTranscriptionPathDecision(realtimeTurn);
@@ -1886,7 +1896,9 @@ function OwnedTranslatorView({
       },
       metrics: monitorResult.metrics,
     });
-    const direction = retryRecording?.direction ?? getTranslationRequestDirection(state.mode);
+    const turnMode = retryRecording?.mode ?? activeTurnModeRef.current;
+    const direction = retryRecording?.direction ?? getTranslationRequestDirection(turnMode);
+    stopPendingAudioRef.current?.();
     translationInFlightRef.current = true;
     const abortController = new AbortController();
     requestAbortRef.current = abortController;
@@ -1931,7 +1943,7 @@ function OwnedTranslatorView({
             createdAt: activeTurnCreatedAtRef.current ?? now,
             durationMs: turnPerformance.getDiagnostics().recordingDurationMs ?? null,
             size: completedRecording.audioBlob.size,
-            mode: state.mode,
+            mode: turnMode,
             direction,
             status: "processing" as const,
             retryAttempt: 0,
@@ -2735,7 +2747,7 @@ function OwnedTranslatorView({
             turnId,
             createdAt:
               activeTurnCreatedAtRef.current ?? new Date().toISOString(),
-            mode: state.mode,
+            mode: turnMode,
             sourceLanguage:
               direction.sourceLanguage === "auto"
                 ? null
@@ -3302,6 +3314,36 @@ function OwnedTranslatorView({
     );
   }
 
+  function speakerButtons() {
+    return (
+      <div className="mt-4 w-full space-y-2">
+        <div className="grid grid-cols-2 gap-2">
+          {(["de-to-sw", "sw-to-de"] as const).map((mode) => (
+            <button key={mode} type="button"
+              className="btn btn-primary min-h-24 min-w-0 flex-col gap-2 px-2 touch-manipulation"
+              disabled={recorderStatus !== "idle"}
+              onClick={() => void handleStartRecording(mode)}>
+              <span className="flex items-center gap-2 text-xl" aria-hidden="true">
+                {mode === "de-to-sw" ? "🇩🇪" : "🇹🇿"}
+                <svg width="20" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <rect x="9" y="2" width="6" height="12" rx="3" />
+                  <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8" />
+                </svg>
+              </span>
+              <span>{mode === "de-to-sw" ? "Deutsch sprechen" : "Kiswahili sprechen"}</span>
+            </button>
+          ))}
+        </div>
+        <button type="button" ref={startRecordingButtonRef}
+          className="btn btn-secondary min-h-12 w-full touch-manipulation"
+          aria-label="Aufnahme starten – AUTO experimentell"
+          disabled={recorderStatus !== "idle"} onClick={() => void handleStartRecording("auto")}>
+          AUTO · Experimentell
+        </button>
+      </div>
+    );
+  }
+
   return (
     <main className="min-h-screen bg-base px-4 pb-[max(5rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] sm:p-6">
       <div className="mx-auto flex w-full max-w-xl flex-col">
@@ -3315,16 +3357,16 @@ function OwnedTranslatorView({
           </Link>
         </header>
 
-        <section className="mt-6" aria-labelledby="direction-heading">
+        {!dualSpeaker && <section className="mt-6" aria-labelledby="direction-heading">
           <h2 id="direction-heading" className="sr-only">Übersetzungsrichtung</h2>
           <TranslationDirectionSelector
             mode={state.mode}
             disabled={controlsLocked}
             onChange={(mode) => dispatch({ type: "SET_MODE", mode })}
           />
-        </section>
+        </section>}
 
-        <section className="panel mt-4 p-5 sm:p-6">
+        <section className={`panel mt-4 p-5 sm:p-6 ${dualSpeaker ? "min-h-[15rem]" : ""}`}>
           {state.status === "idle" ? (
             <>
               <p className="text-center text-sm font-medium text-muted">
@@ -3379,7 +3421,7 @@ function OwnedTranslatorView({
                   </div>
                 </section>
               ) : null}
-              <button
+              {dualSpeaker ? speakerButtons() : (<button
                 type="button"
                 ref={startRecordingButtonRef}
                 className="btn btn-primary mt-4 min-h-24 w-full touch-manipulation text-lg active:scale-[0.99]"
@@ -3392,7 +3434,7 @@ function OwnedTranslatorView({
                     {SHARED_CONVERSATION_LABELS.startRecording.sw}
                   </span>
                 </span>
-              </button>
+              </button>)}
             </>
           ) : null}
 
@@ -3401,6 +3443,7 @@ function OwnedTranslatorView({
               <div className="flex items-center justify-center gap-3 text-accent-danger-strong" role="status">
                 <span className="h-3 w-3 rounded-full bg-accent-danger" aria-hidden="true" />
                 <p className="font-semibold">
+                  {dualSpeaker && <span className="block text-sm">{activeTurnModeRef.current === "auto" ? "AUTO" : activeTurnModeRef.current === "de-to-sw" ? "Deutsch → Kiswahili" : "Kiswahili → Deutsch"}</span>}
                   {state.status === "starting"
                     ? SHARED_CONVERSATION_LABELS.openingMicrophone.de
                     : SHARED_CONVERSATION_LABELS.recording.de}
@@ -3449,7 +3492,7 @@ function OwnedTranslatorView({
                   {SHARED_CONVERSATION_LABELS.preparingAudio.sw}
                 </span>
               </p>
-              <button
+              {dualSpeaker ? speakerButtons() : (<button
                 type="button"
                 className="btn btn-primary mt-4 min-h-20 w-full touch-manipulation text-lg active:scale-[0.99]"
                 disabled={recorderStatus !== "idle"}
@@ -3461,7 +3504,7 @@ function OwnedTranslatorView({
                     {SHARED_CONVERSATION_LABELS.startRecording.sw}
                   </span>
                 </span>
-              </button>
+              </button>)}
               <button
                 type="button"
                 className="btn btn-secondary mt-2 min-h-12 w-full touch-manipulation"
@@ -3479,7 +3522,7 @@ function OwnedTranslatorView({
                 <span className="block text-xs font-medium">Inasomwa …</span>
               </p>
               <div className="mt-3 grid w-full gap-2">
-                <button
+                {dualSpeaker ? speakerButtons() : (<button
                   type="button"
                   className="btn btn-primary min-h-20 w-full touch-manipulation text-lg active:scale-[0.99]"
                   disabled={recorderStatus !== "idle"}
@@ -3491,7 +3534,7 @@ function OwnedTranslatorView({
                       {SHARED_CONVERSATION_LABELS.startRecording.sw}
                     </span>
                   </span>
-                </button>
+                </button>)}
                 <button
                   type="button"
                   className="btn btn-secondary min-h-12 w-full touch-manipulation border bg-transparent text-sm"
@@ -3506,6 +3549,7 @@ function OwnedTranslatorView({
           {state.status === "paused" ? (
             <div className="flex min-h-24 flex-col items-center justify-center text-center">
               <p className="font-semibold text-primary">Wiedergabe pausiert</p>
+              {dualSpeaker && speakerButtons()}
               <div className="mt-4 grid w-full grid-cols-2 gap-2">
                 <button
                   type="button"

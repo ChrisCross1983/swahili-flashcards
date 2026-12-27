@@ -38,6 +38,7 @@ export type TranscriptionInput = {
 export type TranscriptionOutput = {
   text: string;
   detectedLanguage: TranslationLanguage | null;
+  providerDetectedLanguages?: string[];
   model: string;
   fallbackUsed: boolean;
   unsupportedDetectedLanguage?: boolean;
@@ -323,6 +324,7 @@ async function translateTranscript(
       : { translationMs: translationDurationMs }),
     serverTranslationTotalMs,
     transcriptionFallbackUsed: transcriptionOutput.fallbackUsed,
+    ...(transcriptionOutput.providerDetectedLanguages !== undefined ? { providerDetectedLanguages: transcriptionOutput.providerDetectedLanguages } : {}),
     detectedLanguage: isAuto
       ? result.sourceLanguage
       : transcriptionOutput.detectedLanguage ?? result.sourceLanguage,

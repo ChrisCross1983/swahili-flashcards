@@ -164,6 +164,7 @@ export async function runTranslatorLocal({
     let port;
     do { port = await allocatePort(); } while (ports.has(port));
     const appUrl = `http://127.0.0.1:${port}`;
+    const dualSpeaker = sourceEnv.TRANSLATOR_LOCAL_QA_DUAL_SPEAKER === "1";
     const azurePreview = sourceEnv.TRANSLATOR_LOCAL_QA_AZURE_PREVIEW === "1";
     const appEnv = {
       ...env,
@@ -173,6 +174,8 @@ export async function runTranslatorLocal({
       SUPABASE_SERVICE_ROLE_KEY: service,
       OPENAI_API_KEY: "",
       AZURE_SPEECH_KEY: "",
+      ...(dualSpeaker ? { VERCEL: "1", VERCEL_ENV: "preview",
+        TRANSLATOR_STT_PREVIEW_PROFILE: "gpt-transcribe-dual-speaker" } : {}),
       ...(azurePreview ? {
         VERCEL_ENV: "preview",
         TRANSLATOR_AZURE_PREVIEW_ENABLED: "true",
@@ -206,6 +209,7 @@ export async function runTranslatorLocal({
       env: {
         ...env,
         PLAYWRIGHT_TRANSLATOR_WEBKIT: "1",
+        PLAYWRIGHT_TRANSLATOR_DUAL_SPEAKER: dualSpeaker ? "1" : "0",
         PLAYWRIGHT_TRANSLATOR_AZURE_PREVIEW: azurePreview ? "1" : "0",
         PLAYWRIGHT_BASE_URL: appUrl,
         PLAYWRIGHT_SKIP_WEBSERVER: "1",

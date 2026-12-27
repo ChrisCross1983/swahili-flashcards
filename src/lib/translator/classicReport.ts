@@ -275,6 +275,7 @@ export type ClassicPerformanceBudgetViolation = {
 type PerformanceMetric = (typeof PERFORMANCE_METRICS)[number];
 
 export type ClassicTranslatorReportTurn = {
+  providerDetectedLanguages?: string[];
   turnId: string;
   createdAt: string;
   status: "success" | "failed";
@@ -1106,6 +1107,7 @@ function turnFromValues(input: {
     createdAt: input.createdAt,
     status: input.status,
     translatorMode: input.mode,
+    ...(d.providerDetectedLanguages !== undefined ? { providerDetectedLanguages: d.providerDetectedLanguages } : {}),
     sourceLanguage: input.sourceLanguage,
     targetLanguage: input.targetLanguage,
     originalText: text,

@@ -380,11 +380,18 @@ export function createOpenAITranslatorGateway(
         const rawLanguage = "language" in response && typeof response.language === "string"
           ? response.language : null;
         const detectedLanguage = rawLanguage ? normalizeDetectedLanguage(rawLanguage) : input.language;
+        const providerDetectedLanguages = "languages" in response && Array.isArray(response.languages)
+          ? response.languages.flatMap((item: unknown) => {
+              const code = item && typeof item === "object" && "code" in item ? item.code : null;
+              return typeof code === "string" && /^[a-z]{2,3}$/.test(code) ? [code] : [];
+            }).slice(0, 10)
+          : undefined;
         logTranscriptionQualityDebug(model, fallbackUsed, response.text, startedAt);
         logLanguageDetection(detectedLanguage, response.text.length);
         return {
           text: response.text,
           detectedLanguage: input.benchmarkModel ? input.language : detectedLanguage,
+          ...(providerDetectedLanguages !== undefined ? { providerDetectedLanguages } : {}),
           unsupportedDetectedLanguage: rawLanguage !== null && rawLanguage.trim() !== "" &&
             rawLanguage.trim().toLowerCase() !== "unknown" && detectedLanguage === null,
           model,

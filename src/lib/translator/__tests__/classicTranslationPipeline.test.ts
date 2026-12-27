@@ -23,6 +23,23 @@ const result = {
 
 describe("classic post-stop translation path", () => {
   afterEach(() => vi.unstubAllGlobals());
+  it.each([
+    { sourceLanguage: "de", targetLanguage: "sw" },
+    { sourceLanguage: "sw", targetLanguage: "de" },
+  ] as const)("preserves explicit direction through realtime quality rescue", async (explicitDirection) => {
+    const audio = new Blob([new Uint8Array(4096)], { type: "audio/webm" });
+    const requestAudio = vi.fn().mockResolvedValue(result);
+    const requestText = vi.fn();
+    await requestClassicTranslation({
+      realtimeResult: { ok: true, authoritativeTranscript: "Es ist schon morgen ".repeat(205) },
+      transcriptionMs: 200, getAudioBlob: async () => audio, direction: explicitDirection,
+      signal: new AbortController().signal,
+    }, { requestText, requestAudio });
+    expect(requestText).not.toHaveBeenCalled();
+    expect(requestAudio).toHaveBeenCalledOnce();
+    expect(requestAudio).toHaveBeenCalledWith(audio, explicitDirection, expect.objectContaining({ requestPhase: "quality_rescue" }));
+  });
+
   it("blocks a 205-fold realtime result locally and links the one failed upload rescue", async () => {
     const original = new Blob([new Uint8Array(4_096)], { type: "audio/webm" });
     const requestText = vi.fn();

@@ -28,7 +28,7 @@ export function resolveUploadSttPolicy(
 ): UploadSttPolicy {
   const profile = env.TRANSLATOR_STT_PREVIEW_PROFILE;
   if (env.VERCEL === "1" && env.VERCEL_ENV === "preview" &&
-    profile === "gpt-transcribe-upload-consolidated") {
+    (profile === "gpt-transcribe-upload-consolidated" || profile === "gpt-transcribe-dual-speaker")) {
     return { primary: PREVIEW_UPLOAD_TRANSCRIPTION_MODEL, alternative: null, timeoutMs: 25_000 };
   }
   if (env.VERCEL === "1" && env.VERCEL_ENV === "preview" &&
@@ -37,4 +37,9 @@ export function resolveUploadSttPolicy(
     return previewUploadSttPolicy;
   }
   return DEFAULT_UPLOAD_STT_POLICY;
+}
+
+export function dualSpeakerPreviewEnabled(env: Readonly<Record<string, string | undefined>> = process.env) {
+  return env.VERCEL === "1" && env.VERCEL_ENV === "preview" &&
+    env.TRANSLATOR_STT_PREVIEW_PROFILE === "gpt-transcribe-dual-speaker";
 }

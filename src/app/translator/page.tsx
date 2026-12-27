@@ -1,3 +1,4 @@
+import { dualSpeakerPreviewEnabled } from "@/lib/translator/server/sttPolicy";
 import { speechCacheProfiles } from "@/lib/translator/server/speechProvider";
 import { redirect } from "next/navigation";
 import TranslatorView from "@/components/translator/TranslatorView";
@@ -11,5 +12,5 @@ export default async function TranslatorPage() {
 
   if (!user) redirect("/login");
 
-  return <TranslatorView initialFeedbackOwnerId={user.id} speechProfiles={speechCacheProfiles()} />;
+  return <TranslatorView initialFeedbackOwnerId={user.id} speechProfiles={speechCacheProfiles()} dualSpeaker={dualSpeakerPreviewEnabled()} />;
 }

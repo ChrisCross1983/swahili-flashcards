@@ -46,6 +46,8 @@ import {
   PRIMARY_TRANSCRIPTION_MODEL,
 } from "@/lib/translator/server/models";
 
+import { dualSpeakerPreviewEnabled, resolveUploadSttPolicy } from "@/lib/translator/server/sttPolicy";
+
 const transcriptionInput = {
   bytes: new Uint8Array([1, 2, 3]),
   fileName: "recording.webm",
@@ -122,6 +124,13 @@ describe("OpenAI translator diagnostics", () => {
       expect.objectContaining({ model: "gpt-4o-mini-transcribe", language: "de" }), { maxRetries: 0 },
     );
     expect(openAiMocks.transcriptionCreate).toHaveBeenCalledOnce();
+  });
+
+  it.each(["preview", "production", "development"])("scopes dual-speaker and consolidated upload to Vercel %s", (target) => {
+    const env = { VERCEL: "1", VERCEL_ENV: target, TRANSLATOR_STT_PREVIEW_PROFILE: "gpt-transcribe-dual-speaker" };
+    expect(dualSpeakerPreviewEnabled(env)).toBe(target === "preview");
+    expect(resolveUploadSttPolicy(env, "sw").primary).toBe(target === "preview" ? "gpt-transcribe" : PRIMARY_TRANSCRIPTION_MODEL);
+    expect(dualSpeakerPreviewEnabled({ ...env, VERCEL: undefined })).toBe(false);
   });
 
   describe("with the server-side Preview upload profile", () => {
@@ -217,6 +226,15 @@ describe("OpenAI translator diagnostics", () => {
       expect(openAiMocks.transcriptionCreate).toHaveBeenCalledWith({
         file: expect.anything(), model: "gpt-transcribe", ...(language ? { languages: [language] } : {}),
       }, { maxRetries: 0, timeout: 25_000 });
+      expect(openAiMocks.transcriptionCreate).toHaveBeenCalledOnce();
+    });
+
+    it("keeps provider language evidence separate from explicit direction", async () => {
+      const gateway = gatewayFor("sw");
+      openAiMocks.transcriptionCreate.mockResolvedValue({ text: "Nipe ndizi.", languages: [{ code: "de" }] });
+      await expect(gateway.transcribe({ ...transcriptionInput, language: "sw" })).resolves.toMatchObject({
+        detectedLanguage: "sw", providerDetectedLanguages: ["de"],
+      });
       expect(openAiMocks.transcriptionCreate).toHaveBeenCalledOnce();
     });
 

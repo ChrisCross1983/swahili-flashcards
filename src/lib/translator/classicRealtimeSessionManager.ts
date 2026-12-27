@@ -102,6 +102,7 @@ type ManagerDependencies = {
 
 export type ClassicRealtimeTurnHandle = {
   turnToken: string;
+  explicitUpload?: boolean;
   transcriptionPath: TranscriptionPath;
   fallbackReason: ClassicTranscriptionFallbackReason | null;
   transcriptionPathDecisionAt: string;
@@ -193,13 +194,21 @@ export class ClassicRealtimeSessionManager {
   prepareTurn(
     stream: MediaStream,
     onFirstDelta?: () => void,
+    explicitUpload = false,
   ): ClassicRealtimeTurnHandle {
     if (this.disposed) throw new Error("classic_realtime_manager_closed");
     if (this.activeTurn) throw new Error("classic_realtime_turn_already_active");
     this.cancelIdleTimer();
+    if (explicitUpload) {
+      this.cancelReconnectTimer();
+      if (this.transport || this.connectionPromise) {
+        this.invalidateConnection("classic_explicit_upload", false);
+        this.markConnectingAttemptsCancelled();
+      }
+    }
     this.stream = stream;
     const decisionAt = this.isoNow();
-    const realtimeEnabled = this.dependencies.realtimeEnabled !== false;
+    const realtimeEnabled = !explicitUpload && this.dependencies.realtimeEnabled !== false;
     const circuitBreakerBypassed = this.circuitBreakerTurnsRemaining > 0;
     const semanticCircuitBreakerBypassed =
       this.semanticCircuitBreakerTurnsRemaining > 0;
@@ -221,6 +230,7 @@ export class ClassicRealtimeSessionManager {
         : null;
     const handle: ClassicRealtimeTurnHandle = {
       turnToken: this.id(),
+      explicitUpload,
       transcriptionPath: ready ? "realtime" : "audio_upload_fallback",
       fallbackReason,
       transcriptionPathDecisionAt: decisionAt,
@@ -336,7 +346,7 @@ export class ClassicRealtimeSessionManager {
       return handle.activationPromise;
     }
     if (handle.transcriptionPath === "audio_upload_fallback") {
-      if (!handle.circuitBreakerBypassed && this.dependencies.realtimeEnabled !== false) {
+      if (!handle.explicitUpload && !handle.circuitBreakerBypassed && this.dependencies.realtimeEnabled !== false) {
         const connectingAttempt = [...this.attempts]
           .reverse()
           .find((attempt) => attempt.status === "connecting");
@@ -569,14 +579,14 @@ export class ClassicRealtimeSessionManager {
       }
     }
     this.activeTurn = null;
-    if (handle.circuitBreakerBypassed && this.circuitBreakerTurnsRemaining > 0) {
+    if (!handle.explicitUpload && handle.circuitBreakerBypassed && this.circuitBreakerTurnsRemaining > 0) {
       this.circuitBreakerTurnsRemaining -= 1;
       if (this.circuitBreakerTurnsRemaining === 0 && this.dependencies.realtimeEnabled !== false) {
         void this.ensureConnected("reconnect").catch(() => undefined);
       }
     }
     if (
-      handle.semanticCircuitBreakerBypassed &&
+      !handle.explicitUpload && handle.semanticCircuitBreakerBypassed &&
       this.semanticCircuitBreakerTurnsRemaining > 0
     ) {
       this.semanticCircuitBreakerTurnsRemaining -= 1;

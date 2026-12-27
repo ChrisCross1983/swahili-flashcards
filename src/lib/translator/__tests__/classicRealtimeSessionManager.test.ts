@@ -549,6 +549,29 @@ describe("ClassicRealtimeSessionManager", () => {
     });
   });
 
+  it("keeps explicit speaker turns on upload and permits subsequent AUTO realtime", async () => {
+    const harness = createHarness();
+    for (let i = 0; i < 4; i++) {
+      const turn = harness.manager.prepareTurn(harness.stream, undefined, true);
+      await harness.manager.recordingStarted(turn, harness.stream, i);
+      expect(turn.transcriptionPath).toBe("audio_upload_fallback");
+      await harness.manager.finishTurn(turn);
+    }
+    expect(harness.transports).toHaveLength(0);
+    const auto = harness.manager.prepareTurn(harness.stream);
+    await harness.manager.recordingStarted(auto, harness.stream, 5);
+    expect(harness.transports).toHaveLength(1);
+    harness.transports[0].connection.resolve();
+    await flush();
+    await harness.manager.finishTurn(auto);
+    const explicit = harness.manager.prepareTurn(harness.stream, undefined, true);
+    expect(harness.transports[0].disconnect).toHaveBeenCalledWith("classic_explicit_upload");
+    await harness.manager.recordingStarted(explicit, harness.stream, 6);
+    await harness.manager.finishTurn(explicit);
+    expect(harness.transports).toHaveLength(1);
+    expect(harness.transports[0].finalizeTurn).not.toHaveBeenCalled();
+  });
+
   it("uses feature-flag safe mode without creating a realtime transport", async () => {
     const harness = createHarness({ realtimeEnabled: false });
     const turn = await harness.manager.prepareTurn(harness.stream);

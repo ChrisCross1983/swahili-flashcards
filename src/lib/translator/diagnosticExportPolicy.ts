@@ -98,6 +98,11 @@ export function projectTranslatorDiagnosticReport(report: unknown, contentTurns?
       const synthesis = object(turn.speechSynthesis ?? turn.speechDiagnostics);
       return {
         ...fields(turn, turnFields),
+        ...(Array.isArray(turn.providerDetectedLanguages) ? {
+          providerDetectedLanguages: turn.providerDetectedLanguages.filter(
+            (code: unknown) => typeof code === "string" && /^[a-z]{2,3}$/.test(code),
+          ).slice(0, 10),
+        } : {}),
         speechSynthesis: { ...speech(synthesis), ttsParts: list(synthesis.ttsParts).map(speech) },
         audioBlobAvailable: audio && turn.audioBlobAvailable === true,
         audioIncludedInDiagnosticBundle: audio && turn.audioIncludedInDiagnosticBundle === true,

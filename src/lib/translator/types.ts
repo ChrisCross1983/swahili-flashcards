@@ -43,6 +43,7 @@ export type TranslationDiagnostics = {
   totalMs?: number;
   transcriptionFallbackUsed: boolean;
   detectedLanguage: TranslationLanguage | null;
+  providerDetectedLanguages?: string[];
   recordButtonClickedAt?: string;
   getUserMediaStartedAt?: string;
   getUserMediaReadyAt?: string;

@@ -7,6 +7,7 @@ describe("diagnostic export privacy", () => {
     reportId: "report", sessionId: "session", authorization: "secret",
     turns: [{
       turnId: "allowed", speechAudioEligibleForTurn: true, originalText: "private-source",
+      providerDetectedLanguages: ["de", "sw", "private-source"],
       translatedText: "private-target", essenceSummary: "private-summary",
       speechSynthesis: { ttsProvider: "azure", ttsVoice: "sw-TZ-DaudiNeural", headers: { key: "secret" },
         ttsParts: [{ ttsProvider: "openai", ttsVoice: "alloy", text: "private-segment" }] },
@@ -23,6 +24,7 @@ describe("diagnostic export privacy", () => {
     expect(json).not.toMatch(/private-|secret|HDR|hash|https:/);
     expect(report.turns[0].speechSynthesis).toMatchObject({ ttsProvider: "azure", ttsVoice: "sw-TZ-DaudiNeural" });
     expect(report.turns[0].speechAudioEligibleForTurn).toBe(false);
+    expect(report.turns[0].providerDetectedLanguages).toEqual(["de", "sw"]);
   });
 
   it("adds text and upload hash only for selected evidence", () => {

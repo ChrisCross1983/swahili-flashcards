@@ -8,6 +8,7 @@ const requireFixture = createRequire(import.meta.url);
 const { DEFAULT_SPEECH_SPEED, SPEECH_SPEED_STEP, formatSpeechSpeed } = requireFixture("../src/lib/translator/speechSpeed.ts");
 const autoAudioResponse = requireFixture("./fixtures/translator-auto-audio-response.json");
 
+const dualSpeaker = process.env.PLAYWRIGHT_TRANSLATOR_DUAL_SPEAKER === "1";
 const azurePreview = process.env.PLAYWRIGHT_TRANSLATOR_AZURE_PREVIEW === "1";
 const defaultTempo = azurePreview ? 1 : DEFAULT_SPEECH_SPEED;
 
@@ -194,13 +195,21 @@ async function mockTranslatorApis(page, { failTranslation = false, delaySecondTr
     expect(request.headers()["content-type"]).toMatch(/^multipart\/form-data;/i);
     translationRequests.push(request);
 
+    const upload = await page.evaluate(() => window.testTranslationUploads.at(-1));
+    const response = (upload?.sourceLanguage === "sw" || reverseSecond && translationRequests.length === 2) ? {
+      ...autoAudioResponse, originalText: "Habari za asubuhi.", translatedText: "Guten Morgen.",
+      sourceLanguage: "sw", targetLanguage: "de",
+      diagnostics: { ...autoAudioResponse.diagnostics, detectedLanguage: "sw" },
+    } : { ...autoAudioResponse, diagnostics: { ...autoAudioResponse.diagnostics } };
+    if (upload?.sourceLanguage === "de" || upload?.sourceLanguage === "sw") {
+      response.diagnostics.translationMs = response.diagnostics.autoTranslateMs;
+      delete response.diagnostics.autoTranslateMs;
+      response.diagnostics.transcriptionModel = "gpt-transcribe";
+      response.diagnostics.providerDetectedLanguages = [upload.sourceLanguage === "sw" ? "de" : "sw"];
+    }
     await route.fulfill(failTranslation
       ? { status: 422, json: { code: "no_speech" } }
-      : { json: reverseSecond && translationRequests.length === 2 ? {
-        ...autoAudioResponse, originalText: "Habari za asubuhi.", translatedText: "Guten Morgen.",
-        sourceLanguage: "sw", targetLanguage: "de",
-        diagnostics: { ...autoAudioResponse.diagnostics, detectedLanguage: "sw" },
-      } : autoAudioResponse });
+      : { json: response });
   });
   await page.route("**/api/translator/transcribe", (route) => route.abort());
   await page.route(/\/api\/translator\/speech(?:\?.*)?$/, async (route) => {
@@ -363,13 +372,16 @@ test("native IndexedDB roundtrips audio bytes outside the translator", async ({ 
 test("translator controls fit at mobile and desktop widths", async ({ page }) => {
   await login(page);
   await installMediaMocks(page);
-  await mockTranslatorApis(page);
+  const { speechRequests, translationRequests } = await mockTranslatorApis(page);
 
   for (const width of [320, 375, 390, 430, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto("/translator");
 
-    await expect(page.getByLabel("Sprachmodus")).toHaveValue("auto");
+    if (dualSpeaker) {
+      await expect(page.getByRole("button", { name: "Deutsch sprechen" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Kiswahili sprechen" })).toBeVisible();
+    } else await expect(page.getByLabel("Sprachmodus")).toHaveValue("auto");
     await expect(page.getByRole("slider", { name: /^Sprechtempo/ })).toHaveValue(String(defaultTempo));
     await expect(page.getByRole("combobox", { name: "Stimme" })).toHaveValue("alloy");
     await expect(page.getByRole("button", { name: /^Aufnahme starten/ })).toBeVisible();
@@ -378,9 +390,27 @@ test("translator controls fit at mobile and desktop widths", async ({ page }) =>
     ).toBe(true);
 
     const recordBox = await page
-      .getByRole("button", { name: /^Aufnahme starten/ })
+      .getByRole("button", { name: dualSpeaker ? "Deutsch sprechen" : /^Aufnahme starten/ })
       .boundingBox();
     expect(recordBox?.height).toBeGreaterThanOrEqual(88);
+  }
+  if (dualSpeaker) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("switch", { name: "Übersetzung automatisch vorlesen" }).click();
+    for (const [index, name] of ["Deutsch sprechen", "Kiswahili sprechen", "Deutsch sprechen", "Kiswahili sprechen", "Aufnahme starten – AUTO experimentell"].entries()) {
+      await page.getByRole("button", { name, exact: true }).click();
+      await expect(page.getByText("Aufnahme läuft …")).toBeVisible();
+      await expect(page.getByRole("button", { name: "Deutsch sprechen" })).toHaveCount(0);
+      await page.getByRole("button", { name: /^Übersetzen/ }).click();
+      await expect(page.getByTestId("translation-entry")).toHaveCount(index + 1);
+      await expect(page.getByText("Sprachausgabe läuft", { exact: false })).toBeVisible();
+    }
+    const uploads = await page.evaluate(() => window.testTranslationUploads);
+    expect(translationRequests).toHaveLength(5);
+    expect(speechRequests.map(({language}) => language)).toEqual(expect.arrayContaining(["de", "sw"]));
+    expect(uploads.map(({ sourceLanguage, targetLanguage }) => [sourceLanguage, targetLanguage])).toEqual([
+      ["de", "sw"], ["sw", "de"], ["de", "sw"], ["sw", "de"], ["auto", "auto"],
+    ]);
   }
 });
 

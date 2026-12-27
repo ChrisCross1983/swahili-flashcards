@@ -134,6 +134,25 @@ describe("translator server pipeline", () => {
     expect(gateway.translate).toHaveBeenCalledOnce();
   });
 
+  it("keeps explicit routing even when provider reports a different language", async () => {
+    const gateway = createGateway();
+    gateway.uploadSttPolicy = resolveUploadSttPolicy({
+      VERCEL: "1", VERCEL_ENV: "preview", TRANSLATOR_STT_PREVIEW_PROFILE: "gpt-transcribe-dual-speaker",
+    });
+    vi.mocked(gateway.transcribe).mockResolvedValueOnce({
+      text: "Nipe ndizi nne.", detectedLanguage: "de", providerDetectedLanguages: ["de"],
+      model: "gpt-transcribe", fallbackUsed: false,
+    });
+    const result = await translateRecordedAudio({
+      ...input, direction: { sourceLanguage: "sw", targetLanguage: "de" },
+    }, gateway);
+    expect(result).toMatchObject({ sourceLanguage: "sw", targetLanguage: "de",
+      diagnostics: { providerDetectedLanguages: ["de"] } });
+    expect(gateway.transcribe).toHaveBeenCalledOnce();
+    expect(gateway.translate).toHaveBeenCalledWith("Nipe ndizi nne.", { sourceLanguage: "sw", targetLanguage: "de" });
+    expect(gateway.autoTranslate).not.toHaveBeenCalled();
+  });
+
   it("blocks an implausible consolidated upload without translation or alternate STT", async () => {
     const gateway = createGateway();
     gateway.uploadSttPolicy = resolveUploadSttPolicy({
