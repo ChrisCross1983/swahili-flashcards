@@ -275,7 +275,10 @@ export function createOpenAITranslatorGateway(
     uploadSttPolicy,
     async transcribe(input) {
       options.signal?.throwIfAborted();
-      const timeout = !input.benchmarkModel ? uploadSttPolicy.timeoutMs : null;
+      if (!uploadSttPolicy.alternative && input.benchmarkModel && input.benchmarkModel !== uploadSttPolicy.primary) {
+        throw new TranslatorPipelineError("configuration", "benchmark_model_access_unavailable");
+      }
+      const timeout = !input.benchmarkModel || !uploadSttPolicy.alternative ? uploadSttPolicy.timeoutMs : null;
       const requestOptions = {
         ...(options.signal ? { signal: options.signal } : {}),
         ...(timeout !== null ? { timeout } : {}),
@@ -357,8 +360,11 @@ export function createOpenAITranslatorGateway(
         });
       };
 
+      if (input.qualityAlternative && !input.benchmarkModel && !uploadSttPolicy.alternative) {
+        throw new TranslatorPipelineError("stt_transcript_implausible", "Alternative STT disabled");
+      }
       const requestedModel = input.benchmarkModel ??
-        (input.qualityAlternative ? uploadSttPolicy.alternative : uploadSttPolicy.primary);
+        (input.qualityAlternative ? uploadSttPolicy.alternative ?? uploadSttPolicy.primary : uploadSttPolicy.primary);
       let fallbackReason: "model_access" | "transcription_error";
 
       async function run(model: TranscriptionModel, fallbackUsed: boolean) {
@@ -392,7 +398,7 @@ export function createOpenAITranslatorGateway(
       try {
         const primary = await run(requestedModel, false);
         primaryEvidence = primary.models[0];
-        if (containsUsableTranscript(primary.text)) return primary;
+        if (containsUsableTranscript(primary.text) || (!input.benchmarkModel && !uploadSttPolicy.alternative)) return primary;
         fallbackReason = "transcription_error";
       } catch (error) {
         options.signal?.throwIfAborted();
@@ -409,6 +415,9 @@ export function createOpenAITranslatorGateway(
         );
       }
 
+      if (!uploadSttPolicy.alternative) {
+        throw new TranslatorPipelineError("transcription_failed", "Audio transcription failed");
+      }
       logFallback(requestedModel, uploadSttPolicy.alternative, fallbackReason);
       try {
         const fallback = await run(uploadSttPolicy.alternative, true);

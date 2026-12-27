@@ -7,7 +7,8 @@ import type { TranslationRequestDirection } from "../types";
 
 export type UploadSttPolicy =
   | { primary: typeof PRIMARY_TRANSCRIPTION_MODEL; alternative: typeof FALLBACK_TRANSCRIPTION_MODEL; timeoutMs: null }
-  | { primary: typeof PREVIEW_UPLOAD_TRANSCRIPTION_MODEL; alternative: typeof PRIMARY_TRANSCRIPTION_MODEL; timeoutMs: number };
+  | { primary: typeof PREVIEW_UPLOAD_TRANSCRIPTION_MODEL; alternative: typeof PRIMARY_TRANSCRIPTION_MODEL; timeoutMs: number }
+  | { primary: typeof PREVIEW_UPLOAD_TRANSCRIPTION_MODEL; alternative: null; timeoutMs: number };
 
 export const DEFAULT_UPLOAD_STT_POLICY = {
   primary: PRIMARY_TRANSCRIPTION_MODEL,
@@ -26,6 +27,10 @@ export function resolveUploadSttPolicy(
   sourceLanguage?: TranslationRequestDirection["sourceLanguage"],
 ): UploadSttPolicy {
   const profile = env.TRANSLATOR_STT_PREVIEW_PROFILE;
+  if (env.VERCEL === "1" && env.VERCEL_ENV === "preview" &&
+    profile === "gpt-transcribe-upload-consolidated") {
+    return { primary: PREVIEW_UPLOAD_TRANSCRIPTION_MODEL, alternative: null, timeoutMs: 25_000 };
+  }
   if (env.VERCEL === "1" && env.VERCEL_ENV === "preview" &&
     (profile === "gpt-transcribe-upload" ||
       (profile === "gpt-transcribe-upload-sw" && sourceLanguage === "sw"))) {

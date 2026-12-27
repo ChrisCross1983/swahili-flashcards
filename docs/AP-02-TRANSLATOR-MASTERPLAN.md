@@ -1,0 +1,357 @@
+# Swady · AP-02 Übersetzer — Architektur- und Entwicklungs-Masterplan
+
+**Stand:** 27.12.2026 · **Version:** 1.1 (Repository-Referenz, Q8a)  
+**Zielpfad:** `docs/AP-02-TRANSLATOR-MASTERPLAN.md`  
+**Verantwortung:** Christian (Produktentscheidungen, Praxisabnahme); Codex (Implementierung und technische Verifikation); ChatGPT (strategisches Sparring und Auswertung).  
+**Scope:** Übersetzer in der bestehenden Swady-Lern-App, einschließlich gemeinsam genutzter KI-Infrastruktur, Security, QA und Release-Gates. Keine Neuentwicklung der Lern-App.
+
+> Dieses Dokument ist das dauerhafte strategische Gedächtnis des Übersetzers. Die bestehende [AP-02-Roadmap](AP-02-TRANSLATOR-ROADMAP.md) bleibt das operative Statusregister. Detailberichte bleiben die Evidenz. Der Masterplan legt Entscheidungen, Reihenfolge, Abhängigkeiten und Zielbild fest. Änderungen am Plan sind zu versionieren, nicht stillschweigend umzudeuten.
+
+## 0. Schnellübernahme für einen neuen Chat oder Codex-Agenten
+
+1. Masterplan, operative Roadmap, README, vorhandene AGENTS.md und die Berichte des nächsten Arbeitspakets lesen.
+2. Tatsächlichen Git-Status, Branch, HEAD, Origin, uncommittete Änderungen und aktive Umgebung abgleichen. Keine Änderungen anderer Arbeit verwerfen. Dieser Stand basiert auf GitHub-Lesestand sowie den berichteten lokalen Arbeiten; er ist kein Ersatz für den lokalen Checkout.
+3. Aktuell nächster Schritt: begrenzte, gesondert freizugebende **Q8a-Live-Abnahme** des lokal umgesetzten STT-Zielprofils. [Q8a-Bericht](AP-02-Q8a-STT-CONSOLIDATION.md). Erst danach Q8b untersuchen und Production-Migration separat freigeben.
+4. Product owner möchte gute Aussprache, korrekte Bedeutung, zuverlässige Verarbeitung, günstige private Nutzung und niedrige Wartungslast. Keine künstliche Mehrmodellstrategie und keine endlosen Benchmarks.
+5. Reale personenbezogene Inhalte, Produktionskonten und produktive Daten bleiben aus experimentellen Tests heraus. Git-/Preview- und Kostenfreigaben differenzieren; bestehende Schutzmaßnahmen nicht umgehen.
+6. Nach Abschluss: Roadmap, diesen Masterplan (Status und Entscheidungslog), Detailbericht, Tests, offene Fragen und nächste Schritte aktualisieren. Keine vermeintliche Abnahme ohne Beleg.
+
+## 1. Produktvision und Prioritäten
+
+Swady soll Christian und Ramona in Tansania bei realen deutsch-kiswahilischen Gesprächen unterstützen, zusätzlich zum bestehenden Vokabeltrainer. Typische Szenarien: Markt, Haushalt, Werkstatt, Termine, Beträge, Anweisungen. Der Nutzer soll nicht wissen müssen, welches Modell oder welcher Transport für einen einzelnen Satz gewählt wird.
+
+**Produktziele**
+- Originalgetreue Sprachaufnahme und Erkennung, besonders bei Kiswahili, Hintergrundgeräuschen und verschiedenen Sprechern.
+- Vollständige Übersetzung ohne Umdeutung, Auslassung, erfundene Details oder Wechsel des Satzmodus.
+- Verständliche, korrekt ausgesprochene Audios in beiden Richtungen. Natürlichkeit ist willkommen, aber kein Selbstzweck.
+- Kurze Wartezeiten und zuverlässige Unterbrechung, Wiederaufnahme und Fehlermeldung.
+- Preis-Leistungs-Verhältnis für private Alltagsnutzung; möglichst wenige aktive Modelle, keine ungeprüften automatischen Modellwechsel.
+- Veränderungen isoliert entwickeln, nachvollziehbar testen und kontrolliert freigeben.
+
+**Qualitätsreihenfolge:** Bedeutung, Pflichtfakten und Aussprache/Verständlichkeit zuerst; technische Vollständigkeit und Datenschutz sind nicht verhandelbare Gates; dann Latenz, Kosten und Wartbarkeit; Natürlichkeit nachrangig. Eine optionale gewichtete Rangfolge darf niemals einen kritischen Fehler ausgleichen. Die historischen Q4-/Q5-Schwellen bleiben in ihren Berichten erhalten. Neue Abnahmekriterien müssen *vor* einem neuen Vergleich dokumentiert sein.
+
+Pflichtfakten: Geld, Menge, Zahlen, Negationen und Modalität, Zeitwerte/-relationen, Personen-/Objektbezug, Ortsnamen, Warnungen, Reihenfolge, Fristen und wichtige Anweisungen. Ambiguität erhalten; nichts erfinden. Traditionelle Kiswahili-Uhrzeit nur bei gerechtfertigtem Kontext konvertieren (`saa nne asubuhi` → 10 Uhr morgens).
+
+## 2. Architektur — Ist und Ziel
+
+### 2.1 Gemeinsames Fundament
+
+- Next.js/TypeScript, Supabase Auth/Datenbank/Storage und Vercel. Bestehende Lernfunktionen bleiben unverändert.
+- Classic: `/translator`, `TranslatorView`, Reducer, Recorder-Controller, Realtime-Manager, serverseitige STT-/Übersetzungsgateways, TTS-Provider sowie Player/Cache.
+- MediaRecorder sichert das Original für den Classic-Rescue-Pfad. Realtime-Text wird nur mit korrekter Commit-/Item-Zuordnung verarbeitet. Bei Upload wird der Originalblob verwendet. Pending Audio dient der Wiederaufnahme und ist getrennt von Diagnoseevidenz.
+- Realtime-WebRTC, insbesondere auf iPhone/WebKit, besitzt eigene Kompatibilitäts- und Freigaberegeln. Live V2 teilt wesentliche Bausteine, hat laut Roadmap aber keinen Originaldatei-Rescue wie Classic. Live V1 hat einen separaten Providerpfad; seine Nutzung und Zukunft sind zu prüfen, keine blinde Entfernung.
+- Serverseitige Modell- und Providerentscheidung; API-Schlüssel nie im Client. Bestehende Authentifizierung, owner_key-Filter, RLS, private Storage-Pfade, Account Isolation und Consent-Grenzen bleiben erhalten.
+- Classic/Live V2 übersetzen den bestätigten Volltext. Essence ist eine getrennte Darstellung; nicht als verkürzter TTS-Ersatz verwenden.
+
+### 2.2 Dokumentierter Modellstand (Preview ist nicht Production)
+
+| Funktion | Geschützte Q7c-Preview | Status |
+|---|---|---|
+| Realtime STT | gpt-live-transcribe | 11 Realtime-Turns im jüngsten Praxistest; nicht mit Upload verwechseln |
+| Classic Upload bei explizitem SW → DE | gpt-transcribe | Q7c-Profil; Mini als bisherige Alternative |
+| Classic Upload bei Deutsch/AUTO | gpt-4o-mini-transcribe; ggf. Whisper | Altpipeline; abzulösen |
+| Übersetzung | gpt-5.6-terra, Baseline-Prompt | beide Sprachrichtungen |
+| TTS | Azure Speech, Region germanywestcentral, F0 | Katja/Conrad (DE), Daudi/Rehema (SW), Starttempo 1,0 |
+| Alternative TTS | OpenAI, bewusst serverseitig konfigurierbar | vorhandene Alternative, keine automatische Azure-Fehlerweiterleitung |
+
+Production war laut letzter dokumentierter Abnahme weiterhin auf `eeece0c`, Feature-Branch `ap-02/translator-reliability-ux` zuletzt auf `da9b547`. Q7b-Bericht und finale Q7c-Dokumentschritte waren lokal noch nicht vollständig eingecheckt. Q7c-Deployment wurde als Ready gemeldet. Am 27.12.2026 bestätigte Vercel CLI die bisherigen Ready-Deployments `dpl_2TXbCXuwPgF7WVznne8ChU1hc2JJ` (Preview) und `dpl_3RkubbTV5QEkvMXcTiMW1AxSdp6R` (Production). Der lokale Branch stand auf `da9b547d51ea689cce7db15587ec3b9c69b2cc39` und dem gleichen lokalen Origin-Tracking-Ref; `origin/main` auf `eeece0c`. Q7b-Bericht unversioniert, Q7c und Roadmap lokal modifiziert. Diese Änderungen wurden erhalten. Deployment-Commit und Runtime-Variablen stammen aus Q7b/Q7c, nicht aus der erneuten Metadatenabfrage. Das Q8a-Zielprofil ist lokal und wurde nicht deployed.
+
+### 2.3 Bevorzugtes Zielbild
+
+```mermaid
+flowchart TD
+  A[Mikrofon / Originalaudio] --> B[Spracherkennung]
+  B --> C[Validiertes Transkript]
+  C --> D[Textübersetzung DE SW / SW DE]
+  D --> E[Vollständiger Zieltext]
+  E --> F[Azure Speech]
+  F --> G[Audio / Player / Cache]
+  B -. kontrollierte Evidenz .-> H[Lokale Diagnostik / Qualität]
+  D -. kontrollierte Evidenz .-> H
+  F -. kontrollierte Evidenz .-> H
+```
+
+**Wunschziel:** zwei GPT-Modelle und Azure:
+- GPT Transcribe für STT in beiden Sprachen, unabhängig von AUTO oder expliziter Richtung. Aufnahme- und Transportweg dürfen die korrekte Richtung nicht verändern.
+- GPT-5.6 Terra für die Textübersetzung; zunächst den bewährten Baseline-Prompt unverändert lassen.
+- Azure Speech für TTS: `de-DE-KatjaNeural` / `de-DE-ConradNeural`, `sw-TZ-DaudiNeural` / `sw-TZ-RehemaNeural` als auswählbare Stimmen. 1,0 als vorgeschlagener Startwert; langsameres Tempo optional.
+- Falls GPT Transcribe nicht nachweislich die bestehende Live/WebRTC-Funktion gleichwertig ersetzen kann, bleibt GPT Live Transcribe für diesen Weg vorerst bestehen. Es ist falsch, eine zweistufige Zielarchitektur durch einen unkontrollierten Transportumbau zu erzwingen.
+- Genau ein primärer STT-Uploadweg für DE/SW/AUTO; kein alter sprachabhängiger Mini-Fallback. Bei Fehlermeldungen klare kontrollierte Recovery mit Grenzen, niemals unbemerkte Modellkaskaden/Doppelabrechnungen.
+- Kein neues dauerhaftes Modell nur für einen einzelnen bekannten Testsatz. Erst Fehlerstufe identifizieren, dann entscheiden.
+
+GPT Transcribe unterstützt fertige Dateien und commitgebundene WebSocket-Transkription; WebRTC-Kompatibilität für unseren vorhandenen Pfad bleibt offen. Terra ist ein Textmodell, kein Audio-STT-Modell. Drei Verarbeitungsschritte sind absichtlich getrennt, um Qualität, Kosten, Stimmwahl und Fehlerursachen zu kontrollieren.
+
+### 2.4 Architekturentscheidungen (ADR-ähnliches Register)
+
+| ID | Entscheidung | Status / Begründung |
+|---|---|---|
+| D01 | Erkennung, Übersetzung, Synthese getrennt | Beibehalten: Fehler lokalisierbar, Spezialanbieter austauschbar |
+| D02 | So wenige aktive Modelle wie möglich | Priorität: gemeinsames Modell DE/SW, Kompatibilität vor Zwangskonsolidierung |
+| D03 | GPT Transcribe als gemeinsamer Upload-Kandidat | Entschieden als Ziel, Sprachfreigabe noch offen |
+| D04 | GPT Live Transcribe bedingt beibehalten | Nur falls WebRTC/Live-Vorteil belegt oder Ersatz nicht gleichwertig |
+| D05 | Terra Baseline zunächst erhalten | A abgelehnt; B explorativ nicht freigegeben; gezielte semantische Regressionen statt Prompt-Overkill |
+| D06 | Azure TTS als bevorzugte Zielarchitektur | Preview technisch belegt; unabhängige Hör-/Datenschutz-/Produktfreigabe offen |
+| D07 | Legacy STT ablösen | Offiziell bestätigt: Mini, Whisper und 4o Transcribe am 26.02.2027; älterer Mini-Snapshot am 20.01.2027. Q8a lokaler Upload-/Rescue-Zielpfad, verbleibende QA-/Production-Migration im Detailbericht. |
+| D08 | Anbieterwechsel nur nach Gate | Kein automatischer Cross-Provider-Fallback, keine ungeprüften Kosten-/Datenschutzänderungen |
+| D09 | Evidenz getrennt speichern | Standardreport technisch; Opt-in für Audio/Text, explizite Exportbestätigung, Widerruf und Kontobindung |
+| D10 | Quellenbasierte Modellüberwachung | Zentraler Katalog, wöchentliche Prüfung, kein blindes Umschalten |
+| D11 | Kleinste sinnvolle Tests | Archivierte Originale und vorhandene Korpora wiederverwenden, Holdout schützen |
+| D12 | Alternative Anbieter nur als Challenger | Azure STT und Azure Translator zuerst evaluieren, wenn der Nutzen den Aufwand rechtfertigt |
+
+## 3. Entwicklungshistorie und Befunde
+
+Die folgenden Status sind dokumentierte historische Ergebnisse, nicht neu ausgeführte Tests. Lokale technische Abnahme, explorative Sprachbewertung und Production-Freigabe sind verschiedene Stufen.
+
+| Paket | Erreicht / Entscheidung | Rest / Evidenz |
+|---|---|---|
+| AP-01.3 | OpenAI-Realtime-TTS-Integration vor AP-02. Separate damalige Production-Version | Historischer Vergleich, nicht Zielprovider für Swady-Übersetzer |
+| AP-02.1 | Aufnahme-Lifecycle, Abbruch, Pending Audio, Browser und Account-Wechsel abgesichert | [Roadmap](AP-02-TRANSLATOR-ROADMAP.md); WebKit-Realtime gesondert |
+| AP-02.Q1 | Root-Cause-Audit und Qualitätsplan | [Q1](AP-02-Q1-TRANSLATOR-AUDIT.md) |
+| AP-02.Q2/Q2a | STT-Integrität, Plausibilitätsguard, Rettungspfad, Konto-/Datenisolation | 12/12 Browser, SEC-01 9/9 historisch; [Roadmap](AP-02-TRANSLATOR-ROADMAP.md) |
+| AP-02.Q2b | Früh eintreffende Realtime-Deltas/Finals, Ack-Zuordnung, Diagnostik differenziert | 1.422 Tests historisch; keine Verwechslung von Item-Ack mit vollständigem übertragenem Audio |
+| AP-02.Q3a | Lokaler STT-Benchmark: ZIP-Import, Hash, Dauer, Referenzen, Budget, Dry-Run, WER/CER | [Q3a](AP-02-Q3a-STT-BENCHMARK.md) |
+| AP-02.Q3b | 26 private Originale importiert; 12 bestätigte, 21 Pflichtfakten; 24 Upload- und 12 Replay-Abschlüsse | [Q3b](AP-02-Q3b-STT-RESULTS.md); explorativ, teils starke Ventilatorgeräusche, weitere Sprecher/indep. Review offen |
+| AP-02.Q3c | Geschützte Upload-Preview, serverseitige Policy, Modellprovenienz | [Q3c](AP-02-Q3c-STT-PREVIEW.md); WebRTC-Nachweis offen |
+| AP-02.Q4a | Textkorpus 88 Fälle, 24 eingefrorene Holdout-Fälle; Semantikregression, Prompt-Kandidat | [Q4a](AP-02-Q4a-TRANSLATION-QUALITY.md) |
+| AP-02.Q4b | Erstlauf vor Netz fehlerhaft; korrigierter Lauf 175/176; A zu teuer, Holdout schlechter, Timeout | [Q4b](AP-02-Q4b-CONTROLLED-COMPARISON.md); keine Produktionsaktivierung; menschliche Zweitprüfung offen |
+| AP-02.Q4b.1 | B auf 16 schweren Entwicklungsfällen, 16/16 technisch; selektiver Gewinn, DE→SW Regressionen | [Q4b.1](AP-02-Q4b1-FOCUSED-SEMANTIC-OPTIMIZATION.md); Baseline bleibt |
+| AP-02.Q5a | 36 synthetische TTS-Texte, acht zurückgehalten; Offline-Runner und Hörreview | [Q5-Bericht](AP-02-Q5a-TTS-ARCHITECTURE-AND-BENCHMARK.md) |
+| AP-02.Q5b/c | 12 Paare Mini/Vollmodell; Vollmodell 3,56× Kosten/min, kein hinreichender Qualitätsgewinn; de-04 kritisch im ersten Review | Vollmodell zurückgestellt; Q5-Bericht, unabhängiges Gegenhören offen |
+| AP-02.Q5c.1 | 4 Texte Alloy/Marin/Tempo, 12 Bewertungen; Alloy 1,0 favorisiert gegenüber Marin und 0,85 | Q5-Bericht |
+| AP-02.Q5c.2 | 4 Kiswahili-Texte, Azure Daudi/Rehema vs Alloy; Daudi natürliche Stimme, wirtschaftlicher und schneller | Q5-Bericht; Rhythmusgate und unabhängige Bestätigung offen |
+| AP-02.Q5d.1 | 4 deutsche Texte, Katja/Conrad vs Alloy; Katja gleichauf, schnelle Synthese | Q5-Bericht; de-04 widersprüchlich bewertet, offen |
+| AP-02.Q6a | Datenschutz- und Evidenzaudit | [Q6a](AP-02-Q6a-TRANSLATOR-DIAGNOSTICS-AUDIT.md) |
+| AP-02.Q6b.1 | Standardreport ohne Inhalte, Opt-in/Download, Widerruf, Konto-Bindung, Löschschutz | [Q6b.1](AP-02-Q6b1-DIAGNOSTIC-PRIVACY.md) |
+| AP-02.Q6b.2 | TTS-Datei, SHA-256, Turn-/Attempt-/Player-Zuordnung, Cache, lokaler Hörviewer | [Q6b.2](AP-02-Q6b2-AUDIO-EVIDENCE.md); 12/12 Browser, SEC-01 9/9 |
+| AP-02.Q7a | Geschützte Azure-Preview vorbereitet, vier Stimmen insgesamt | [Q7a](AP-02-Q7a-AZURE-PREVIEW.md); Commits 868d1fd, 4f1a2e3 |
+| AP-02.Q7b | Isoliertes Supabase-Testprojekt, getrennte OpenAI-Preview-Zugänge; gehosteter Upload in WebKit; Fehler vier Bananen | [Q7b-Bericht](AP-02-Q7b-PROTECTED-PREVIEW.md) lokal vorhanden (vor Q8a unversioniert); Realtime-/Geräteprüfung offen |
+| AP-02.Q7c | GPT Transcribe im expliziten SW-Upload erhält Mengen auf 2/2 synthetischen Audios; Satzmodus/Anfang fehlerhaft | [Q7c](AP-02-Q7c-KISWAHILI-STT.md); 1.485 Unit-Tests, 12/12 Browser historisch; Commit da9b547 |
+| Q7c Praxis-Abnahme (27.12.) | 12 abgeschlossene Turns im AUTO, 12 vollständige TTS-Wiedergaben; drei semantische Defizite | Abschnitt 4; kein Q7c-Upload-Kandidat verwendet; keine allgemeine Freigabe |
+
+### 3.1 Entscheidende Benchmarkzahlen
+
+- Q3b Upload SW-WER: GPT Transcribe 46,5 %, Mini 62,8 %; 9/10 vs 7/10 Pflichtfakten. DE-WER: GPT Transcribe 2,9 %, Mini 1,0 %. Realtime-Replay auf sechs Originalen SW-WER 34,8 % vs 56,5 % (GPT Live Transcribe), aber WebSocket ≠ WebRTC. Median 871 vs 738 ms Finalisierung; Kostenvergleich historisch. Ein Zeitwert bei allen vier Wegen verloren. Kleine, nicht unabhängige Stichprobe.
+- Q4b A: gepaart +0,56 Punkte, Holdout −0,16 statt +2,00; beide je sechs kritische Urteile, Kandidat einmal Timeout, ca. 81 % höhere geschätzte Kosten. Q4b.1 B: +2,11 auf 16 gezielten Fällen, Nachteile DE→SW; Personenzuordnung/Modalität kritisch. Der Gewinner eines einzelnen Tests ist keine Produktfreigabe.
+- Q5b: Mini/Vollmodell vollständige Antwort Median 3,41/3,91 s; ca. 0,0261/0,0931 USD pro Audiominute; Vollmodell kein ausreichender SW-Qualitätsgewinn.
+- Q5c.2: Daudi Natürlichkeit 4,50/5 vs Alloy 3,75; Aussprache/Verständlichkeit 4,75/5 vs 5,00. Daudi 1,46 s, Rehema 1,27 s, archivierte Alloy-Kontrolle 3,18 s. Kleine Stichprobe, historische Latenzen.
+- Q5d.1: Katja und Alloy jeweils 4,875/5 ohne Tempo, Katja 0,74 s gegenüber historischer Alloy-Kontrolle 3,41 s. Keine allgemeine Produktions-SLA ableitbar.
+- Für alle Benchmarkkosten gilt: Schätzungen aus Token-, Audio- oder Zeichenverbrauch; Planreserve ist weder Rechnung noch Verbrauch. Kein automatisches Geld ausgeben oder Kontingent erhöhen.
+
+## 4. Jüngster Praxistest: konkrete Fehler und Stärken
+
+Befunde aus dem bereitgestellten Masterplan-Entwurf zur Auswertung zweier zusammengehöriger Diagnoseexporte vom 27.12.2026 im Chat. Die privaten Rohdaten wurden in Q8a nicht erneut geöffnet oder geprüft. Rohdaten bleiben privat und gehören nicht ins Repository. Keine unabhängige akustische Bewertung durch die Auswertung; Christians Hörfeedback ist als Einzelbeobachtung relevant.
+
+- 13 Starts, ein bewusst verworfener Turn, 12/12 technisch abgeschlossene Übersetzungen, 8 SW→DE / 4 DE→SW.
+- Alle 12 im AUTO-Modus. 11 Realtime über GPT Live Transcribe, ein kalter Start/Upload-Fallback über Mini; **kein GPT-Transcribe-Aufruf**. Der Q7c-Kandidat wurde durch diesen Praxistest nicht bestätigt.
+- 9/12 inhaltlich plausibel/korrekt anhand der vorgesehenen Sätze und dokumentierter Texte (nicht unabhängige Hörtranskription). Drei Defizite: einmal Bananenmenge verloren, zweimal dieselbe Warnung ausgelassen.
+- Bananen: erster Mini-Fallback ergibt eine statt vier Bananen. Drei Realtime-Wiederholungen erhalten vier Bananen und zwei Mangos. Nicht aus einer Stichprobe allgemeine Modellquote ableiten.
+- Zweimal korrekt transkribierte Warnung „Achtung“ im Zieltext ausgelassen: **nachweislicher Textübersetzungsbefund**, nicht Azure, nicht STT. Zeitwert 10 Uhr, unterscheidbare Geldbeträge, Verneinung und Werkstatt-Anweisung korrekt in den jeweiligen anderen Fällen.
+- Alle 12 TTS-Ausgaben Azure bei Tempo 1,0: Katja 6, Conrad 2, Daudi 3, Rehema 1. Dateien und Manifest-Hashes stimmen; 12/12 WAV, PCM16, 24 kHz, mono, jeweils ein Clip, kein gemessenes Clipping. Browserabschluss ist kein Beweis des menschlichen Höreindrucks.
+- Christian empfand aktuelle Stimmen anders und weniger natürlich als im Benchmark; Aussprache und Verständlichkeit sind ihm wichtiger. Ursache offen: konkrete SSML/Locale/Tempo, Datei und Browserwiedergabe abgleichen. Diagnosekopf meldete irreführend altes OpenAI-TTS-Modell, obwohl Turn-Provenienz Azure bestätigte.
+- Aufnahmeende → Wiedergabestart Median 5,43 s, P90 ca. 6,07 s; erster Fallback 7,88 s. Realtime-STT Median ca. 0,65 s; Übersetzung ca. 2,19 s; TTS-Erzeugung laut Bericht ca. 0,80 s; Browser-TTS-Anfrage → verfügbar ca. 2,39 s; verfügbar → playing ca. 19 ms. Differenz ca. 1,6 s nicht ursächlich zugeordnet. Keine Addition überlappender Zwischenzeiten; Provider- und Browser-Messpunkte trennen.
+- Konsequenz: kurzfristig Legacy-STT-Migration, dann Warnung/Modalität, Messpfad und TTS-Parameter prüfen; keine neue groß angelegte Stimmenrunde.
+
+## 5. Nächste Arbeitspakete — Reihenfolge und Übergabekriterien
+
+### Q8a — STT-Konsolidierung / Lifecycle
+
+**Umsetzung:** Das vorhandene Preview-Profil erhält den Wert `gpt-transcribe-upload-consolidated`. Ein GPT-Transcribe-Upload je Serverversuch für alle Richtungen, keine Legacy-Alternative. Realtime bleibt GPT Live Transcribe. Preview und Production laufen auf den bisherigen Deployments. QA-Legacy-Kandidaten in diesem Profil serverseitig abgewiesen, CLI-Default GPT Transcribe. Historische Modelle/Provenienz bleiben nachvollziehbar. [Implementierung, Verifikation und Live-Abnahmeplan](AP-02-Q8a-STT-CONSOLIDATION.md).
+
+**Output:** lokal getestete, geschützte Preview-Policy für gemeinsames GPT Transcribe in DE, SW und AUTO, nach kontrollierter Abnahme als Umstiegskandidat. Noch keine produktive Umschaltung.
+
+1. Git- und Deployment-Stand lesen, lokale Dokumentation und Änderungen sichern; Masterplan integrieren. Bestehende Modelldefinitionen, `sttPolicy.ts`, Servergateway, Upload-/Rescue-/Classic-/Live-/QA-Routen sowie env-Flags auditieren; nur tatsächlich vorhandene Dateien ändern.
+2. Alle aktiven Verwendungen von Mini/Whisper inventarisieren (auch Lern-App, sofern betroffen). Alte IDs in historischen Berichten/Benchmark-Adaptern sind okay; kennzeichnen und aus ausführbaren Defaults/Retry-Routen entfernen, sobald Ersatz besteht. Wegfall von Whisper explizit prüfen. Keine mechanische globale Suche-und-Ersetze.
+3. Offizielle API-/Lebenszyklus-Doku prüfen, Zugang zum neuen Modell im Preview-Projekt kontrolliert prüfen. Bestehendes Q3c-Allsprachprofil wiederverwenden oder gezielt vereinfachen; AUTO nicht als SW deklarieren. Sprache nur bei validierter expliziter Richtung als Hinweis setzen, keine erfundene Sprachrichtung, keine zweite Transkription nur zum Raten.
+4. Bestehenden Upload und Rescue für alle Modi auf denselben Kandidaten führen. Einmaliger kontrollierter Fehlerpfad, keine Legacy- oder Multi-Provider-Kaskade im Zielprofil. Keine stillen Retries; Zeitgrenzen, Discard, Pending Audio, 429, Timeout, 4xx, leeres/verdächtiges Ergebnis, Cancellation und Accountwechsel erhalten.
+5. Realtime zunächst unverändert, Azure und Terra nicht ändern. Isolierte Mocks testen: DE/SW/AUTO, explizite Sprache und unbekannt, Rescue, Auth, Scope Vercel Preview, Provenienz, Request-Formate, Fehler/Retry-Grenzen und Exportkompatibilität.
+6. Gleiches Audio aus vorhandenen bestätigten Referenzen verwenden: mindestens die zwei synthetischen Bananenclips; dazu repräsentative geprüfte DE-/SW-Originale, störendes Audio, kritische Zahlen/Negation und explizite-/AUTO-Pfade. Vor Live einen kleinen Satz von ca. 6–12 unterschiedlichen Audiofällen, Sollwerte, Richtung, Transport, Kosten und Abnahmeschwellen einfrieren; bereits bekannte Fehler nicht als unabhängigen Holdout zählen. Historische Mini-Werte nur bei gleicher Datei/Referenz/Parametern; keine neue kostenpflichtige Mini-Serie ohne konkreten Grund.
+7. Bewertungsregel vorab: Keine neu kritische Regression (Menge, Zeit, Geld, Negation, Person, Satzmodus); bekannte Fehler sichtbar, nicht wegmitteln. DE und SW getrennt berichten, WER/CER ergänzend, technische Erfolgsrate und Median/P90 ohne Ausblendung der Fehler. Technische Preview-Abnahme ist keine unabhängige Sprachfreigabe.
+8. Dry-Run mit Request- und Kostenlimit, anschließend gesonderte Live-Freigabe. Vorläufiges Testbudget als Vorschlag max. 0,50 USD, konkrete Reserve im Runner prüfen. Keine Provideraufrufe ohne Autorisierung.
+9. Lokal vollständige Regression; anschließend geschützte Branch-Preview auf isoliertem Backend, falls freigegeben. Rollback auf vorherigen getesteten Preview-Stand; nicht als langfristige Rückkehr zu auslaufenden Modellen planen. Production erst nach Gates.
+10. Ergebnis: Ist-/Zielmatrix aller aktiven Pfade, verbleibende Legacy-Stellen mit Frist/Owner, gemessene Qualität, Kosten, Latenz, Entscheidung, offene Fälle; Masterplan/Roadmap aktualisieren.
+
+### Q8b — Prüfen, ob ein einziges STT-Modell auch Live abdeckt
+
+- Kompatibilität zunächst dokumentarisch und offline prüfen; dann eng begrenzter synthetischer WebRTC-Test mit korrektem Session-/Client-Secret-Setup und Ack-/Final-Zuordnung. Nicht voraussetzen, dass dokumentiertes WebSocket-Replay WebRTC beweist.
+- Falls nur WebSocket nachweisbar ist: Aufwand, Netzwerk, Browser/iOS, Server-Verbindungsdauer, Infrastrukturkosten und Recovery gegen Nutzen vergleichen. Nicht unüberlegt dauerhafte WebSocket-Server in vorhandener serverloser Architektur einführen.
+- Classic (Push-to-talk) ggf. einheitlichen Upload gegen Realtime auf denselben Originalen vergleichen; Live V2 und Live V1 als separate Produktpfade behandeln. Realtime nur entfernen, wenn Funktion, UX, Integrität und Latenz für tatsächliche Nutzung mindestens gleichwertig und Nutzerentscheidung klar sind.
+- Stop-Regel: Ist der Nutzen nicht belegt oder der Umbau unverhältnismäßig, drei GPT-Modelle (zwei STT-Wege, ein Textmodell) vorerst bewusst akzeptieren. Keine weitere Suche nur um die Zahl zwei zu erreichen.
+
+### Q8c — Semantik und zielgerichtete Übersetzungsqualität
+
+- Baseline Terra beibehalten; getrennte Fehleranalyse anhand bestätigter Transkripte. Warnung „Achtung“ reproduzierbar auf Textstufe testen. Beispielsweise muss Warnfunktion erhalten bleiben, nicht zwingend wörtlich.
+- Personenbezug, Verneinung, fehlende Verpflichtung vs Verbot, Uhrsystem, Frist vs Zeitpunkt und Mehrdeutigkeit aus Q4 als Regressionen. Bisherige Prompt-Kandidaten A/B bleiben historisch; keine automatische Aktivierung oder lange Zusatzprompts.
+- Kleiner Entwicklungsvergleich, gleiche Eingaben und Modell, verblindete Bewertung. Keine Änderung am eingefrorenen alten Holdout, keine Optimierung auf Holdout-Ergebnisse. Für finale neue Kandidaten unabhängigen Bestätigungskorpus planen, traditionelle Uhrzeit lokal überprüfen.
+- Frühere Q4-Abnahmeschwelle (+2 Holdout-Punkte, keine kritischen/schweren Regressionen, vollständige paarweise Antworten, zwei unabhängige Bewertungen, P90-Grenze) nicht rückwirkend lockern. Für eine ausschließlich gezielte Fehlerbehebung vorab ein eigenes enges, fachlich sinnvolles Gate festlegen und bestehende Pflichtfälle zusätzlich schützen.
+- Nicht raten, fehlende Teile eines unzuverlässigen STT-Transkripts nicht erfinden. Bei Hinweis auf unvollständigen Provider-Output oder verdächtige Ausgabe transparent fehlschlagen/Recovery begrenzen. Wortgenaue Wiedergabe gesprochener Bedeutung wichtiger als hübscher Text.
+
+### Q8d — TTS-Parität und Performance
+
+- Vergleiche bestehende Q5-Benchmark-Requests und tatsächliche Azure-Route auf identischen Zieltexten: Stimme, Locale, SSML, Prosody, Tempo, Format, PCM/WAV-Verpackung, Content-Type; Browser playbackRate, pitch/time-stretch, Decode, Cache-Key, Audioelement- und Lautstärkepfade. Archivierte Dateien zuerst verwenden, neue Synthesen nur bei nötigem A/B-Test.
+- Alle vier tatsächlich aktivierten Stimmen erhalten; Katja/Daudi bleiben Preview-Defaults. Kein neuer Stimmenvergleich solange bestehende Erkenntnisse ausreichen.
+- Zahlenlokalisierung und hörbare Aussprache von Beträgen prüfen (15.000/50.000), Warnung/Vollständigkeit, Werkstattfall de-04 unabhängig gegenhören.
+- Telemetrie-Differenz ca. 1,6 s sauber aufschlüsseln: Browser request, Auth/Server-Vorbereitung, Provider-Request/erstes Byte/Empfangsende, Verpackung, Header, Downloadende, Decode/playing. Monotone Uhren je Prozess, keine naive Subtraktion von Client- und Server-Uhren. Meldung von Modellkopf an tatsächliche Turn-Provenienz angleichen.
+- Erst nach Messung gezielt optimieren; kein Streamingumbau auf Verdacht. Cache-Hits separat, Stopp/Discard, Kontogrenzen, Hash-Zuordnung und Playback-Ereignisse erhalten. Baseline versus Kandidat mit identischen Texten und gleichen Umgebungen; P90 statt Einzelfall-Behauptungen.
+
+### Q8e — Zentrales KI-Modellmanagement
+
+- Vorhandene Modelldefinitionen und Gateways wiederverwenden; kleines serverseitiges Register mit Aufgabenrollen, Provider, Modell-ID, Endpunkt/Transport, optionaler Version, Sprach-/Modalitätsfähigkeit, Freigabestatus, Fallback-Regeln, Datum der letzten dokumentierten Prüfung, Shutdown-Datum (oder unbekannt) und Quellenlinks.
+- Keine parallele zweite Registry; Laufzeitconfig validieren und aktive Nutzung von Modellkandidaten unterscheiden. Production- und Preview-Regeln explizit. Client darf nur freigegebene Auswahl (z.B. Stimmplatz) anfordern.
+- Statische CI-Prüfung gegen relevante Deprecated-Liste / freigegebene Rollen, wöchentlicher dokumentierter Review der offiziellen Provider-Lifecycle-Seiten und optional geplanter read-only Modellzugriffstest. Keine Kosten-anfallenden Smoke-Calls ohne Budget; kein automatisches Umschalten, auch wenn neuere Modelle erkannt werden.
+- Verfügbarkeitsprüfung ist nur Zugriffsnachweis; Funktions-/Sprachqualität separat per kleinem Test. Umfang auf Translator begrenzen und Inventar für übrige KI-Features der Lern-App anlegen; Migration dort separat bewerten.
+- Für jedes aktive Modell einen kontrollierten Wechsel mit Change-Log, Tests, Freigabe und Rollback ermöglichen. Fällt ein Modell endgültig aus, klare Meldung statt unkontrollierter Nachfolger.
+
+### AP-02.2 — Long Recording Reliability & Payload
+
+Weiterhin offen: lange Turns in Mac Chrome und realem iPhone Safari, leise Sprache, Wind, Hintergrundgeräusche, Verbindungsunterbrechung, keine Sprachanteile verlieren. Dauer, Bytezahl, Codec (WebM/Opus bzw. M4A/WAV), Browser-/Server-Limits und Speicherverbrauch messen. Zuerst vollständige Aufnahme sicherstellen, dann Komprimierung/Chunking prüfen. Keine Überlappungsduplikate, keine Auslassungen und keine unkontrollierten Segmente. Abbruch, Rejoin, Recovery und Quota-Grenzen testen; Maximaldauer/Dateigröße verständlich anzeigen. Keine großen Uploads an Production.
+
+### AP-02.3 — Translation & TTS Recovery
+
+Timeout, 429, Störung, leerer Output, fehlende/defekte Datei, Player-Autoplay-Sperre, Bluetooth/Audiofokus und Cache getrennt prüfen. Nutzer erhält verständliche Aktion; wenn STT/Übersetzung schon korrekt vorliegen, nur die tatsächlich betroffene Stufe gezielt wiederholen. Kein Auftrag duplizieren, keine automatische Textkürzung/Ersatzübersetzung, keine ungeprüfte Übermittlung an weiteren Anbieter. Kosten und Zuordnungen sichtbar halten.
+
+### AP-02.4 — Dauerhafte Sprachqualitätsprüfung (verknüpft mit Q3/Q4/Q6/Q8)
+
+Versionierte Tests mit kontrolliertem Entwicklungs- und Bestätigungssatz, reale Sprecher nur mit Einwilligung, getrennter Nachweis für STT, Text und Audio. Bisherige Benchmarks bleiben reproduzierbare historische Evidenz; keine Pflicht, sie bei jeder Kleinigkeit vollständig erneut auszuführen. Independent Review für kritische Fälle, unterschiedliche Sprecher, beide Richtungen und tatsächliche Geräte. Kritische Fälle dürfen nicht durch guten Durchschnitt verschwinden.
+
+### AP-02.5 — UI/UX
+
+- Einfache Auswahl AUTO/DE→SW/SW→DE; Nutzer braucht keine Modellnamen für normale Bedienung.
+- Stimmwahl passend zum freigegebenen Anbieter, verständliche DE/SW-Stimmen und optional langsameres Tempo; historische Alloy/Marin-Anforderung entsprechend Azure-Strategie überprüfen. Sechs sinnvolle Tempopunkte nur falls weiterhin UX-gerecht, kein Regler-Overkill.
+- Einheitliche Fokus-/Touch-/Hover-Zustände, sichtbare Aufnahme/Abbruch/Übersetzen/Sprechstopp, klare Status- und Fehlertexte; Mikrofon-/Autoplay-Sperre verständlich.
+- Maximal drei aktuelle Übersetzungen sichtbar, ältere einklappbar, kein Verlust. Responsive, iPhone-gerecht, schnelle Diagnose, separater Reports/Export-Bereich, korrekte Build-/Umgebungsanzeige.
+- Keine UI-Baustelle während ungeklärter STT-Migration starten, außer sie ist direkt für Fehlermeldung oder Bedienbarkeit notwendig.
+
+### AP-02.6 — Integrierte Abnahme / Release
+
+1. Relevante Unit-/Integrationstests, vollständige Suite, TypeScript, ESLint, Build, diff-check, Browser Chromium/WebKit, SEC-01, Migrationen bei Bedarf prüfen.
+2. Geschützte Preview auf isoliertem Supabase und separatem Preview-API-Schlüssel; keine Produktionsdaten, öffentliche Registrierung aus. Zugriffsschutz, Auth und isoliertes Testkonto prüfen. Kostenlimits und Providerfreigaben dokumentieren.
+3. Reale Mac Chrome / iPhone Safari mit klaren synthetischen Sätzen; beide Richtungen, AUTO, erster kalter Start, Realtime falls vorgesehen, Upload/Rescue, Cancel, langer Satz, Offline/Unterbrechung, Audio/Cache, Kontowechsel.
+4. Unabhängige fachliche Sprach-/Hörabnahme und neuer Bestätigungssatz; Q4/Q5 offene Gates nicht verwechselt mit technischer Abnahme. Datenschutz vor realer Nutzung dokumentieren.
+5. Release-Entscheidung durch Christian. Vor Merge: Change-Log, Rollback, CI, aktive Config/Secrets (ohne Werte), Schema-Impact, Kosten, bekannte Restrisiken, kein Legacy-Shutdown-Pfad. Keine automatische Production-Aktivierung.
+6. Nach freigegebenem Release sichere Production-Smoke-Checks, tatsächliches Deployment/Build erfassen, Quota/Fehler/Latenz beobachten. Production-Rollback darf keine alten Datenschutz- oder Account-Schwächen reaktivieren. Langfristig nicht auf abgelaufene Modelle zurückfallen.
+
+## 6. Wirtschaftlichkeit und Anbieterstrategie
+
+Dokumentationsaudit vom 27.12.2026 bestätigt Azure Speech F0 mit fünf Audio-Stunden Realtime-STT/Monat (kein Batch), Azure Translator F0 mit zwei Mio. Zeichen/Monat und Google NMT mit 500.000 Zeichen/Monat als Gutschrift. Azure Speech-Modus und Region sind einzeln zu prüfen; für Google STT V2 ist ein `sw`-Modell regional dokumentiert, kein pauschales V2-Freikontingent. Keine Ressource oder Integration erstellt. [Quellen und Einschränkungen im Q8a-Bericht](AP-02-Q8a-STT-CONSOLIDATION.md).
+
+Zusätzlich weist OpenAI den 06.01.2027 als Ende von `gpt-4o-mini-tts` aus. Der Checkout enthält das explizite Legacy-TTS-Profil und einen historischen TTS-Vergleichsrunner mit Mini als Default. Aktive Deployment-Konfiguration prüfen und Ablösung rechtzeitig sicherstellen; aktuelle tatsächliche Production-TTS-Einstellung ist ungeprüft. [Lifecycle](https://developers.openai.com/api/docs/deprecations).
+
+**Abrufstand 27.12.2026.** Preise und Freikontingente sind öffentliche Angaben, kein bestätigter Kontotarif oder SLA. Vor tatsächlichem Einsatz Region, Verfügbarkeit, Vertragsbedingungen, Kontingent, Währung und mögliche Steuern prüfen. F0 nicht automatisch auf S1 wechseln. Eine tatsächliche Gesamtrechnung umfasst STT, Text, TTS, Hosting, DB, Speicher, Netzwerk und gegebenenfalls Fehlversuche.
+
+| Komponente | Öffentliche Richtwerte | Einordnung |
+|---|---|---|
+| GPT Transcribe | 0,0045 USD/Audiominute | 0,45 USD/100 Min.; 4,50 USD/1.000 Min. |
+| GPT Live Transcribe | 0,017 USD/Audiominute | 1,70 USD/100 Min.; 17,00 USD/1.000 Min. |
+| GPT-4o Mini Transcribe (alt) | geschätzt ca. 0,003 USD/Audiominute | Abschaltung 26.02.2027, nicht weiter planen |
+| GPT-5.6 Terra | 2 USD/1 Mio. Input-, 12 USD/1 Mio. Output-Tokens, 0,20 USD Cache-Reads; Cache-Aufschläge beachten | Kosten je nach Prompt, Text, Reasoning, Nutzung |
+| Azure Speech F0 | 500.000 Neural-TTS-Zeichen/Monat; 5 Audio-Stunden Standard/Custom Realtime-STT gemeinsam pro Monat | Bereits Speech-F0-Ressource für TTS vorhanden; STT-Zugang separat prüfen |
+| Azure Translator F0 | 2 Mio. Zeichen/Monat, Standardübersetzung und ggf. Custom-Training gemeinsam | Separater Translator-Dienst, Ressource/Region/Kontingent und Freigabe erforderlich |
+| Google Cloud Translation NMT | 500.000 Zeichen/Monat über monatliche Gutschrift; danach 20 USD/1 Mio. Zeichen im üblichen Volumenband | Zusätzlicher Anbieter; keine Konto-/Ressourcenerstellung jetzt |
+
+Beispiel: 300 Minuten STT/Monat kosten nur für GPT Transcribe 1,35 USD; GPT Live Transcribe 5,10 USD. Gleiche *abrechenbare* Audiodauer vorausgesetzt. Unter Azure Speech Standard F0 könnten 300 Audio-Minuten Echtzeiterkennung im Freikontingent liegen, sofern diese Funktion und das Kontingent in der konkreten Ressource verfügbar sind. Nicht mit Kalenderminuten eines offenen Gesprächs verwechseln. Der absolute Unterschied ist bei privater Nutzung überschaubar; Qualität nicht für wenige Dollar opfern. Bei größerer Nutzung gewinnt Preis/Maintenance an Gewicht.
+
+### 6.1 Marktsondierung (keine Integration/kein Auftrag)
+
+| Kandidat | Warum interessant | Strategische Entscheidung |
+|---|---|---|
+| **Azure Speech STT** | Standard-Realtime-Erkennung für Kiswahili Tansania `sw-TZ` dokumentiert, außerdem Deutsch. Bereits Azure Speech für TTS vorhanden, F0 STT-Kontingent möglich. | Erste externe STT-Alternative. Region, SDK/REST-Weg, unterstützte Dateiformate, Sprachwahl in AUTO, Laufzeit und starke Geräusche prüfen. Keine Annahme, dass jeder Azure-Transcription-Modus alle Locales unterstützt. |
+| **Azure Translator** | Unterstützt Swahili `sw` und Deutsch `de` als Textsprachen; F0 vielseitig. | Erste externe Textalternative. Kein direkter Ersatz für Zusatzlogik/Essence/LLM-Instruktionen ohne Prüfung. Regionale Uhrzeit, Warnungen, Modalität, Person und Vollständigkeit entscheidend. |
+| Google Cloud Speech-to-Text V2 | Chirp-Familie mit dokumentierter Kiswahili-Unterstützung (z.B. `sw`, `sw-KE` bei geeigneten Modellen/Regionen). | Reserve. Nicht behaupten, dass der gewünschte `sw-TZ`-Locale/Realtime-Modus im gewünschten Standort verfügbar ist. Zusätzlicher Anbieter/Abrechnung/Datenschutz. |
+| Google Cloud Translation NMT | Deutsch und Swahili, monatliche Zeichengutschrift; spezialisierter Textdienst. | Reserve, falls Azure-Textqualität nicht ausreicht oder ein zusätzlicher unabhängiger Vergleich konkret nötig ist. |
+| Allgemeine LLMs anderer Provider, lokale/Open-Source-Modelle | Potenziell alternative Semantik, Offline-Verarbeitung oder Kostenstruktur | Backlog, keine priorisierte Integration; zusätzliche Betriebs-/Hardware-/Latenz-/Privacy-Kosten sowie Kiswahili-Qualität und Lizenz wären separat zu prüfen. |
+| Integrierte Speech-to-Speech-Modelle / weitere kommerzielle Speech-Dienste | Eventuell weniger Schnittstellen / geringere Latenz | Nur bei DE↔SW-Nachweis, Qualität, Kosten, Transparenz und kontrollierbarer Ausgabe. Keine Architektur auf Marketingclaims umstellen. |
+
+**Option Q8f (nach Q8a, kein kritischer Pfad):** Bei eigener Freigabe ein *gezielter* Azure-Challenger-Vergleich, jeweils eine Komponente ändern:
+1. Azure STT gegen GPT Transcribe auf wenigen identischen bestätigten Entwicklungsaufnahmen DE/SW (inkl. Wind, schwierige Mengen, AUTO als gesonderter Modus). Gleichwertige Eingaben, Codec-Konvertierung dokumentieren und Hash/PCM-Dauer sichern, keine unfairen Hints. Auth/Region/F0 vorher bestätigen. Keine API-Key-Werte oder privaten Audios übertragen, solange Freigaben fehlen.
+2. Azure Translator gegen Terra auf wenigen identischen bestätigten Eingabetexten, keine STT-Fehler mitmessen, z.B. traditionelle Uhrzeit, Warnung, Zahlen, Negation, Person und Modalität. Beurteilung verblindet, Pflichtfakten zuerst. Lokale Darstellung/Essence separat vergleichen, keine Aussagestruktur erfinden.
+3. Gleiche Abnahme wie andere Kandidaten: Qualitäts- und Integritätsgate zuerst, dann Kosten/Minute bzw. Zeichen, Latenz inkl. Netz, Wartung, regionale Verfügbarkeit und Datentransfers. Frei-Kontingent gilt nicht als Nachweis kostenloser Gesamtarchitektur.
+4. Bei klarer Gleichwertigkeit/Verbesserung und nachvollziehbarem Nutzen könnte Azure ein GPT-Modell ersetzen; möglicherweise langfristig weniger als zwei GPT-Modelle. Diese Möglichkeit ist keine aktuelle Produktentscheidung. Kein neuer Anbieter parallel aktiv halten, der keinen Nutzen hat.
+5. Kein umfangreiches Gemini-/Claude-/Google-/Open-Source-Turnier ohne konkretes Problem. Bei fehlendem Vorteil Test beenden und Ergebnis dokumentieren.
+
+### 6.2 Quellen (offiziell, bei Umsetzung neu prüfen)
+
+- [OpenAI Deprecations](https://developers.openai.com/api/docs/deprecations)
+- [GPT Transcribe](https://developers.openai.com/api/docs/models/gpt-transcribe)
+- [GPT Live Transcribe](https://developers.openai.com/api/docs/models/gpt-live-transcribe)
+- [GPT-5.6 Terra](https://developers.openai.com/api/docs/models/gpt-5.6-terra)
+- [OpenAI Realtime Transcription](https://developers.openai.com/api/docs/guides/realtime-transcription)
+- [OpenAI File Transcription](https://developers.openai.com/api/docs/guides/speech-to-text)
+- [OpenAI Pricing](https://developers.openai.com/api/docs/pricing)
+- [Azure Speech Locales/Stimmen](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/language-support)
+- [Azure Speech Preise](https://azure.microsoft.com/en-us/pricing/details/speech/)
+- [Azure Speech Quotas](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/speech-services-quotas-and-limits)
+- [Azure Translator Sprachen](https://learn.microsoft.com/en-us/azure/ai-services/translator/language-support)
+- [Azure Translator Preise](https://azure.microsoft.com/en-us/pricing/details/translator/)
+- [Google Speech-to-Text V2 Locales](https://docs.cloud.google.com/speech-to-text/docs/speech-to-text-supported-languages)
+- [Google Translation Sprachen](https://docs.cloud.google.com/translate/docs/languages)
+- [Google Translation Preise](https://cloud.google.com/translate/pricing)
+
+## 7. Sicherheits-, Datenschutz- und Betriebsgates
+
+- Normaler Testreport enthält ausschließlich technische Daten; keine Gesprächstexte, Audio, Tokens, Secrets, Login-Links. Diagnose-ZIP mit getrenntem Opt-in und Downloadbestätigung; Dateien und Zuordnung lokal, Widerruf sofort sperrend, Löschung inklusive verspäteter Writes und retrybarer Fehler. Keine ownerlosen Altdaten einem Nutzer zuweisen. SHA-256 belegt Dateigleichheit, keine Sprachrichtigkeit oder tatsächlich übertragene RTP-Dauer.
+- Remote-Diagnostik default aus; falls aktiviert, server- und browserseitig authentifiziert/kontogebunden; keine Origin-Queue über Konten. Pending Audio getrennt. Abbruch kann bereits an externe Dienste übertragenes Material nicht zurückholen.
+- Vor realen Inhalten: Verantwortliche, Nutzerinformation, Rechtsgrundlage, Anbieterbedingungen/Datenverarbeitung, Region/Transfers, Aufbewahrung, Löschweg, erlaubte Konten und explizite Freigabe dokumentieren. EU-Region allein ist keine Datenschutzfreigabe. Kein juristischer Abschluss in diesem Dokument.
+- Test-Preview: isolierte Supabase-Datenbank, synthetisches Konto, getrenntes OpenAI-Projekt/Schlüssel, Vercel-Zugriffsschutz auf Branch und feste URL, keine öffentliche Registrierung, keine Production-Umgebungsvariablen für Tests erben. Azure F0 prüfen, Zugriff nur für freigegebene Testnutzer. Keine Freigabelinks oder Credentials einchecken. Bestehende Ignore-Regeln für Benchmark-/Diagnosedaten erhalten.
+- Secrets server only, Secret-Werte nie in Diff, Konsole, Browserbundle, Berichten oder Modellaufrufkontext. Git- und Deploy-Artefaktprüfung ohne Secret-Werte.
+- CI/Security: bestehende SEC-01, QA-01, Migrationen und Storage-Autorisierung als harte Baseline. Für die Lern-App gelten [OPEN-SECURITY-FINDINGS.md](OPEN-SECURITY-FINDINGS.md) und [QA-01-PRODUCTION-SMOKE.md](QA-01-PRODUCTION-SMOKE.md) weiterhin unabhängig. App-weite offene Sicherheitspunkte nicht durch Translator-Abschluss schließen.
+- Produktionssmoke nur freigegeben, minimal und mit kontrollierten Testdaten. Kein Wechsel von Supabase-Projekten/Tarifen/Deployment Protection oder Provider-Abrechnung aufgrund eines einzelnen Fehlers.
+- Codex soll vorhandene legitime CLI-/Browser-Freigaben proaktiv nutzen. Wenn Zugriff oder Freigabe fehlt, sichere Teilprüfung durchführen und genau einen konkreten fehlenden Schritt nennen. Kein Zugriffsschutz umgehen; keine unkontrollierten broad approvals erzwingen.
+
+## 8. Praktisches kompaktes Abnahmedrehbuch (synthetisch)
+
+Das Drehbuch ergänzt bestehende Q7a/Q7c-Detailtests. Nicht automatisch den gesamten Satzblock bei jeder Änderung wiederholen. Für den Gerätevergleich exakt dieselben vorgegebenen Sätze verwenden. Menschliche Höreindrücke als solche markieren, Textstufen separat prüfen.
+
+| Satz | Modus / Pflichtinformation |
+|---|---|
+| Nipe ndizi nne na maembe mawili, tafadhali. | SW→DE und AUTO; Bitte, vier Bananen, zwei Mangos |
+| Tafadhali mwambie Veronika kwamba tutarudi nyumbani saa nne asubuhi. | SW→DE; Veronika, wir, zurück nach Hause, 10 Uhr morgens |
+| Sitaki sukari kwenye chai yangu. | AUTO; ich, kein Zucker, mein Tee |
+| Das kostet fünfzehntausend Schilling, nicht fünfzigtausend Schilling. | DE→SW; beide Werte, Negation, gesprochene Beträge |
+| Achtung. Bitte bring mir morgen drei Flaschen Wasser. Danke. | DE→SW; Warnung, morgen, drei, Wasser, Bitte/Dank |
+| Öffne das Ventil noch nicht. Stell zuerst das Wasser ab. | DE→SW; Verneinung, Reihenfolge, kein Personentausch |
+| Bring morgen zuerst den Wagen zur Werkstatt. Falls die Ersatzteile fehlen, soll der Mechaniker noch nichts ausbauen. | Länge, Bedingung, Modalität, Vollständigkeit |
+| Dieser Versuch wird verworfen. (Aufnahme abbrechen); danach: Tukutane saa nne asubuhi. | Keine Ausgabe für verworfenen Turn, Folgeturn 10 Uhr |
+| Für lange Aufnahmen: archivierten bestätigten Markt-/Werkstatt-Text verwenden. | Alle Fakten, Wiedergabe bis Ende, kein Chunk-/Turn-Verlust |
+
+Pro Analyse nur relevante Fälle auswählen. In einer Q8a-Live-Preview grundsätzlich erster kalter Upload und explizite/AUTO-Aufnahmen auf realen Mac-/iPhone-Geräten; erzwungener Upload über dokumentierten sicheren QA-Pfad. Vercel- und App-Login unterscheiden: Production-Login gilt nicht automatisch im separaten Preview-Supabase. Synthetische Testcredentials liegen lokal, niemals dokumentieren.
+
+## 9. Arbeitsweise, Tests und Statusführung
+
+Empfohlene lokale Befehle (gegen package.json und aktuelle Roadmap prüfen, Node 22 bewährte Basis):
+
+```sh
+git status --short --branch
+git diff --check
+npm test
+./node_modules/.bin/tsc --noEmit
+npm run test:benchmark:translator:stt
+node --test scripts/test-translator-local.test.mjs
+npm run test:translator:local
+npm run test:sec01
+```
+
+Zusätzlich gezieltes ESLint, Produktionsbuild mit isolierten/mocked Variablen, relevante TTS-/Text-/QA-Runner-Tests. Nicht ausgeführte Tests als offen/blockiert kennzeichnen. Browsererkennung von Testfällen ist keine bestandene Ausführung. Tests, die auf dieselben unveränderten geprüften Dateien referenzieren, dürfen übernommen werden, wenn Evidenz und Commit nachweislich passen. Kein kostenpflichtiger Providerzugriff in normalen Mocks/CI.
+
+**Statuslogik je Paket:**
+- Geplant → in Arbeit → lokal technisch validiert → geschützte Preview → praktisch/inhaltlich geprüft → freigegeben → produktiv verifiziert.
+- Unabhängige Sprach-/Hörfreigabe, Datenschutz, technische Abnahme und Kostenfreigabe separat ausweisen.
+- Bei Blocker Ursache, bereits sichere Ergebnisse, einen nächsten Handlungsschritt und Folgen für Freigabe notieren.
+- Immer Quellen-Commit/Branch, Prüfumgebung, Testanzahl/Fehler/Skip/Block, Requestplan und tatsächliche Provideraufrufe, Verbrauchsquelle, geschätzte vs bestätigte Kosten sowie Rollback nennen.
+- Private Inhalte nicht als Appendix einchecken; nur synthetische Regressionstexte und aggregierte Ergebnisse.
+
+## 10. Blick über AP-02 hinaus
+
+Der Masterplan berührt die übrige Lern-App über gemeinsame Modellverwaltung, Datenschutz, Security und QA. Die bisherige Produktstrategie bleibt bestehen: Stabilisierung und Modularisierung des Lerntrainers vor größeren neuen Lernfeatures; danach Guided Learning und intelligente Session-Nachbereitung, später Sentence-Parity und Scale. Offene app-weite Security-/Datenintegritätspunkte und CI-/ESLint-Baseline in den jeweiligen Quellberichten verfolgen. Keine umfassende Lern-App-Roadmap aus diesem Übersetzerplan ableiten: Codex soll vorhandene versionierte Pläne identifizieren und verlinken, falls das Projekt bereits einen übergeordneten Masterplan hat. Keine Duplikate oder Umpriorisierung ohne Abstimmung.
+
+## 11. Pflege und Entscheidungslog
+
+| Datum | Entscheidung / Ergänzung | Status |
+|---|---|---|
+| 27.12.2026 | KISS als Architekturgrundsatz, zwei GPT + Azure als Wunschziel; Legacy-Migration hat Vorrang vor neuen Spielereien | Strategisch entschieden, technisch offen |
+| 27.12.2026 | Aussprache, Verständlichkeit und semantische Integrität vor Natürlichkeit | Produktpriorität |
+| 27.12.2026 | Externe Provider: Azure STT + Azure Translator als mögliche, begrenzte Challenger aufgenommen | Marktsondierung; keine neue Ressource, keine Calls |
+| 27.12.2026 | Q8a: GPT Transcribe gemeinsamer Upload/Rescue, ohne Modellalternative, ausschließlich geschützte Preview-Policy. WebRTC und Live V1/V2 getrennt bewertet. | Lokal implementiert, Vitest 1.498/1.498, TypeScript, ESLint, STT-Benchmark 12/12, isolierter Build 66/66, Chromium/WebKit 12/12 und SEC-01 9/9 bestanden; Live-Gate offen; [Audit und Rollback](AP-02-Q8a-STT-CONSOLIDATION.md). |
+
+Q8a hat den echten HEAD, Quellen, vorhandene lokale Dokumentation und den Preview-/Production-Stand abgeglichen. Bei jeder späteren Übergabe diesen Abschnitt, Kurzübernahme und Arbeitspaketstatus aktualisieren; bestehende Entscheidungen mit Grund und Datum ablösen statt löschen. Ein neuer Chat soll aus dem Repository allein den IST-Stand, das Ziel, die offene Evidenz und den nächsten Auftrag verstehen können.
+
+**Nächster Auftrag:** Q8a-Live-Abnahme mit separater Daten-/Kostenfreigabe und eingefrorenem Plan im [Q8a-Bericht](AP-02-Q8a-STT-CONSOLIDATION.md). Kein Production-Merge ohne Release-Gates. Q8b und folgende Pakete bleiben vorgemerkt.

@@ -756,7 +756,7 @@ export async function POST(request: Request) {
       httpStatus: 422,
       audioBytes: audio.size,
       normalizedMimeType: audio.type ? normalizeAudioMimeType(audio.type) : null,
-      transcriptionModel: "gpt-4o-mini-transcribe",
+      transcriptionModel: null,
       retryAttempt,
       requestPhase,
     });

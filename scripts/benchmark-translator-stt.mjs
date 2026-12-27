@@ -12,7 +12,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const options = {
   bundle: { type: "string", multiple: true },
   workspace: { type: "string", default: "exploration" },
-  models: { type: "string", default: "gpt-transcribe,gpt-4o-mini-transcribe" },
+  models: { type: "string", default: "gpt-transcribe" },
   samples: { type: "string", default: "26" },
   sample: { type: "string", multiple: true },
   split: { type: "string" },

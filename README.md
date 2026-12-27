@@ -6,6 +6,7 @@ This is a [Next.js](https://nextjs.org) app for a Swahili flashcard trainer.
 - Die einfachste nachhaltige Lösung wählen und Änderungen klar voneinander abgrenzen. Sprachqualität, Funktionen und UX erhalten.
 - Security, Datenschutz und Datenintegrität bei jeder Änderung wahren; realitätsnahe automatisierte Regressionstests ergänzen.
 - Bedienung für Christian verständlich halten und unnötige manuelle Schritte vermeiden.
+- Bei Abschluss jedes AP-02-Arbeitspakets relevante Architekturentscheidungen, offene Risiken und Abnahmekriterien im [Übersetzer-Masterplan](docs/AP-02-TRANSLATOR-MASTERPLAN.md) sowie den operativen Status in der [AP-02-Roadmap](docs/AP-02-TRANSLATOR-ROADMAP.md) nachführen. Detailberichte dokumentieren die technischen Nachweise.
 
 ## Getting Started
 

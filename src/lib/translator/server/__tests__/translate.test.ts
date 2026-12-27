@@ -134,6 +134,22 @@ describe("translator server pipeline", () => {
     expect(gateway.translate).toHaveBeenCalledOnce();
   });
 
+  it("blocks an implausible consolidated upload without translation or alternate STT", async () => {
+    const gateway = createGateway();
+    gateway.uploadSttPolicy = resolveUploadSttPolicy({
+      VERCEL: "1", VERCEL_ENV: "preview", TRANSLATOR_STT_PREVIEW_PROFILE: "gpt-transcribe-upload-consolidated",
+    });
+    vi.mocked(gateway.transcribe).mockResolvedValueOnce({
+      text: "asante sana ".repeat(205), detectedLanguage: "sw", model: "gpt-transcribe", fallbackUsed: false,
+    });
+    await expect(translateRecordedAudio(input, gateway)).rejects.toMatchObject({
+      code: "stt_transcript_implausible",
+      transcriptionProvenance: { models: [{ requestedModel: "gpt-transcribe", providerReportedModel: null }] },
+    });
+    expect(gateway.transcribe).toHaveBeenCalledOnce();
+    expect(gateway.translate).not.toHaveBeenCalled();
+  });
+
   it("does not start a third STT attempt when the technical fallback is itself blocked", async () => {
     const gateway = createGateway();
     gateway.uploadSttPolicy = resolveUploadSttPolicy({

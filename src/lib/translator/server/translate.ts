@@ -489,7 +489,7 @@ export async function translateRecordedAudio(
   if (assessment.transcriptionGuardStatus === "blocked" &&
     assessment.transcriptAnomalyReason !== "empty_transcript" &&
     !transcription.output.fallbackUsed &&
-    transcription.output.model === uploadSttPolicy.primary) {
+    transcription.output.model === uploadSttPolicy.primary && uploadSttPolicy.alternative) {
     requireClear = true;
     provenance.recoveryReason = "quality";
     provenance.blockedPrimaryReason = assessment.transcriptAnomalyReason ?? undefined;

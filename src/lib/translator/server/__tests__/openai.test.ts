@@ -198,6 +198,74 @@ describe("OpenAI translator diagnostics", () => {
     });
   });
 
+  describe("with the consolidated Preview upload profile", () => {
+    function gatewayFor(source: "de" | "sw" | "auto", signal?: AbortSignal) {
+      vi.stubEnv("VERCEL", "1");
+      vi.stubEnv("VERCEL_ENV", "preview");
+      vi.stubEnv("TRANSLATOR_STT_PREVIEW_PROFILE", "gpt-transcribe-upload-consolidated");
+      return createOpenAITranslatorGateway("server-test", { uploadSourceLanguage: source, signal });
+    }
+
+    it.each(["de", "sw", "auto"] as const)("uses one request for %s", async (source) => {
+      const gateway = gatewayFor(source);
+      openAiMocks.transcriptionCreate.mockResolvedValue({ text: "Test." });
+      const language = source === "auto" ? null : source;
+      expect(gateway.uploadSttPolicy).toEqual({ primary: "gpt-transcribe", alternative: null, timeoutMs: 25_000 });
+      await expect(gateway.transcribe({ ...transcriptionInput, language })).resolves.toMatchObject({
+        model: "gpt-transcribe", fallbackUsed: false, detectedLanguage: language,
+      });
+      expect(openAiMocks.transcriptionCreate).toHaveBeenCalledWith({
+        file: expect.anything(), model: "gpt-transcribe", ...(language ? { languages: [language] } : {}),
+      }, { maxRetries: 0, timeout: 25_000 });
+      expect(openAiMocks.transcriptionCreate).toHaveBeenCalledOnce();
+    });
+
+    it.each([404, 408, 429, 500])("stops after provider status %s", async (status) => {
+      const gateway = gatewayFor("sw");
+      openAiMocks.transcriptionCreate.mockRejectedValue(Object.assign(new Error("private"), { status }));
+      await expect(gateway.transcribe(transcriptionInput)).rejects.toMatchObject({ code: "transcription_failed" });
+      expect(openAiMocks.transcriptionCreate).toHaveBeenCalledOnce();
+    });
+
+    it("returns empty output for the common guard and prohibits quality alternatives", async () => {
+      const gateway = gatewayFor("auto");
+      openAiMocks.transcriptionCreate.mockResolvedValue({ text: "" });
+      await expect(gateway.transcribe({ ...transcriptionInput, language: null })).resolves.toMatchObject({ text: "", fallbackUsed: false });
+      await expect(gateway.transcribe({ ...transcriptionInput, qualityAlternative: true })).rejects.toMatchObject({ code: "stt_transcript_implausible" });
+      expect(openAiMocks.transcriptionCreate).toHaveBeenCalledOnce();
+    });
+
+    it("allows the target QA candidate and blocks legacy benchmark requests", async () => {
+      const gateway = gatewayFor("de");
+      openAiMocks.transcriptionCreate.mockResolvedValue({ text: "Test." });
+      for (const benchmarkModel of ["whisper-1", "gpt-4o-mini-transcribe", "gpt-4o-transcribe"] as const) {
+        await expect(gateway.transcribe({ ...transcriptionInput, benchmarkModel })).rejects.toMatchObject({ code: "configuration" });
+      }
+      expect(openAiMocks.transcriptionCreate).not.toHaveBeenCalled();
+      await expect(gateway.transcribe({ ...transcriptionInput, benchmarkModel: "gpt-transcribe" })).resolves.toMatchObject({ model: "gpt-transcribe", fallbackUsed: false });
+      expect(openAiMocks.transcriptionCreate).toHaveBeenCalledOnce();
+    });
+
+    it("stops on cancellation", async () => {
+      const abort = new AbortController();
+      const gateway = gatewayFor("auto", abort.signal);
+      openAiMocks.transcriptionCreate.mockImplementationOnce(async () => {
+        abort.abort();
+        throw new Error("cancelled");
+      });
+      await expect(gateway.transcribe(transcriptionInput)).rejects.toMatchObject({ name: "AbortError" });
+      expect(openAiMocks.transcriptionCreate).toHaveBeenCalledOnce();
+    });
+
+    it.each(["production", "development"])("keeps legacy policy in %s", (target) => {
+      gatewayFor("sw");
+      vi.stubEnv("VERCEL_ENV", target);
+      expect(createOpenAITranslatorGateway("server-test").uploadSttPolicy).toMatchObject({
+        primary: "gpt-4o-mini-transcribe", alternative: "whisper-1",
+      });
+    });
+  });
+
   describe("with the Kiswahili-only Preview upload profile", () => {
     function gatewayFor(source: "sw" | "de" | "auto" | undefined, signal?: AbortSignal) {
       vi.stubEnv("VERCEL", "1");

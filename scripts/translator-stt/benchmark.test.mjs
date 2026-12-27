@@ -387,7 +387,7 @@ test("CLI import, review and dry-run use no network, no key and no transcript lo
   assert.equal(run("--live").status, 1);
   const dryResult = run("--dry-run");
   assert.equal(dryResult.status, 0, dryResult.stderr);
-  assert.equal(JSON.parse(dryResult.stdout).hypotheticalIfReviewed.requests, 2);
+  assert.equal(JSON.parse(dryResult.stdout).hypotheticalIfReviewed.requests, 1);
   assert.equal(JSON.parse(dryResult.stdout).selectedEligible.requests, 0);
   assert.equal(JSON.parse(dryResult.stdout).providerCalls, 0);
   writeJson(privatePath, "references.json", { ...draft, references: [
@@ -395,7 +395,7 @@ test("CLI import, review and dry-run use no network, no key and no transcript lo
   ] });
   const reviewed = run("--dry-run", "--max-requests", "2", "--budget-usd", "0.08");
   assert.equal(reviewed.status, 0, reviewed.stderr);
-  assert.equal(JSON.parse(reviewed.stdout).selectedEligible.requests, 2);
+  assert.equal(JSON.parse(reviewed.stdout).selectedEligible.requests, 1);
   assert.equal(JSON.parse(reviewed.stdout).withinBudget, true);
   assert.equal(run("--live", "--authorize-openai", "--run", "budget", "--max-requests", "2",
     "--budget-usd", "0").status, 1);
