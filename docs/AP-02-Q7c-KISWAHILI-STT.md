@@ -6,6 +6,8 @@ Q7c prüft genau den in Q7b reproduzierten Satz „Nipe ndizi nne na maembe mawi
 
 Die Originale dieses synthetischen Tests sind die archivierten Q5-Synthesen des Entwicklungsfalls `sw-02` bei Tempo 1,0. Die Q7b-SHA-256-Werte stimmten vor dem Versuch und nach dem Aufbau des Multipart-Requests bytegenau überein. RIFF-Länge, Datenchunk, Mono, 24 kHz und 16 Bit wurden geprüft. Weitere Audiogenerierung, eine neue Mini-Messung und die Nutzung des Holdouts waren hierfür entbehrlich.
 
+Die Dateien enthalten 89.049 beziehungsweise 92.523 Samples. Die Spitzen lagen bei −6,43 dBFS (Daudi) und −6,73 dBFS (Rehema), jeweils ohne Samples am digitalen Vollanschlag. Die Messung bestätigt die technische Integrität. Ob die synthetischen Eingabestimmen den Satzanfang klar genug aussprechen, bleibt eine Frage für die Hörprüfung.
+
 | Eingabestimme | Dauer und SHA-256 |
 |---|---|
 | Daudi | 3,710 s · `6e30e728ee42a740818b3f4a403f405c775d9c73d159bcf8ec6126ebea20e9a3` |
@@ -23,7 +25,7 @@ Der Kandidat lief über den bestehenden Schalter `gpt-transcribe-upload` im loka
 
 Der Kandidat erhielt die beiden Mengen und Obstsorten in 2/2 Ausgaben. Beim Daudi-Clip wurde die Bitte zur Frage. Beim Rehema-Clip entstellte STT den Satzanfang, die elliptische deutsche Bitte blieb verständlich. Das ist ein enger Vorteil bei den Pflichtfakten. Der Satzmodus und die unabhängige sprachliche Bestätigung bleiben Abnahmepunkte.
 
-Die Provenienz meldete zweimal `audio_upload`, angefragt `gpt-transcribe`, ohne Fallback und ohne vom STT-Anbieter gemeldete Ausführungsmodell-ID. Die Übersetzungsantwort meldete `gpt-5.6-terra`. Für Daudi wurden 2,913 s STT und 3,014 s Übersetzung gemessen, für Rehema 1,316 s und 2,586 s. Die jeweiligen Serverketten dauerten 5,928 s und 3,902 s. Die Provider-HTTP-Zeiten lagen bei 2,892/3,011 s sowie 1,311/2,582 s. Das sind Einzelmessungen aus dem lokalen Runner.
+Die Provenienz meldete zweimal `audio_upload`, angefragt `gpt-transcribe`, ohne Fallback und ohne vom STT-Anbieter gemeldete Ausführungsmodell-ID. Die Übersetzungsantwort meldete `gpt-5.6-terra`. Für Daudi wurden 2,913 s STT und 3,014 s Übersetzung gemessen, für Rehema 1,316 s und 2,586 s. Die jeweiligen Serverketten dauerten 5,928 s und 3,902 s. Die Provider-HTTP-Zeiten lagen bei 2,892/3,011 s sowie 1,311/2,582 s. Die früheren lokalen Q7b-Messungen lagen für Daudi bei 2,793/2,299 s und für Rehema bei 2,947/5,102 s. Das sind Einzelmessungen aus unterschiedlichen lokalen Läufen.
 
 Vier OpenAI-Aufrufe wurden abgeschlossen. Der Anbieter meldete bei STT je vier abrechenbare Sekunden und bei der Übersetzung zusammen 414 Eingabe- und 30 Ausgabetokens ohne Cache. Bei 0,0045 USD je STT-Minute und 2,00/12,00 USD je Million Texttokens ergibt sich eine rechnerische Schätzung von **0,001788 USD**. Die lokale Planreserve betrug **0,068 USD** bei einem Limit von **0,10 USD**. Die Rechnung des Anbieters wurde nicht abgeglichen. [GPT-Transcribe-Preis](https://developers.openai.com/api/docs/models/gpt-transcribe#pricing) · [Terra-Preise](https://developers.openai.com/api/docs/models/gpt-5.6-terra#pricing)
 
@@ -34,6 +36,8 @@ Der serverseitige Wert `TRANSLATOR_STT_PREVIEW_PROFILE=gpt-transcribe-upload-sw`
 Das ältere Q3c-Profil `gpt-transcribe-upload` bleibt für gezielte Vergleiche verfügbar. Realtime-STT, Sprachhinweise der Bestandsmodelle, Übersetzung, Azure TTS, Session-/Kontogrenzen und Abbruchverhalten bleiben bestehen. Die Auswahl ist kein Clientparameter. Zum Rückbau den branchspezifischen Q7c-Wert entfernen und ausschließlich die geschützte Branch-Preview neu bauen.
 
 Die vollständige Vitest-Suite bestand mit 1.485 Tests. TypeScript, ESLint für die geänderten Dateien und die Diff-Prüfung bestanden. Die neuen Gateway-Tests prüfen explizites Kiswahili, Deutsch, AUTO, fehlende Quellsprache und die Production-Grenze. Sie bestätigen außerdem genau eine Mini-Alternative, die Modellprovenienz und den Abbruch ohne weitere Anfrage. Die HTTP-Tests prüfen die validierte Quellsprache nach der Anmeldung. Die vorhandene Browser-Suite bestand mit 12/12 Fällen in Chromium und WebKit und deckt Kontowechsel, Aufnahmeabbruch und geschützte Diagnoseevidenz mit gemockten Providern ab.
+
+Commit `da9b547` ist auf dem Feature-Branch veröffentlicht. Vercel meldet Deployment `dpl_2TXbCXuwPgF7WVznne8ChU1hc2JJ` als Ready. Der branchspezifische Q7c-Wert wurde über die Vercel-API bestätigt. Anonyme Aufrufe wurden sowohl am Branch-Alias als auch an der festen URL zur Vercel-Anmeldung umgeleitet. Der angemeldete WebKit-Aufruf des gehosteten Übersetzers erreichte HTTP 200. Bei gehostetem Chromium blieb der automatisierte Weg nach Timeouts beim Zugang und beim Login-Redirect unbestätigt. Der lokale Chromium-Regressionstest war erfolgreich. Während der gehosteten Zugangsprüfung waren Provider-POSTs gesperrt. Production blieb auf `eeece0c`. [Festes Q7c-Deployment](https://swahili-flashcards-4bamfg1l6-chriscross-projects-79715c15.vercel.app/translator)
 
 ## Einordnung der Q7b-Latenz
 
