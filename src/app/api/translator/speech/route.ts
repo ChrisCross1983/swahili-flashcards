@@ -192,6 +192,7 @@ export async function POST(request: Request) {
     if (providerStartedMono === null || providerStartedAt === null) {
       throw new Error("Speech gateway did not report request start");
     }
+    const providerResponseReadyMono = performance.now();
     const upstreamHeadersAt = new Date().toISOString();
     const preOpenAiMs = providerStartedMono - requestReceivedMono;
     const ttsStageDurations = {
@@ -272,6 +273,11 @@ export async function POST(request: Request) {
       status: "streaming",
     });
     const synthesis = JSON.parse(upstream.headers.get("X-Synthesis-Metadata") ?? "{}");
+    const azureProviderResponseReadyMs = synthesis.ttsProviderResponseReadyMs;
+    const providerResponseReadyMs = isAzure && typeof azureProviderResponseReadyMs === "number" &&
+      Number.isFinite(azureProviderResponseReadyMs) && azureProviderResponseReadyMs >= 0
+      ? azureProviderResponseReadyMs
+      : Math.round(providerResponseReadyMono - providerStartedMono);
     const reader = upstream.body!.getReader();
     let firstByteSeen = false;
     const stream = new ReadableStream<Uint8Array>({
@@ -329,6 +335,9 @@ export async function POST(request: Request) {
       ttsProviderRequestStartedAt: providerStartedAt,
       ttsOpenAiResponseHeadersAt: isAzure ? null : upstreamHeadersAt,
       ttsServerPreOpenAiMs: isAzure ? null : Math.round(preOpenAiMs),
+      ttsServerPreProviderMs: Math.round(preOpenAiMs),
+      ttsProviderResponseReadyMs: providerResponseReadyMs,
+      ttsServerResponseReadyMs: Math.round(performance.now() - requestReceivedMono),
       ...preOpenAiDiagnostics,
     };
     const serverTiming = serverTimingHeader({

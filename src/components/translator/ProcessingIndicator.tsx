@@ -3,10 +3,11 @@
 import { useEffect, useState } from "react";
 import { SHARED_CONVERSATION_LABELS } from "@/lib/translator/sharedConversationLabels";
 
-export type TranslatorProcessingStage = "recognition" | "translation" | "audio";
+export type TranslatorProcessingStage = "recognition" | "recognitionTranslation" | "translation" | "audio";
 
 const LABELS = {
   recognition: SHARED_CONVERSATION_LABELS.recognizing,
+  recognitionTranslation: { de: "Sprache wird erkannt und übersetzt …", sw: "Inatambua na kutafsiri …" },
   translation: SHARED_CONVERSATION_LABELS.translating,
   audio: SHARED_CONVERSATION_LABELS.preparingAudio,
 } as const;

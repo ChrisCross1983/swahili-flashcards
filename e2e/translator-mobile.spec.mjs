@@ -408,6 +408,9 @@ test("translator controls fit at mobile and desktop widths", async ({ page }, te
     await page.setViewportSize({ width: 320, height: 800 });
     await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(await page.locator(".translator-speaker-language").evaluateAll((labels) =>
+      labels.every((label) => label.getBoundingClientRect().width > 0 && label.scrollWidth <= label.clientWidth),
+    )).toBe(true);
     await page.screenshot({ path: testInfo.outputPath("speaker-large-text.png") });
     await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
     await page.setViewportSize({ width: 390, height: 844 });
@@ -603,7 +606,7 @@ test("discard during microphone setup and capture permits immediate restart", as
   });
 });
 
-test("discard during translation ignores late success and retains other Pending Audio", async ({ page }) => {
+test("discard during translation ignores late success and retains other Pending Audio", async ({ page }, testInfo) => {
   await login(page);
   await installMediaMocks(page);
   const { speechRequests, translationRequests, releaseDelayedResponse } = await mockTranslatorApis(page, {
@@ -616,6 +619,7 @@ test("discard during translation ignores late success and retains other Pending 
   await recordAndTranslate(page);
   const retryButton = page.getByRole("button", { name: "Erneut übersetzen" });
   await expect(retryButton).toHaveCount(1);
+  if (dualSpeaker) await page.screenshot({ path: testInfo.outputPath("speaker-error-retry.png") });
   const [olderRecording] = await readPendingAudioRows(page);
   expect(translationRequests).toHaveLength(1);
   expect(olderRecording).toMatchObject({
@@ -631,6 +635,10 @@ test("discard during translation ignores late success and retains other Pending 
   await page.getByRole("switch", { name: "Übersetzung automatisch vorlesen" }).click();
   await recordAndTranslate(page);
   await expect.poll(() => page.evaluate(() => window.testTranslationUploads.length)).toBe(2);
+  if (dualSpeaker) {
+    await expect(page.getByText("Sprache wird erkannt und übersetzt …")).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("speaker-processing.png") });
+  }
 
   const recordingsDuringTranslation = await readPendingAudioRows(page);
   expect(recordingsDuringTranslation).toHaveLength(2);

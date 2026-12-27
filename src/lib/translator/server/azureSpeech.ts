@@ -31,14 +31,17 @@ export function createAzureSpeechGateway(options: {
         options.onSpeechRequestStarted();
         const result = await synthesizeAzure({ key, ssml, signal: active, maxBytes: 4_200_000 });
         active.throwIfAborted();
+        const encodingStarted = performance.now();
         const audio = wav(result.pcm, 4_200_000);
+        const encodingMs = Math.round(performance.now() - encodingStarted);
         return new Response(audio, { headers: {
           "Content-Type": "audio/wav",
           "X-Synthesis-Metadata": JSON.stringify({
             ttsProvider: "azure", ttsRequestedModel: options.model, ttsReportedModel: null,
             ttsVoice: options.voice, ttsSpeed: speed, ttsFormat: azureFormat,
             ttsAudioDurationMs: result.pcm.length / 48, ttsGenerationMs: Math.round(performance.now() - started),
-            ttsProviderTimeToFirstByteMs: Math.round(result.firstAudioMs),
+            ttsProviderTimeToFirstByteMs: Math.round(result.firstAudioMs), ttsProviderResponseReadyMs: result.providerResponseReadyMs,
+            ttsAudioEncodingMs: encodingMs,
             ttsUsage: { estimatedInputCharacters: [...text].length },
           }),
         } });

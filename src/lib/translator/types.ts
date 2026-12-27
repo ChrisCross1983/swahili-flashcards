@@ -44,6 +44,19 @@ export type TranslationDiagnostics = {
   transcriptionFallbackUsed: boolean;
   detectedLanguage: TranslationLanguage | null;
   providerDetectedLanguages?: string[];
+  audioFinalizationMs?: number;
+  translationClientHeadersMs?: number;
+  translationClientDownloadMs?: number;
+  pendingAudioPersistenceMs?: number;
+  ttsServerPreProviderMs?: number;
+  ttsProviderResponseReadyMs?: number;
+  ttsServerResponseReadyMs?: number;
+  ttsClientHeadersMs?: number;
+  ttsClientFirstByteMs?: number;
+  ttsClientUnattributedHeadersMs?: number;
+  ttsAudioEncodingMs?: number;
+  /** Snapshot of the original automatic playback, independent of subsequent replay. */
+  initialAutoplayDiagnostics?: Partial<TranslationDiagnostics>;
   recordButtonClickedAt?: string;
   getUserMediaStartedAt?: string;
   getUserMediaReadyAt?: string;

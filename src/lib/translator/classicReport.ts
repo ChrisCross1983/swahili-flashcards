@@ -61,8 +61,8 @@ import {
 } from "@/lib/translator/recordingStartDiagnostics";
 
 const REPORT_VERSION = 5;
-export const CLASSIC_TRANSLATOR_REPORT_REVISION = "5.2.7";
-const PERFORMANCE_OPTIMIZATION_VERSION = "classic-quality-hardening-v5.2.7";
+export const CLASSIC_TRANSLATOR_REPORT_REVISION = "5.2.8";
+const PERFORMANCE_OPTIMIZATION_VERSION = "classic-quality-hardening-v5.2.8";
 const CLASSIC_TTS_MODEL = speechModel;
 const CLASSIC_TRANSLATION_MODEL = "gpt-5.6-terra";
 
@@ -276,6 +276,19 @@ type PerformanceMetric = (typeof PERFORMANCE_METRICS)[number];
 
 export type ClassicTranslatorReportTurn = {
   providerDetectedLanguages?: string[];
+  audioFinalizationMs: number | null;
+  translationClientHeadersMs: number | null;
+  translationClientDownloadMs: number | null;
+  pendingAudioPersistenceMs: number | null;
+  ttsServerPreProviderMs: number | null;
+  ttsProviderResponseReadyMs: number | null;
+  ttsServerResponseReadyMs: number | null;
+  ttsClientHeadersMs: number | null;
+  ttsClientFirstByteMs: number | null;
+  ttsClientUnattributedHeadersMs: number | null;
+  ttsAudioEncodingMs: number | null;
+  initialAutoplayMeasured: boolean;
+  initialAutoplayFromCache: boolean | null;
   turnId: string;
   createdAt: string;
   status: "success" | "failed";
@@ -1052,7 +1065,17 @@ function turnFromValues(input: {
   sttCandidateComparison?: SttCandidateComparison | null;
   sameAudioBenchmark?: SameAudioBenchmarkComparison | null;
 }): ClassicTranslatorReportTurn {
-  const d = input.diagnostics;
+  const initialPlayback = input.diagnostics.initialAutoplayDiagnostics;
+  // The report's turn timings refer to the original automatic attempt. A later
+  // manual generation may contribute its own evidence but cannot fill missing
+  // measurements from that first attempt.
+  const d = initialPlayback ? {
+    ...Object.fromEntries(Object.entries(input.diagnostics).filter(([key]) =>
+      !key.startsWith("tts") && !key.startsWith("playback") && !key.startsWith("stopToPlayback") &&
+      !key.startsWith("stopToTts") && !key.startsWith("translationReadyToTts") &&
+      !key.startsWith("translationVisibleToTts") && !key.startsWith("translationReadyToPlayback"))),
+    ...initialPlayback,
+  } as Partial<TranslationDiagnostics> : input.diagnostics;
   const path = d.transcriptionPath ?? null;
   const text = input.originalText;
   const translated = input.translatedText;
@@ -1121,8 +1144,21 @@ function turnFromValues(input: {
       path === "audio_upload_fallback" || d.transcriptionFallbackUsed === true,
     fallbackReason: d.fallbackReason ?? null,
     translationModel: input.translationModel,
-    ttsModel: input.ttsModel ?? CLASSIC_TTS_MODEL,
-    ttsSpeed: input.ttsSpeed,
+    audioFinalizationMs: finite(d.audioFinalizationMs),
+    translationClientHeadersMs: finite(d.translationClientHeadersMs),
+    translationClientDownloadMs: finite(d.translationClientDownloadMs),
+    pendingAudioPersistenceMs: finite(d.pendingAudioPersistenceMs),
+    ttsServerPreProviderMs: finite(d.ttsServerPreProviderMs),
+    ttsProviderResponseReadyMs: finite(d.ttsProviderResponseReadyMs),
+    ttsServerResponseReadyMs: finite(d.ttsServerResponseReadyMs),
+    ttsClientHeadersMs: finite(d.ttsClientHeadersMs),
+    ttsClientFirstByteMs: finite(d.ttsClientFirstByteMs),
+    ttsClientUnattributedHeadersMs: finite(d.ttsClientUnattributedHeadersMs),
+    ttsAudioEncodingMs: finite(d.ttsAudioEncodingMs),
+    initialAutoplayMeasured: initialPlayback !== undefined,
+    initialAutoplayFromCache: initialPlayback?.ttsPlaybackFromCache ?? null,
+    ttsModel: d.ttsRequestedModel ?? d.ttsModel ?? input.ttsModel ?? CLASSIC_TTS_MODEL,
+    ttsSpeed: initialPlayback?.ttsSpeed ?? input.ttsSpeed,
     connectionId: d.connectionId ?? null,
     realtimeConnectionReadyAtRecordingStart:
       d.realtimeConnectionReadyAtRecordingStart ?? null,
@@ -1629,6 +1665,7 @@ export function buildClassicTranslatorReport(input: {
   userAgent: string;
   platform: string;
   currentMode: TranslationMode;
+  speechModels?: import("./speechSpeed").SpeechModelConfiguration;
   ttsSpeed: number;
   entries: TranslationEntry[];
   failedTurns: ClassicTranslatorFailedTurn[];
@@ -2406,7 +2443,21 @@ export function buildClassicTranslatorReport(input: {
         ? "mixed"
         : (turnModes.values().next().value ?? input.currentMode),
     translationModel: CLASSIC_TRANSLATION_MODEL,
-    ttsModel: CLASSIC_TTS_MODEL,
+    ttsModel: (() => {
+      const models = new Set(successful.map((turn) => turn.speechSynthesis.ttsRequestedModel).filter(Boolean));
+      if (models.size > 1) return "mixed";
+      if (models.size === 1) return [...models][0]!;
+      const configured = input.speechModels;
+      return configured ? configured.de.model === configured.sw.model ? configured.de.model : "mixed" : CLASSIC_TTS_MODEL;
+    })(),
+    ttsProvider: (() => {
+      const providers = new Set(successful.map((turn) => turn.speechSynthesis.ttsProvider).filter(Boolean));
+      return providers.size > 1 ? "mixed" : [...providers][0] ?? null;
+    })(),
+    ttsConfiguredModelDe: input.speechModels?.de.model ?? CLASSIC_TTS_MODEL,
+    ttsConfiguredModelSw: input.speechModels?.sw.model ?? CLASSIC_TTS_MODEL,
+    ttsConfiguredProviderDe: input.speechModels?.de.provider ?? "openai",
+    ttsConfiguredProviderSw: input.speechModels?.sw.provider ?? "openai",
     ttsSpeed: input.ttsSpeed,
     totalTurns: turns.length,
     recordingStartAttempts: recordingStartAttempts.length,
@@ -2662,7 +2713,7 @@ export function buildClassicTranslatorReport(input: {
       unresolvedQualityTurns: unresolvedQualityTurnIds.size,
     },
     reportIntegrity: {
-      schemaVersion: "translator-report-v5.2.7",
+      schemaVersion: "translator-report-v5.2.8",
       reportRevision: CLASSIC_TRANSLATOR_REPORT_REVISION,
       sessionComplete: false,
       persistedSnapshotUsed: input.persistedSnapshotUsed === true,

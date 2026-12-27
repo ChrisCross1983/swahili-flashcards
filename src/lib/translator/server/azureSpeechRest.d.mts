@@ -8,4 +8,4 @@ export const azureVoices: {
 export function azureSpeechSsml(text: string, language: "de" | "sw", voice: string, speed: number): string;
 export function synthesizeAzure(options: {
   key: string; ssml: string; signal: AbortSignal; maxBytes?: number;
-}, fetcher?: typeof fetch): Promise<{ pcm: Buffer; firstAudioMs: number; reportedModel: null; usage: null }>;
+}, fetcher?: typeof fetch): Promise<{ pcm: Buffer; firstAudioMs: number; providerResponseReadyMs: number; reportedModel: null; usage: null }>;

@@ -82,7 +82,8 @@
 
   .translator-speaker-language {
     max-width: 100%;
-    overflow-wrap: anywhere;
+    overflow-wrap: normal;
+    white-space: nowrap;
   }
 
   .translator-speaker-button:focus-visible {

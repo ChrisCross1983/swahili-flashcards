@@ -37,7 +37,8 @@ export async function synthesizeAzure({ key, ssml, signal, maxBytes = byteLimit 
       chunks.push(value);
     }
     if (!total || total % 2) throw new ComparisonError("local_or_transport_error", { phase: "azure_pcm" });
-    return { pcm: Buffer.concat(chunks, total), firstAudioMs, reportedModel: null, usage: null };
+    const providerResponseReadyMs = Math.round(performance.now() - start);
+    return { pcm: Buffer.concat(chunks, total), firstAudioMs, providerResponseReadyMs, reportedModel: null, usage: null };
   } finally {
     await reader.cancel().catch(() => {});
     reader.releaseLock();

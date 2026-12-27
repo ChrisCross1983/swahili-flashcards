@@ -209,15 +209,16 @@ function DiscardRecordingButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-export default function TranslatorView({ initialFeedbackOwnerId, speechProfiles, dualSpeaker = false }: {
+export default function TranslatorView({ initialFeedbackOwnerId, speechProfiles, speechModels, dualSpeaker = false }: {
   initialFeedbackOwnerId: string;
   dualSpeaker?: boolean;
   speechProfiles?: import("@/lib/translator/speechSpeed").SpeechCacheProfiles;
+  speechModels?: import("@/lib/translator/speechSpeed").SpeechModelConfiguration;
 }) {
   return (
     <TranslatorAccountBoundary initialOwnerId={initialFeedbackOwnerId}>
       {(ownerId, isCurrentOwner) => (
-        <OwnedTranslatorView initialFeedbackOwnerId={ownerId} isCurrentOwner={isCurrentOwner} speechProfiles={speechProfiles} dualSpeaker={dualSpeaker} />
+        <OwnedTranslatorView initialFeedbackOwnerId={ownerId} isCurrentOwner={isCurrentOwner} speechProfiles={speechProfiles} speechModels={speechModels} dualSpeaker={dualSpeaker} />
       )}
     </TranslatorAccountBoundary>
   );
@@ -227,12 +228,14 @@ function OwnedTranslatorView({
   initialFeedbackOwnerId,
   isCurrentOwner,
   speechProfiles,
+  speechModels,
   dualSpeaker = false,
 }: {
   initialFeedbackOwnerId: string;
   isCurrentOwner: () => boolean;
   dualSpeaker?: boolean;
   speechProfiles?: import("@/lib/translator/speechSpeed").SpeechCacheProfiles;
+  speechModels?: import("@/lib/translator/speechSpeed").SpeechModelConfiguration;
 }) {
   const [state, dispatch] = useReducer(translatorReducer, initialTranslatorState);
   const [canDiscardProcessing, setCanDiscardProcessing] = useState(false);
@@ -1465,6 +1468,20 @@ function OwnedTranslatorView({
     automatic: boolean,
   ) {
     if (!isCurrentOwner()) return;
+    const updatePlaybackDiagnostics = (
+      target: TranslationEntry, diagnostics: Partial<TranslationDiagnostics>, phase: string,
+    ) => {
+      // Only the original automatic attempt contributes to turn latency.
+      const snapshot = automatic ? {
+        ...latestDiagnosticsByEntryRef.current.get(target.id)?.initialAutoplayDiagnostics,
+        ...diagnostics,
+      } : undefined;
+      updateEntryDiagnostics(target, {
+        ...diagnostics,
+        ...(snapshot ? { initialAutoplayDiagnostics: snapshot } : {}),
+      }, phase);
+    };
+
     const decisionAt = new Date().toISOString();
     if (automatic) {
       if (!ttsAttemptRegistryRef.current.claimAutoplay(entry.id)) {
@@ -1476,7 +1493,7 @@ function OwnedTranslatorView({
     }
     if (playbackInFlightRef.current) {
       if (automatic) ttsAttemptRegistryRef.current.releaseAutoplay(entry.id);
-      updateEntryDiagnostics(entry, {
+      updatePlaybackDiagnostics(entry, {
         ttsDecisionAt: decisionAt,
         ttsRequested: false,
         ttsRequestReason: "none",
@@ -1511,7 +1528,7 @@ function OwnedTranslatorView({
     let segmentedUsed = false;
     setPlaybackReady(false);
     setSpeechFeedback(null);
-    updateEntryDiagnostics(entry, {
+    updatePlaybackDiagnostics(entry, {
       ttsDecisionAt: decisionAt,
       ttsRequested: true,
       ttsRequestReason: automatic ? "autoplay" : "manual_play",
@@ -1546,7 +1563,7 @@ function OwnedTranslatorView({
         automatic,
         (diagnostics) => {
           speechReady = true;
-          updateEntryDiagnostics(
+          updatePlaybackDiagnostics(
             entry,
             {
               ...diagnostics,
@@ -1560,9 +1577,9 @@ function OwnedTranslatorView({
         },
         () => {
           speechRequestStarted = true;
-          const performance = turnPerformanceByEntryRef.current.get(entry.id);
+          const performance = automatic ? turnPerformanceByEntryRef.current.get(entry.id) : undefined;
           performance?.markTtsRequestStarted();
-          updateEntryDiagnostics(entry, {
+          updatePlaybackDiagnostics(entry, {
             ...(performance?.getDiagnostics() ?? {}),
             ttsGenerationOutcome: "request_started",
             ttsOutcome: "request_started",
@@ -1570,8 +1587,8 @@ function OwnedTranslatorView({
         },
         () => {
           speechReady = true;
-          const performance = turnPerformanceByEntryRef.current.get(entry.id);
-          updateEntryDiagnostics(
+          const performance = automatic ? turnPerformanceByEntryRef.current.get(entry.id) : undefined;
+          updatePlaybackDiagnostics(
             entry,
             {
               ...(performance?.markTtsReady() ?? {}),
@@ -1586,8 +1603,8 @@ function OwnedTranslatorView({
             playbackStarted = true;
             setPlaybackReady(true);
             dispatch({ type: "PLAYBACK_STARTED" });
-            const performance = turnPerformanceByEntryRef.current.get(entry.id);
-            updateEntryDiagnostics(
+            const performance = automatic ? turnPerformanceByEntryRef.current.get(entry.id) : undefined;
+            updatePlaybackDiagnostics(
               entry,
               {
                 ...(performance?.markPlaybackStarted() ?? {}),
@@ -1601,9 +1618,9 @@ function OwnedTranslatorView({
           }
         },
         (position) => {
-          const performance = turnPerformanceByEntryRef.current.get(entry.id);
+          const performance = automatic ? turnPerformanceByEntryRef.current.get(entry.id) : undefined;
           if (mountedRef.current && playbackRunIdRef.current === runId) {
-            updateEntryDiagnostics(
+            updatePlaybackDiagnostics(
               entry,
               {
                 ...(performance?.markPlaybackCompleted() ?? {}),
@@ -1617,7 +1634,7 @@ function OwnedTranslatorView({
           }
         },
         (diagnostics) => {
-          updateEntryDiagnostics(
+          updatePlaybackDiagnostics(
             entry,
             {
               ...diagnostics,
@@ -1629,14 +1646,14 @@ function OwnedTranslatorView({
           );
         },
         () => {
-          turnPerformanceByEntryRef.current
+          if (automatic) turnPerformanceByEntryRef.current
             .get(entry.id)
             ?.markTtsAudioPreparationStarted();
         },
         () => {
-          const performance = turnPerformanceByEntryRef.current.get(entry.id);
+          const performance = automatic ? turnPerformanceByEntryRef.current.get(entry.id) : undefined;
           if (performance) {
-            updateEntryDiagnostics(
+            updatePlaybackDiagnostics(
               entry,
               performance.markTtsAudioPreparationCompleted(),
               "firstPlayableAudio",
@@ -1644,16 +1661,16 @@ function OwnedTranslatorView({
           }
         },
         () => {
-          const performance = turnPerformanceByEntryRef.current.get(entry.id);
+          const performance = automatic ? turnPerformanceByEntryRef.current.get(entry.id) : undefined;
           performance?.markPlayRequested();
-          updateEntryDiagnostics(entry, {
+          updatePlaybackDiagnostics(entry, {
             ...(performance?.getDiagnostics() ?? {}),
             ttsPlaybackRequestedAt: new Date().toISOString(),
           }, "ttsPlaybackRequested");
         },
         (identity) => {
           if (mountedRef.current && playbackRunIdRef.current === runId) {
-            updateEntryDiagnostics(entry, {
+            updatePlaybackDiagnostics(entry, {
               ttsGenerationId: identity.generationId,
               ttsPlaybackAttemptId: identity.playbackAttemptId,
               ttsPlaybackFromCache: identity.fromCache,
@@ -1662,7 +1679,7 @@ function OwnedTranslatorView({
         },
         (position) => {
           if (mountedRef.current && playbackRunIdRef.current === runId) {
-            updateEntryDiagnostics(entry, {
+            updatePlaybackDiagnostics(entry, {
               ttsPlaybackInterruptedAt: new Date().toISOString(),
               ttsPlaybackOutcome: "interrupted",
               ttsPlaybackCurrentTimeAtInterrupt: position.currentTime,
@@ -1673,7 +1690,7 @@ function OwnedTranslatorView({
         (diagnostics) => {
           if (diagnostics.segmentedTtsUsed === true) segmentedUsed = true;
           if (mountedRef.current && playbackRunIdRef.current === runId) {
-            updateEntryDiagnostics(entry, diagnostics, "segmentedTtsDiagnostics");
+            updatePlaybackDiagnostics(entry, diagnostics, "segmentedTtsDiagnostics");
           }
         },
         evidenceObserver,
@@ -1691,7 +1708,7 @@ function OwnedTranslatorView({
       const isCurrentRun = playbackRunIdRef.current === runId;
       if (isSpeechAbortError(error)) {
         if (mountedRef.current) {
-          updateEntryDiagnostics(entry, {
+          updatePlaybackDiagnostics(entry, {
             ttsGenerationOutcome: playbackStarted ? (speechReady ? "success" : "aborted") : isCurrentRun ? "aborted" : "stale_result",
             ttsOutcome: playbackStarted ? (speechReady ? "success" : "aborted") : isCurrentRun ? "aborted" : "stale_result",
             ttsSkipReason: playbackStarted ? null : isCurrentRun ? "playback_aborted" : "stale_playback_result",
@@ -1701,7 +1718,7 @@ function OwnedTranslatorView({
         const failure = getTranslatorSpeechFailure(error, automatic, speechReady);
         setSpeechFeedback(failure);
         if (failure.kind === "autoplay-blocked") {
-          updateEntryDiagnostics(
+          updatePlaybackDiagnostics(
             entry,
             {
               autoplayBlocked: true,
@@ -1714,7 +1731,7 @@ function OwnedTranslatorView({
           );
         } else {
           const generationFailed = !speechReady && !playbackStarted;
-          updateEntryDiagnostics(entry, {
+          updatePlaybackDiagnostics(entry, {
             ttsGenerationOutcome: !speechReady ? "request_failed" : "success",
             ttsPlaybackOutcome: generationFailed ? "not_attempted" : "failed",
             ttsOutcome: !speechReady ? "request_failed" : "playback_failed",
@@ -1907,10 +1924,14 @@ function OwnedTranslatorView({
     setCanDiscardProcessing(!retryRecording);
     dispatch({ type: retryRecording ? "RETRY_PENDING_AUDIO" : "STOP_AND_TRANSLATE" });
     setProcessingPhase("recognition");
+    const audioFinalizationStarted = performance.now();
     const audioBlobResult = retryRecording
       ? Promise.resolve({ ok: true as const, audioBlob: retryRecording.blob })
       : stopRecording().then(
-          (audioBlob) => ({ ok: true as const, audioBlob }),
+          (audioBlob) => {
+            turnPerformance.setCaptureDiagnostics({ audioFinalizationMs: Math.round(performance.now() - audioFinalizationStarted) });
+            return { ok: true as const, audioBlob };
+          },
           (error: unknown) => ({ ok: false as const, error }),
         );
     let pendingRecording = retryRecording ?? null;
@@ -1949,6 +1970,7 @@ function OwnedTranslatorView({
             retryAttempt: 0,
             lastErrorCode: null,
           };
+          const persistenceStarted = performance.now();
           try {
             const write = pendingAudioStoreRef.current?.save(candidate);
             pendingRecordingWriteRef.current = write;
@@ -1964,6 +1986,8 @@ function OwnedTranslatorView({
             // Keep the blob in memory as a last resort; a storage failure must not discard it.
             pendingRecording = { ...candidate, updatedAt: now };
             pendingAudioPersistedByTurnRef.current.set(activeTurnId, false);
+          } finally {
+            turnPerformance.setCaptureDiagnostics({ pendingAudioPersistenceMs: Math.round(performance.now() - persistenceStarted) });
           }
         }
       }
@@ -2085,7 +2109,7 @@ function OwnedTranslatorView({
           turnPerformance.setCaptureDiagnostics(captureDiagnostics);
         }
       }
-      setProcessingPhase("translation");
+      setProcessingPhase(usedAudioFallback ? "recognitionTranslation" : "translation");
       turnPerformance.markTranslationRequestStarted();
       const translationCorrelationId = pendingRecording?.correlationId ??
         (activeTurnIdRef.current ? `translation-${activeTurnIdRef.current}` : undefined);
@@ -2996,6 +3020,7 @@ function OwnedTranslatorView({
         userAgent: navigator.userAgent,
         platform: navigator.platform,
         currentMode: state.mode,
+        speechModels,
         ttsSpeed: speechSpeed,
         entries: state.entries,
         failedTurns: failedReportTurns,
@@ -3317,7 +3342,7 @@ function OwnedTranslatorView({
   function speakerButtons() {
     return (
       <div className="mt-4 w-full space-y-2">
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,6.5rem),1fr))] gap-2">
           {(["de-to-sw", "sw-to-de"] as const).map((mode) => (
             <button key={mode} type="button"
               className={`btn translator-speaker-button translator-speaker-${mode === "de-to-sw" ? "de" : "sw"} min-h-36 min-w-0 flex-col gap-2 px-2 touch-manipulation`}
@@ -3331,7 +3356,7 @@ function OwnedTranslatorView({
                   <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8" />
                 </svg>
               </span>
-              <span className="translator-speaker-language text-lg font-bold leading-tight">{mode === "de-to-sw" ? "Deutsch" : "Kiswahili"}</span>
+              <span className="translator-speaker-language text-base font-bold leading-tight sm:text-lg">{mode === "de-to-sw" ? "Deutsch" : "Kiswahili"}</span>
               <span className="text-base leading-tight" lang={mode === "de-to-sw" ? "de" : "sw"}>{mode === "de-to-sw" ? "Sprechen" : "Ongea"}</span>
             </button>
           ))}
@@ -3349,9 +3374,9 @@ function OwnedTranslatorView({
   return (
     <main className="min-h-screen bg-base px-4 pb-[max(5rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] sm:p-6">
       <div className="mx-auto flex w-full max-w-xl flex-col">
-        <header className="flex items-start justify-between gap-4">
-          <div>
-            <h1 className="text-3xl font-semibold text-primary">Übersetzer</h1>
+        <header className={`flex items-start justify-between gap-4 ${dualSpeaker ? "flex-col sm:flex-row" : ""}`}>
+          <div className={dualSpeaker ? "min-w-0 flex-1" : ""}>
+            <h1 className={`${dualSpeaker ? "text-2xl sm:text-3xl break-words" : "text-3xl"} font-semibold text-primary`}>Übersetzer</h1>
             <p className="mt-1 text-sm text-muted">Deutsch ↔ Kiswahili</p>
           </div>
           <Link className="btn btn-ghost min-h-11 shrink-0" href="/">
@@ -3631,8 +3656,8 @@ function OwnedTranslatorView({
         ) : null}
 
         <section className="mt-4 border-y border-soft py-4" aria-label="Sprachausgabe">
-          <div className="flex items-center justify-between gap-4">
-            <label className="text-sm font-medium text-primary" htmlFor="translator-auto-play">
+          <div className={`flex items-center justify-between gap-4 ${dualSpeaker ? "flex-wrap" : ""}`}>
+            <label className={`text-sm font-medium text-primary ${dualSpeaker ? "min-w-0 flex-1 break-words" : ""}`} htmlFor="translator-auto-play">
               Übersetzung automatisch vorlesen
             </label>
             <button
@@ -3659,8 +3684,8 @@ function OwnedTranslatorView({
           </div>
 
           <div className="mt-3 border-t border-soft pt-3">
-            <div className="flex items-center justify-between gap-3 text-sm">
-              <SpeechVoiceSelect useSlots={!!speechProfiles} voice={voice} onChange={setVoice} disabled={controlsLocked} />
+            <div className={`flex items-center justify-between gap-3 text-sm ${dualSpeaker ? "flex-wrap" : ""}`}>
+              <SpeechVoiceSelect useSlots={!!speechProfiles} voice={voice} onChange={setVoice} disabled={controlsLocked} responsive={dualSpeaker} />
               <label className="font-medium text-primary" htmlFor="translator-speech-speed">
                 Sprechtempo
               </label>

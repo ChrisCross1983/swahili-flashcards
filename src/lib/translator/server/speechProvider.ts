@@ -28,3 +28,8 @@ export function speechCacheProfiles() {
   if (de.provider === "openai" && sw.provider === "openai") return undefined;
   return { de: de.cacheProfile, sw: sw.cacheProfile };
 }
+
+export function speechModelConfiguration(): import("../speechSpeed").SpeechModelConfiguration {
+  const de = speechRouteProfile("de"), sw = speechRouteProfile("sw");
+  return { de: { provider: de.provider, model: de.model }, sw: { provider: sw.provider, model: sw.model } };
+}

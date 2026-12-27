@@ -53,6 +53,24 @@ describe("translator speech client", () => {
     );
   });
 
+  it("uses complete buffered Azure timing without a duplicate authenticated diagnostics request", async () => {
+    const fetcher = vi.fn(async () => new Response(Uint8Array.of(1, 2, 3, 4), {
+      headers: { "Content-Type": "audio/wav", "X-Translator-Speech-Model": "azure-speech-standard-neural",
+        "X-Translator-Speech-Timing": JSON.stringify({
+          ttsProvider: "azure", ttsGenerationMs: 600, ttsServerPreProviderMs: 200,
+          ttsProviderResponseReadyMs: 610, ttsServerResponseReadyMs: 820,
+        }) },
+    }));
+    const result = await requestTranslatorSpeech("Habari", "sw", 0.9, { fetcher });
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(result.serverDiagnostics).toBeUndefined();
+    expect(result.diagnostics).toMatchObject({ ttsProvider: "azure", ttsGenerationMs: 600,
+      ttsServerPreProviderMs: 200, ttsProviderResponseReadyMs: 610, ttsServerResponseReadyMs: 820,
+      ttsClientHeadersMs: expect.any(Number), ttsClientFirstByteMs: expect.any(Number),
+      ttsClientDownloadTotalMs: expect.any(Number) });
+    expect(Array.from(new Uint8Array(await result.audio.arrayBuffer()))).toEqual([1, 2, 3, 4]);
+  });
+
   it("preserves ordered stream bytes and content type in the playback blob", async () => {
     const chunks = [
       new Uint8Array([99, 1, 2, 99]).subarray(1, 3),

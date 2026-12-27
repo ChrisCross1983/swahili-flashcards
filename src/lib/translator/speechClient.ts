@@ -29,6 +29,13 @@ export type TranslatorSpeechGenerationDiagnostics = {
   ttsParts?: TranslatorSpeechGenerationDiagnostics[];
   ttsProvider?: string;
   ttsProviderTimeToFirstByteMs?: number;
+  ttsServerPreProviderMs?: number;
+  ttsProviderResponseReadyMs?: number;
+  ttsServerResponseReadyMs?: number;
+  ttsClientHeadersMs?: number;
+  ttsClientFirstByteMs?: number;
+  ttsClientUnattributedHeadersMs?: number;
+  ttsAudioEncodingMs?: number;
   ttsReportedModel?: string | null;
   ttsRequestedModel?: string;
   ttsVoice?: string;
@@ -247,6 +254,7 @@ async function requestSpeechPart(text: string, language: TranslationLanguage, sp
   const responseHeadersReceivedMono = performance.now();
   let audio: Blob;
   let firstByteAt: string | null = null;
+  let firstByteMono: number | null = null;
   let streamingFallbackReason: string | undefined;
   try {
     if (!response.body) {
@@ -260,6 +268,7 @@ async function requestSpeechPart(text: string, language: TranslationLanguage, sp
         if (chunk.done) break;
         if (!firstByteAt && chunk.value.byteLength > 0) {
           firstByteAt = new Date().toISOString();
+          firstByteMono = performance.now();
         }
         chunks.push(chunk.value);
       }
@@ -297,7 +306,11 @@ async function requestSpeechPart(text: string, language: TranslationLanguage, sp
   const headerDiagnostics = parseTimingHeader<TranslatorSpeechGenerationDiagnostics>(
     response.headers.get(SPEECH_TIMING_HEADER),
   );
-  const serverDiagnostics = fetcher(
+  // Azure returns a fully generated WAV with provider and server timings in the POST headers.
+  // The client measures download completion itself; the extra authenticated GET is redundant.
+  const bufferedAzure = headerDiagnostics?.ttsProvider === "azure" &&
+    typeof headerDiagnostics.ttsServerResponseReadyMs === "number";
+  const serverDiagnostics = bufferedAzure ? undefined : fetcher(
     `/api/translator/speech?correlationId=${encodeURIComponent(responseCorrelationId)}`,
     { method: "GET", signal: options.signal },
   ).then(async (diagnosticResponse) => {
@@ -323,6 +336,12 @@ async function requestSpeechPart(text: string, language: TranslationLanguage, sp
       ...(firstByteAt ? { ttsClientFirstByteAt: firstByteAt } : {}),
       ttsClientResponseCompletedAt: responseCompletedAt,
       ttsClientDownloadTotalMs,
+      ttsClientHeadersMs: Math.round(responseHeadersReceivedMono - requestStartedAt),
+      ...(firstByteMono === null ? {} : { ttsClientFirstByteMs: Math.round(firstByteMono - requestStartedAt) }),
+      ...(typeof headerDiagnostics?.ttsServerResponseReadyMs === "number" &&
+        responseHeadersReceivedMono - requestStartedAt >= headerDiagnostics.ttsServerResponseReadyMs ? {
+          ttsClientUnattributedHeadersMs: Math.round(responseHeadersReceivedMono - requestStartedAt - headerDiagnostics.ttsServerResponseReadyMs),
+        } : {}),
       ttsStreamingUsed: streamingFallbackReason === undefined,
       ttsInputTextLength: text.length,
       ttsAudioByteLength: audio.size,

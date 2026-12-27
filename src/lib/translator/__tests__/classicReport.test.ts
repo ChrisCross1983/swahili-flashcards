@@ -340,6 +340,31 @@ describe("classic translator QA report", () => {
     vi.useRealTimers();
   });
 
+  it("reports the real Azure profile and preserves original turn latency after manual playback", () => {
+    const turn = entry("azure-initial", "audio_upload_fallback");
+    Object.assign(turn.diagnostics!, {
+      autoplayEnabled: true, ttsGenerationMs: 25, ttsRequestMs: 30,
+      stopToPlaybackStartedMs: 9000, ttsPlaybackFromCache: true, ttsSpeed: 1.1,
+      initialAutoplayDiagnostics: {
+        ttsModel: "azure-speech-standard-neural", ttsRequestedModel: "azure-speech-standard-neural",
+        ttsProvider: "azure", ttsVoice: "sw-TZ-DaudiNeural", ttsSpeed: 0.9,
+        ttsGenerationMs: 760, ttsRequestMs: 2600, stopToPlaybackStartedMs: 6800,
+        ttsPlaybackFromCache: false, ttsServerPreProviderMs: 200,
+      },
+    });
+    const report = buildClassicTranslatorReport({
+      startedAt: new Date(0).toISOString(), userAgent: "test", platform: "test",
+      currentMode: "de-to-sw", ttsSpeed: 1.1, entries: [turn], failedTurns: [],
+      speechModels: { de: { provider: "azure", model: "azure-speech-standard-neural" },
+        sw: { provider: "azure", model: "azure-speech-standard-neural" } },
+    });
+    expect(report).toMatchObject({ ttsModel: "azure-speech-standard-neural", ttsProvider: "azure",
+      ttsConfiguredModelDe: "azure-speech-standard-neural", medianUserPerceivedPostStopLatencyMs: 6800 });
+    expect(report.turns[0]).toMatchObject({ ttsGenerationMs: 760, ttsRequestMs: 2600,
+      stopToPlaybackStartedMs: 6800, ttsSpeed: 0.9, initialAutoplayFromCache: false,
+      ttsServerPreProviderMs: 200, initialAutoplayMeasured: true });
+  });
+
   it("reports quality suspicion separately from technically successful unreviewed translation", () => {
     const turn = entry("turn-suspect", "realtime");
     const quality = analyzeTranscriptAnomaly({
@@ -482,8 +507,8 @@ describe("classic translator QA report", () => {
 
     expect(report).toMatchObject({
       reportVersion: 5,
-      reportRevision: "5.2.7",
-      performanceOptimizationVersion: "classic-quality-hardening-v5.2.7",
+      reportRevision: "5.2.8",
+      performanceOptimizationVersion: "classic-quality-hardening-v5.2.8",
       preOpenAiOptimizationEnabled: true,
       translationPreOpenAiOptimized: true,
       ttsPreOpenAiOptimized: true,
@@ -869,7 +894,7 @@ describe("classic translator QA report", () => {
     expect(report).toMatchObject({
       reportVersion: 5, appVersion: "1.2.3", buildVersion: "99",
       diagnosticsSharingEnabled: true, speechSampleSharingEnabled: false,
-      reportRevision: "5.2.7", failureCount: 0, failuresByCategory: {},
+      reportRevision: "5.2.8", failureCount: 0, failuresByCategory: {},
       degradationCount: 1, expectedFallbackCount: 0,
       recoveryAttempts: 1, successfulRecoveries: 1,
       sttCorrectionCount: 1, speechQualitySampleCount: 1,
@@ -1104,7 +1129,7 @@ describe("classic translator QA report", () => {
       primary: { transcript: null }, rescue: { transcript: null },
     });
     expect(report.reportIntegrity).toMatchObject({
-      schemaVersion: "translator-report-v5.2.7", reportRevision: "5.2.7",
+      schemaVersion: "translator-report-v5.2.8", reportRevision: "5.2.8",
     });
   });
 

@@ -19,6 +19,8 @@ type ClientPerformanceDiagnostics = Pick<
   | "realtimeSetupMs"
   | "recordingStoppedAt"
   | "recordingDurationMs"
+  | "audioFinalizationMs"
+  | "pendingAudioPersistenceMs"
   | "firstTranscriptDeltaAt"
   | "transcriptFinalAt"
   | "stopToTranscriptFinalMs"

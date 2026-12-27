@@ -15,6 +15,8 @@ export function isValidSpeechSpeed(value: unknown): value is number {
   );
 }
 
+export type SpeechModelConfiguration = Readonly<Record<"de" | "sw", { provider: string; model: string }>>;
+
 export type SpeechCacheProfiles = Readonly<Record<"de" | "sw", string>>;
 
 export function getSpeechCacheKey(entry: Pick<TranslationEntry, "id" | "translatedText" | "targetLanguage">, speed: number, voice: SpeechVoice = "alloy", profiles?: SpeechCacheProfiles) {

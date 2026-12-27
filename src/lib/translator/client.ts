@@ -221,9 +221,12 @@ async function readTranslationResponse(
   response: Response,
   direction: TranslationRequestDirection,
   requestStartedAt: string,
+  requestStartedMono: number,
   correlationId: string,
   onResponseCompleted?: (now: number) => void,
 ) {
+  const headersReceivedMono = performance.now();
+  let responseCompletedMono = headersReceivedMono;
   let firstByteAt: string | null = null;
   let responseCompletedAt: string;
   let text: string;
@@ -246,7 +249,8 @@ async function readTranslationResponse(
       text = output;
     }
     responseCompletedAt = new Date().toISOString();
-    onResponseCompleted?.(performance.now());
+    responseCompletedMono = performance.now();
+    onResponseCompleted?.(responseCompletedMono);
   } catch (error) {
     if (
       error &&
@@ -334,6 +338,8 @@ async function readTranslationResponse(
         response.headers.get(TRANSLATION_TIMING_HEADER),
       ),
       translationClientRequestStartedAt: requestStartedAt,
+      translationClientHeadersMs: Math.round(headersReceivedMono - requestStartedMono),
+      translationClientDownloadMs: Math.round(responseCompletedMono - headersReceivedMono),
       ...(firstByteAt
         ? { translationClientResponseFirstByteAt: firstByteAt }
         : {}),
@@ -370,6 +376,7 @@ export async function requestAudioTranslation(
   direction: TranslationRequestDirection,
   options: RequestOptions = {},
 ): Promise<TranslationResult> {
+  const requestStartedMono = performance.now();
   const requestStartedAt = new Date().toISOString();
   const correlationId = options.correlationId ?? createCorrelationId("translation");
   const validation = isUsableRecordedAudio(
@@ -440,6 +447,7 @@ export async function requestAudioTranslation(
     response,
     direction,
     requestStartedAt,
+    requestStartedMono,
     correlationId,
     options.onResponseCompleted,
   );
@@ -508,6 +516,7 @@ export async function requestTextTranslation(
   transcriptionMs: number,
   options: RequestOptions = {},
 ): Promise<TranslationResult> {
+  const requestStartedMono = performance.now();
   const requestStartedAt = new Date().toISOString();
   const correlationId = options.correlationId ?? createCorrelationId("translation");
   let response: Response;
@@ -550,6 +559,7 @@ export async function requestTextTranslation(
     response,
     direction,
     requestStartedAt,
+    requestStartedMono,
     correlationId,
     options.onResponseCompleted,
   );

@@ -264,7 +264,9 @@ describe("Azure Speech preview routing", () => {
     expect(timing).not.toContain(key);
     expect(timing).not.toContain(text);
     expect(JSON.parse(timing)).toMatchObject({ ttsProvider: "azure", ttsVoice: "sw-TZ-RehemaNeural", ttsReportedModel: null,
-      ttsProviderTimeToFirstByteMs: expect.any(Number), ttsUsage: { estimatedInputCharacters: text.length }, ttsOpenAiRequestStartedAt: null });
+      ttsProviderTimeToFirstByteMs: expect.any(Number), ttsAudioEncodingMs: expect.any(Number),
+      ttsServerPreProviderMs: expect.any(Number), ttsProviderResponseReadyMs: expect.any(Number),
+      ttsServerResponseReadyMs: expect.any(Number), ttsUsage: { estimatedInputCharacters: text.length }, ttsOpenAiRequestStartedAt: null });
     expect((await post({ text: "Deutsch", language: "de" })).status).toBe(200);
     expect(createSpeechGatewayMock).toHaveBeenCalledOnce();
     expect(upstream).toHaveBeenCalledOnce();
