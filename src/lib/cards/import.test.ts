@@ -40,15 +40,11 @@ describe("import helpers", () => {
         expect(parsed.invalidRows.length).toBeGreaterThanOrEqual(2);
     });
 
-    it("auto-detects direction for both Hund=mbwa and mbwa=Hund", () => {
-        const parsed = parseImportText(["Hund = mbwa", "mbwa = Hund"].join("\n"));
+    it("requires confirmation for contradictory orientations of the same pair", () => {
+        const parsed = parseImportText("Hund = mbwa\nmbwa = Hund");
         const result = classifyImportRows(parsed.validRows, [], "AUTO");
-
-        expect(result.newRows).toHaveLength(1);
-        expect(result.newRows[0].german).toBe("Hund");
-        expect(result.newRows[0].swahili).toBe("mbwa");
-        expect(result.invalidRows).toHaveLength(1);
-        expect(result.invalidRows[0].reason).toBe("Dieses Wortpaar ist in deiner Importliste bereits enthalten.");
+        expect(result.newRows).toHaveLength(0);
+        expect(result.ambiguousRows).toHaveLength(2);
     });
 
     it("resolves clean forward pairs confidently in auto mode", () => {
@@ -104,17 +100,13 @@ describe("import helpers", () => {
         expect(result.newRows.every((row) => row.resolvedDirection === "SW_LEFT_DE_RIGHT")).toBe(true);
     });
 
-    it("supports mixed direction lists in auto mode", () => {
-        const parsed = parseImportText(["Hund = mbwa", "paka = Katze", "Wasser = maji", "gari = Auto"].join("\n"));
+    it("exposes suggested directions for mixed lists without automatic reversal", () => {
+        const parsed = parseImportText("Hund = mbwa\npaka = Katze\nWasser = maji\ngari = Auto");
         const result = classifyImportRows(parsed.validRows, [], "AUTO");
-
-        expect(result.newRows).toHaveLength(4);
-        expect(result.ambiguousRows).toHaveLength(0);
-        expect(result.newRows.map((row) => `${row.german}:${row.swahili}`)).toEqual([
-            "Hund:mbwa",
-            "Katze:paka",
-            "Wasser:maji",
-            "Auto:gari",
+        expect(result.newRows).toHaveLength(0);
+        expect(result.ambiguousRows).toHaveLength(4);
+        expect(buildEditablePreviewState(result).map(row => `${row.german}:${row.swahili}`)).toEqual([
+            "Hund:mbwa", "Katze:paka", "Wasser:maji", "Auto:gari",
         ]);
     });
 
@@ -139,7 +131,7 @@ describe("import helpers", () => {
         const parsed = parseImportText([
             "1. Hund = mbwa",
             "• Katze = paka",
-            "mbwa = Hund",
+            "Hund = mbwa",
             "Katze = kitteh",
             "Vogel = ndege",
         ].join("\n"));
@@ -150,31 +142,28 @@ describe("import helpers", () => {
             { id: "3", german_text: "Vogel", swahili_text: "ndege", type: "vocab" },
         ], "AUTO");
 
-        expect(result.exactDuplicates).toHaveLength(2);
+        expect(result.exactDuplicates).toHaveLength(3);
         expect(result.conflicts).toHaveLength(2);
         expect(result.newRows).toHaveLength(0);
         expect(result.counts.new).toBe(0);
-        expect(result.counts.duplicates).toBe(2);
+        expect(result.counts.duplicates).toBe(3);
         expect(result.counts.conflicts).toBe(2);
     });
 
-    it("uses clearer messaging for same-import reverse duplicates when direction is fixed", () => {
+    it("honors explicit direction even if two ordered pairs have the same words", () => {
         const parsed = parseImportText("Hund = mbwa\nmbwa = Hund");
         const result = classifyImportRows(parsed.validRows, [], "DE_LEFT_SW_RIGHT");
-
-        expect(result.newRows).toHaveLength(1);
-        expect(result.invalidRows).toHaveLength(1);
-        expect(result.invalidRows[0].reason).toContain("umgekehrte Richtung");
+        expect(result.newRows.map(row => [row.german, row.swahili])).toEqual([["Hund", "mbwa"], ["mbwa", "Hund"]]);
     });
 
     it("preview-like counts include invalid and ambiguous rows", () => {
-        const parsed = parseImportText("Haus = nyumba\n???\nradio = banana\nBaum = mti");
+        const parsed = parseImportText("Haus = nyumba\n???\nradio = banana\nmti = Baum");
         const result = classifyImportRows(parsed.validRows, [], "AUTO", parsed.invalidRows, parsed.totalLines);
 
         expect(result.counts.totalLines).toBe(4);
         expect(result.counts.invalid).toBe(1);
-        expect(result.counts.ambiguous).toBe(1);
-        expect(result.counts.new).toBe(2);
+        expect(result.counts.ambiguous).toBe(3);
+        expect(result.counts.new).toBe(0);
     });
 
     it("has zero importable rows when only duplicates/conflicts exist", () => {
@@ -190,12 +179,13 @@ describe("import helpers", () => {
     });
 
     it("builds editable preview rows for conflicts, ambiguous and invalid rows", () => {
-        const parsed = parseImportText("Katze = kitteh\nradio = banana\n???");
+        const parsed = parseImportText("Katze = kitteh\nmbwa = Hund\n???");
         const result = classifyImportRows(parsed.validRows, [{ id: "1", german_text: "Katze", swahili_text: "paka" }], "AUTO", parsed.invalidRows, parsed.totalLines);
         const editable = buildEditablePreviewState(result);
 
-        expect(editable.some((row) => row.status === "conflict")).toBe(true);
         expect(editable.some((row) => row.status === "ambiguous")).toBe(true);
+        const explicit = classifyImportRows(parsed.validRows, [{ id: "1", german_text: "Katze", swahili_text: "paka" }], "DE_LEFT_SW_RIGHT", parsed.invalidRows, parsed.totalLines);
+        expect(buildEditablePreviewState(explicit).some(row => row.status === "conflict")).toBe(true);
         expect(editable.some((row) => row.status === "invalid")).toBe(true);
     });
 

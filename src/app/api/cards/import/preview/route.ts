@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/api/auth";
-import { supabaseServer } from "@/lib/supabaseServer";
+import { loadExistingImportCards } from "@/lib/cards/importExisting";
 import { buildEditablePreviewState, classifyImportRows, type MappingMode, parseImportText } from "@/lib/cards/import";
 
 type PreviewRequest = {
@@ -23,8 +23,11 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: "Invalid request" }, { status: 400 });
     }
 
+    if (!body || typeof body !== "object" || (body.mappingMode !== undefined && !isMappingMode(body.mappingMode))) {
+        return NextResponse.json({ error: "Ungültige Sprachrichtung." }, { status: 400 });
+    }
     const rawText = typeof body.rawText === "string" ? body.rawText : "";
-    const mappingMode = isMappingMode(body.mappingMode) ? body.mappingMode : "AUTO";
+    const mappingMode = body.mappingMode ?? "AUTO";
 
     if (!rawText.trim()) {
         return NextResponse.json({ error: "rawText ist erforderlich." }, { status: 400 });
@@ -32,17 +35,13 @@ export async function POST(req: Request) {
 
     const parsed = parseImportText(rawText);
 
-    const { data: cards, error } = await supabaseServer
-        .from("cards")
-        .select("id, german_text, swahili_text, type")
-        .eq("owner_key", user.id);
+    const { cards: existingVocabCards, error } = await loadExistingImportCards(user.id);
 
     if (error) {
         console.error(error);
         return NextResponse.json({ error: "Preview konnte nicht erstellt werden." }, { status: 500 });
     }
 
-    const existingVocabCards = (cards ?? []).filter((card) => card.type == null || card.type === "vocab");
     const classification = classifyImportRows(parsed.validRows, existingVocabCards, mappingMode, parsed.invalidRows, parsed.totalLines);
 
     return NextResponse.json({

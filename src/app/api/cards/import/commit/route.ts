@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/api/auth";
 import { supabaseServer } from "@/lib/supabaseServer";
+import { loadExistingImportCards } from "@/lib/cards/importExisting";
 import { classifyImportRows, normalizeImportValue, type ParsedImportRow } from "@/lib/cards/import";
 import { isGroupColorKey } from "@/lib/groups/colors";
 import { withServerDiagnostics } from "@/lib/diagnostics/server";
@@ -31,13 +32,17 @@ export const POST = withServerDiagnostics("/api/cards/import/commit", async (req
     } catch {
         return NextResponse.json({ error: "Invalid request" }, { status: 400 });
     }
+    if (!body || typeof body !== "object") {
+        return NextResponse.json({ error: "Ungültige Importdaten." }, { status: 400 });
+    }
     if (body.createGroup?.color != null && !isGroupColorKey(body.createGroup.color)) {
         return NextResponse.json({ error: "Ungültige Gruppenfarbe." }, { status: 400 });
     }
 
-    const rows = Array.isArray(body.rows)
-        ? body.rows.filter((row) => isValidRow(row) && row.selectedAction !== "skip")
-        : [];
+    if (!Array.isArray(body.rows) || body.rows.some(row => !isValidRow(row))) {
+        return NextResponse.json({ error: "Ungültige Importdaten. Bitte Vorschau erneut prüfen." }, { status: 400 });
+    }
+    const rows = body.rows.filter(row => row.selectedAction !== "skip");
     if (!rows.length) {
         return NextResponse.json({ insertedCount: 0, skippedDuplicates: 0, skippedConflicts: 0, skippedAmbiguous: 0, invalidCount: 0 });
     }
@@ -55,10 +60,7 @@ export const POST = withServerDiagnostics("/api/cards/import/commit", async (req
         };
     });
 
-    const { data: cards, error } = await supabaseServer
-        .from("cards")
-        .select("id, german_text, swahili_text, type")
-        .eq("owner_key", user.id);
+    const { cards: existingVocabCards, error } = await loadExistingImportCards(user.id);
 
     if (error) {
         console.error(error);
@@ -66,9 +68,14 @@ export const POST = withServerDiagnostics("/api/cards/import/commit", async (req
         return NextResponse.json({ error: "Import fehlgeschlagen." }, { status: 500 });
     }
 
-    const existingVocabCards = (cards ?? []).filter((card) => card.type == null || card.type === "vocab");
     const classification = classifyImportRows(normalizedRows, existingVocabCards, "DE_LEFT_SW_RIGHT");
 
+    const rejectedRows = [
+        ...classification.exactDuplicates.map(row => ({ lineNumber: row.lineNumber, reason: row.duplicateReason })),
+        ...classification.conflicts.map(row => ({ lineNumber: row.lineNumber, reason: row.reason })),
+        ...classification.invalidRows.map(row => ({ lineNumber: row.lineNumber, reason: row.reason })),
+        ...classification.ambiguousRows.map(row => ({ lineNumber: row.lineNumber, reason: row.reason })),
+    ];
     if (!classification.newRows.length) {
         return NextResponse.json({
             insertedCount: 0,
@@ -76,6 +83,7 @@ export const POST = withServerDiagnostics("/api/cards/import/commit", async (req
             skippedConflicts: classification.counts.conflicts,
             skippedAmbiguous: classification.counts.ambiguous,
             invalidCount: classification.counts.invalid,
+            rejectedRows,
         });
     }
 
@@ -97,6 +105,7 @@ export const POST = withServerDiagnostics("/api/cards/import/commit", async (req
         return NextResponse.json({ error: "Import fehlgeschlagen." }, { status: 500 });
     }
 
+    const insertedCount = insertedCards?.length ?? 0;
     const progressPayload = (insertedCards ?? []).map((card) => ({
         card_id: card.id,
         owner_key: user.id,
@@ -109,7 +118,7 @@ export const POST = withServerDiagnostics("/api/cards/import/commit", async (req
         if (progressError) {
             console.error(progressError);
             diagnostics.supabaseFailure("card_progress", "insert", progressError.code);
-            return NextResponse.json({ error: "Import teilweise fehlgeschlagen (Fortschritt)." }, { status: 500 });
+            return NextResponse.json({ error: "Import teilweise fehlgeschlagen (Fortschritt).", insertedCount, rejectedRows }, { status: 500 });
         }
     }
 
@@ -125,7 +134,7 @@ export const POST = withServerDiagnostics("/api/cards/import/commit", async (req
 
         if (groupCreateError) {
             diagnostics.supabaseFailure("groups", "insert", groupCreateError.code);
-            return NextResponse.json({ error: "Importiert, aber die Gruppe konnte nicht erstellt werden." }, { status: 500 });
+            return NextResponse.json({ error: "Importiert, aber die Gruppe konnte nicht erstellt werden.", insertedCount, rejectedRows }, { status: 500 });
         }
 
         resolvedGroupId = String(group.id);
@@ -142,11 +151,11 @@ export const POST = withServerDiagnostics("/api/cards/import/commit", async (req
 
         if (groupError) {
             diagnostics.supabaseFailure("groups", "select", groupError.code);
-            return NextResponse.json({ error: "Importiert, aber die Gruppe konnte nicht geladen werden." }, { status: 500 });
+            return NextResponse.json({ error: "Importiert, aber die Gruppe konnte nicht geladen werden.", insertedCount, rejectedRows }, { status: 500 });
         }
 
         if (!group) {
-            return NextResponse.json({ error: "Importiert, aber ausgewählte Gruppe existiert nicht." }, { status: 404 });
+            return NextResponse.json({ error: "Importiert, aber ausgewählte Gruppe existiert nicht.", insertedCount, rejectedRows }, { status: 404 });
         }
 
         const joinRows = (insertedCards ?? []).map((card) => ({
@@ -161,12 +170,13 @@ export const POST = withServerDiagnostics("/api/cards/import/commit", async (req
 
         if (groupAssignError) {
             diagnostics.supabaseFailure("card_groups", "upsert", groupAssignError.code);
-            return NextResponse.json({ error: "Importiert, aber die Gruppenzuordnung ist fehlgeschlagen." }, { status: 500 });
+            return NextResponse.json({ error: "Importiert, aber die Gruppenzuordnung ist fehlgeschlagen.", insertedCount, rejectedRows }, { status: 500 });
         }
     }
 
     return NextResponse.json({
-        insertedCount: insertPayload.length,
+        insertedCount,
+        rejectedRows,
         skippedDuplicates: classification.counts.duplicates,
         skippedConflicts: classification.counts.conflicts,
         skippedAmbiguous: classification.counts.ambiguous,

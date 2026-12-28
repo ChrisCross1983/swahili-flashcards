@@ -22,7 +22,10 @@ export type ParsedImportRow = {
     resolvedDirection: ResolvedDirection;
     directionConfidence: "high" | "low";
     directionExplanation?: string;
+    duplicateReason?: string;
 };
+
+type InputRow = Pick<ParsedImportRow, "lineNumber" | "rawLine" | "leftValue" | "rightValue" | "leftNormalized" | "rightNormalized">;
 
 export type InvalidImportRow = {
     lineNumber: number;
@@ -37,6 +40,7 @@ export type AmbiguousImportRow = {
     rightValue: string;
     reason: string;
     directionExplanation?: string;
+    suggestedDirection?: ResolvedDirection;
 };
 
 export type ConflictReasonType = "GERMAN_SIDE_EXISTS" | "SWAHILI_SIDE_EXISTS" | "ALTERNATIVE_GLOSS" | "AMBIGUOUS_MAPPING";
@@ -60,7 +64,9 @@ export type ImportClassification = {
     conflicts: ConflictImportRow[];
     ambiguousRows: AmbiguousImportRow[];
     invalidRows: InvalidImportRow[];
+    directionSummary: string;
     counts: {
+        ignored: number;
         totalLines: number;
         parsedValid: number;
         new: number;
@@ -104,11 +110,11 @@ const COMMON_SWAHILI_WORDS = new Set([
 
 export function normalizeImportValue(value: string): string {
     const trimmed = stripOuterQuotes(value.trim());
-    return trimmed.replace(/\s+/g, " ").toLowerCase();
+    return trimmed.trim().normalize("NFC").replace(/\s+/g, " ").toLowerCase();
 }
 
-function cleanForStorage(value: string): string {
-    return stripOuterQuotes(value.trim()).replace(/\s+/g, " ");
+export function cleanForStorage(value: string): string {
+    return stripOuterQuotes(value.trim()).trim().replace(/\s+/g, " ");
 }
 
 function stripOuterQuotes(value: string): string {
@@ -116,7 +122,7 @@ function stripOuterQuotes(value: string): string {
 }
 
 function sanitizeInputLine(value: string): string {
-    let cleaned = value.replace(/[–—−]/g, "-").trim();
+    let cleaned = value.replace(/^[^\S\t]+|[^\S\t]+$/g, "");
 
     let previous = "";
     while (cleaned && cleaned !== previous) {
@@ -124,14 +130,14 @@ function sanitizeInputLine(value: string): string {
         cleaned = cleaned
             .replace(/^\d+\s*[.)-]\s*/, "")
             .replace(/^[-*•●▪◦‣]+\s*/, "")
-            .trim();
+            .replace(/^[^\S\t]+|[^\S\t]+$/g, "");
     }
 
     // Preserve tab separators so TAB-delimited rows still parse as valid pairs.
     return cleaned
         .replace(/[^\S\t]+/g, " ")
         .replace(/[^\S\t]*\t[^\S\t]*/g, "\t")
-        .trim();
+        .replace(/^[^\S\t]+|[^\S\t]+$/g, "");
 }
 
 function isSeparatorOnlyLine(value: string): boolean {
@@ -151,7 +157,7 @@ function splitLine(line: string): [string, string] | null {
         if (parts.length === 2) return [parts[0], parts[1]];
     }
 
-    const dashParts = line.split(/\s-\s/).map((part) => part.trim());
+    const dashParts = line.split(/\s[-–—−]\s/).map((part) => part.trim());
     if (dashParts.length === 2) return [dashParts[0], dashParts[1]];
 
     return null;
@@ -167,8 +173,9 @@ function isLikelyJunk(value: string): boolean {
 function isHeaderRow(left: string, right: string): boolean {
     const l = normalizeImportValue(left);
     const r = normalizeImportValue(right);
-    const headers = new Set(["german", "deutsch", "swahili", "kiswahili"]);
-    return headers.has(l) && headers.has(r) && l !== r;
+    const german = new Set(["german", "deutsch"]);
+    const swahili = new Set(["swahili", "kiswahili"]);
+    return (german.has(l) && swahili.has(r)) || (swahili.has(l) && german.has(r));
 }
 
 function scoreGermanLike(value: string): number {
@@ -220,7 +227,7 @@ function startsLowercaseLetter(value: string): boolean {
 }
 
 function buildDirectionRow(
-    base: Omit<ParsedImportRow, "german" | "swahili" | "germanNormalized" | "swahiliNormalized" | "resolvedDirection" | "directionConfidence">,
+    base: InputRow,
     direction: ResolvedDirection,
     confidence: "high" | "low",
     directionExplanation?: string
@@ -250,14 +257,14 @@ type DirectionCandidateScore = {
 };
 
 function scoreDirectionCandidate(
-    row: Omit<ParsedImportRow, "german" | "swahili" | "germanNormalized" | "swahiliNormalized" | "resolvedDirection" | "directionConfidence">,
+    row: InputRow,
     direction: ResolvedDirection,
     exactPairs: Set<string>,
     germanToSw: Map<string, Set<string>>,
     swToGerman: Map<string, Set<string>>
 ): DirectionCandidateScore {
     const resolved = buildDirectionRow(row, direction, "low");
-    const key = `${resolved.germanNormalized}::${resolved.swahiliNormalized}`;
+    const key = pairKey(resolved.germanNormalized, resolved.swahiliNormalized);
     let dbScore = 0;
 
     if (exactPairs.has(key)) dbScore += 8;
@@ -302,69 +309,71 @@ function explainDirectionDecision(leftToRight: DirectionCandidateScore, rightToL
     return `DE→SW total=${leftToRight.total.toFixed(2)} (db=${leftToRight.dbScore.toFixed(2)}, lex=${leftToRight.lexicalScore.toFixed(2)}), SW→DE total=${rightToLeft.total.toFixed(2)} (db=${rightToLeft.dbScore.toFixed(2)}, lex=${rightToLeft.lexicalScore.toFixed(2)})`;
 }
 
-function resolveDirection(
-    row: Omit<ParsedImportRow, "german" | "swahili" | "germanNormalized" | "swahiliNormalized" | "resolvedDirection" | "directionConfidence">,
-    mappingMode: MappingMode,
+function pairKey(german: string, swahili: string): string {
+    return JSON.stringify([german, swahili]);
+}
+
+// Distinctive markers or strongly agreeing lexical evidence vote on list orientation.
+// A single sound pattern, capitalization or noun-class prefix is insufficient.
+function hasGermanMarker(value: string): boolean {
+    return COMMON_GERMAN_WORDS.has(value) || /[äöüß]/u.test(value)
+        || /\b(ich|du|wir|ihr|nicht|und|das|die|der|eine|einem)\b/u.test(value);
+}
+
+function hasSwahiliMarker(value: string): boolean {
+    return COMMON_SWAHILI_WORDS.has(value)
+        || /\b(mimi|wewe|nyinyi|katika|asante|karibu)\b/u.test(value);
+}
+
+function directionEvidence(
+    row: InputRow,
     exactPairs: Set<string>,
     germanToSw: Map<string, Set<string>>,
     swToGerman: Map<string, Set<string>>
-): ParsedImportRow | AmbiguousImportRow {
-    if (mappingMode === "DE_LEFT_SW_RIGHT") return buildDirectionRow(row, "DE_LEFT_SW_RIGHT", "high");
-    if (mappingMode === "SW_LEFT_DE_RIGHT") return buildDirectionRow(row, "SW_LEFT_DE_RIGHT", "high");
-
-    const leftAsGerman = scoreDirectionCandidate(row, "DE_LEFT_SW_RIGHT", exactPairs, germanToSw, swToGerman);
-    const rightAsGerman = scoreDirectionCandidate(row, "SW_LEFT_DE_RIGHT", exactPairs, germanToSw, swToGerman);
-    const explanation = explainDirectionDecision(leftAsGerman, rightAsGerman);
-    const STABLE_FORWARD_TOTAL = 1.2;
-    const REVERSE_CLEAR_WIN_MARGIN = 3;
-    const FORWARD_ORDER_BIAS = 1.4;
-    const leftTotalWithBias = leftAsGerman.total + FORWARD_ORDER_BIAS;
-    const rightTotalWithBias = rightAsGerman.total;
-    const scoreMargin = Math.abs(leftTotalWithBias - rightTotalWithBias);
-    const winner = leftTotalWithBias > rightTotalWithBias ? leftAsGerman : rightAsGerman;
-    const looksLikeStableForwardPair =
-        isSimpleSingleWord(row.leftValue) &&
-        isSimpleSingleWord(row.rightValue) &&
-        startsUppercaseLetter(row.leftValue) &&
-        startsLowercaseLetter(row.rightValue);
-    const canSafelyKeepForward =
-        (leftAsGerman.total >= STABLE_FORWARD_TOTAL || looksLikeStableForwardPair) &&
-        (rightTotalWithBias - leftTotalWithBias) < REVERSE_CLEAR_WIN_MARGIN;
-
-    const marginTooSmall = scoreMargin < 1.2;
-    const confidenceTooLow = winner.total < 1.2;
-
-    if (marginTooSmall || confidenceTooLow) {
-        if (canSafelyKeepForward) {
-            return buildDirectionRow(row, "DE_LEFT_SW_RIGHT", "low", explanation);
-        }
-        return {
-            lineNumber: row.lineNumber,
-            rawLine: row.rawLine,
-            leftValue: row.leftValue,
-            rightValue: row.rightValue,
-            reason: "Konnte die Sprachrichtung nicht sicher erkennen.",
-            directionExplanation: explanation,
-        };
+): { direction?: ResolvedDirection; explanation: string } {
+    const forward = scoreDirectionCandidate(row, "DE_LEFT_SW_RIGHT", exactPairs, germanToSw, swToGerman);
+    const reverse = scoreDirectionCandidate(row, "SW_LEFT_DE_RIGHT", exactPairs, germanToSw, swToGerman);
+    const explanation = explainDirectionDecision(forward, reverse);
+    const left = row.leftNormalized;
+    const right = row.rightNormalized;
+    const forwardExact = exactPairs.has(pairKey(left, right));
+    const reverseExact = exactPairs.has(pairKey(right, left));
+    if (forwardExact && reverseExact) return { explanation };
+    if (forwardExact !== reverseExact) {
+        return { direction: forwardExact ? "DE_LEFT_SW_RIGHT" : "SW_LEFT_DE_RIGHT", explanation };
     }
-
-    const shouldKeepForwardDirection =
-        canSafelyKeepForward &&
-        rightTotalWithBias > leftTotalWithBias &&
-        (rightTotalWithBias - leftTotalWithBias) < REVERSE_CLEAR_WIN_MARGIN;
-
-    const direction: ResolvedDirection = shouldKeepForwardDirection
-        ? "DE_LEFT_SW_RIGHT"
-        : leftTotalWithBias > rightTotalWithBias
-            ? "DE_LEFT_SW_RIGHT"
-            : "SW_LEFT_DE_RIGHT";
-    const confidence: "high" | "low" = scoreMargin >= 2.8 && winner.total >= 3 ? "high" : "low";
-    return buildDirectionRow(row, direction, confidence, explanation);
+    const forwardMarker = hasGermanMarker(left) || hasSwahiliMarker(right);
+    const reverseMarker = hasGermanMarker(right) || hasSwahiliMarker(left);
+    if (forwardMarker !== reverseMarker) {
+        const margin = forward.total - reverse.total;
+        if (forwardMarker && margin >= 2.8) return { direction: "DE_LEFT_SW_RIGHT", explanation };
+        if (reverseMarker && margin <= -2.8) return { direction: "SW_LEFT_DE_RIGHT", explanation };
+    }
+    // For vocabulary outside the small marker lists, require a strong margin
+    // AND independent support on both sides. The score is symmetric.
+    const margin = forward.total - reverse.total;
+    if (!forwardMarker && !reverseMarker) {
+        if (margin >= 6 && forward.germanSideScore - reverse.swahiliSideScore >= 1
+            && forward.swahiliSideScore - reverse.germanSideScore >= 1) {
+            return { direction: "DE_LEFT_SW_RIGHT", explanation };
+        }
+        if (margin <= -6 && reverse.germanSideScore - forward.swahiliSideScore >= 1
+            && reverse.swahiliSideScore - forward.germanSideScore >= 1) {
+            return { direction: "SW_LEFT_DE_RIGHT", explanation };
+        }
+    }
+    return { explanation };
 }
 
-export function parseImportText(rawText: string): { validRows: Array<Omit<ParsedImportRow, "german" | "swahili" | "germanNormalized" | "swahiliNormalized" | "resolvedDirection" | "directionConfidence">>; invalidRows: InvalidImportRow[]; totalLines: number } {
-    const lines = rawText.split(/\r?\n/);
-    const validRows: Array<Omit<ParsedImportRow, "german" | "swahili" | "germanNormalized" | "swahiliNormalized" | "resolvedDirection" | "directionConfidence">> = [];
+function validatePair(left: string, right: string): string | undefined {
+    if (!left || !right) return "Eine Seite ist leer.";
+    if (left.length > MAX_SIDE_LENGTH || right.length > MAX_SIDE_LENGTH) return "Ein Wert ist zu lang.";
+    if (isLikelyJunk(left) || isLikelyJunk(right)) return "Zeile wirkt ungültig oder enthält nur Zeichenmüll.";
+}
+
+export function parseImportText(rawText: string): { validRows: Array<InputRow>; invalidRows: InvalidImportRow[]; totalLines: number } {
+    const lines = rawText.split(/\r\n|\n|\r/);
+    const validRows: Array<InputRow> = [];
     const invalidRows: InvalidImportRow[] = [];
 
     lines.forEach((line, index) => {
@@ -375,7 +384,11 @@ export function parseImportText(rawText: string): { validRows: Array<Omit<Parsed
         }
 
         const sanitizedLine = sanitizeInputLine(rawLine);
-        if (!sanitizedLine) return;
+        if (!rawLine.trim()) return;
+        if (!sanitizedLine.trim()) {
+            invalidRows.push({ lineNumber: index + 1, rawLine, reason: "Zeile enthält kein Wortpaar." });
+            return;
+        }
 
         if (sanitizedLine.length > MAX_LINE_LENGTH) {
             invalidRows.push({ lineNumber: index + 1, rawLine, reason: "Zeile ist zu lang." });
@@ -384,7 +397,7 @@ export function parseImportText(rawText: string): { validRows: Array<Omit<Parsed
 
         const split = splitLine(sanitizedLine);
         if (!split) {
-            invalidRows.push({ lineNumber: index + 1, rawLine, reason: "Kein gültiges Trennzeichen gefunden." });
+            invalidRows.push({ lineNumber: index + 1, rawLine, reason: "Erwartet werden zwei Werte mit Tab, Semikolon, Gleichheitszeichen oder umrahmtem Bindestrich." });
             return;
         }
 
@@ -396,23 +409,9 @@ export function parseImportText(rawText: string): { validRows: Array<Omit<Parsed
         const leftNormalized = normalizeImportValue(leftValue);
         const rightNormalized = normalizeImportValue(rightValue);
 
-        if (!leftNormalized || !rightNormalized) {
-            invalidRows.push({ lineNumber: index + 1, rawLine, reason: "Eine Seite ist leer." });
-            return;
-        }
-
-        if (leftNormalized.length > MAX_SIDE_LENGTH || rightNormalized.length > MAX_SIDE_LENGTH) {
-            invalidRows.push({ lineNumber: index + 1, rawLine, reason: "Ein Wert ist zu lang." });
-            return;
-        }
-
-        if (leftNormalized === rightNormalized) {
-            invalidRows.push({ lineNumber: index + 1, rawLine, reason: "Deutsch und Swahili sind identisch." });
-            return;
-        }
-
-        if (isLikelyJunk(leftValue) || isLikelyJunk(rightValue)) {
-            invalidRows.push({ lineNumber: index + 1, rawLine, reason: "Zeile wirkt ungültig oder enthält nur Zeichenmüll." });
+        const reason = validatePair(leftNormalized, rightNormalized);
+        if (reason) {
+            invalidRows.push({ lineNumber: index + 1, rawLine, reason });
             return;
         }
 
@@ -430,11 +429,11 @@ export function parseImportText(rawText: string): { validRows: Array<Omit<Parsed
 }
 
 export function classifyImportRows(
-    rows: Array<Omit<ParsedImportRow, "german" | "swahili" | "germanNormalized" | "swahiliNormalized" | "resolvedDirection" | "directionConfidence">>,
+    rows: Array<InputRow>,
     existingCards: ExistingCard[],
     mappingMode: MappingMode,
     initialInvalidRows: InvalidImportRow[] = [],
-    totalLines: number = rows.length
+    totalLines: number = rows.length + initialInvalidRows.length
 ): ImportClassification {
     const exactPairs = new Set<string>();
     const germanToSw = new Map<string, Set<string>>();
@@ -445,7 +444,7 @@ export function classifyImportRows(
         const swNorm = normalizeImportValue(card.swahili_text ?? "");
         if (!germanNorm || !swNorm) continue;
 
-        exactPairs.add(`${germanNorm}::${swNorm}`);
+        exactPairs.add(pairKey(germanNorm, swNorm));
 
         if (!germanToSw.has(germanNorm)) germanToSw.set(germanNorm, new Set());
         germanToSw.get(germanNorm)?.add(swNorm);
@@ -460,39 +459,64 @@ export function classifyImportRows(
     const ambiguousRows: AmbiguousImportRow[] = [];
     const conflicts: ConflictImportRow[] = [];
     const invalidRows = [...initialInvalidRows];
-    const seenCanonicalPairs = new Set<string>();
+    // Validate at every entry point (including edited rows and commit).
+    const validRows = rows.map(row => {
+        const leftValue = cleanForStorage(row.leftValue);
+        const rightValue = cleanForStorage(row.rightValue);
+        return { ...row, leftValue, rightValue, leftNormalized: normalizeImportValue(leftValue), rightNormalized: normalizeImportValue(rightValue) };
+    }).filter(row => {
+        const reason = validatePair(row.leftNormalized, row.rightNormalized);
+        if (reason) invalidRows.push({ lineNumber: row.lineNumber, rawLine: row.rawLine, reason });
+        return !reason;
+    });
+    const evidence = mappingMode === "AUTO"
+        ? validRows.map(row => directionEvidence(row, exactPairs, germanToSw, swToGerman))
+        : [];
+    const forwardVotes = new Set<string>();
+    const reverseVotes = new Set<string>();
+    evidence.forEach((vote, index) => {
+        const key = pairKey(validRows[index].leftNormalized, validRows[index].rightNormalized);
+        if (vote.direction === "DE_LEFT_SW_RIGHT") forwardVotes.add(key);
+        if (vote.direction === "SW_LEFT_DE_RIGHT") reverseVotes.add(key);
+    });
+    const mixed = forwardVotes.size > 0 && reverseVotes.size > 0;
+    const distinctPairs = new Set(validRows.map(row => pairKey(row.leftNormalized, row.rightNormalized))).size;
+    const requiredVotes = Math.min(2, distinctPairs);
+    const listDirection = mappingMode !== "AUTO" ? mappingMode
+        : mixed ? undefined
+        : forwardVotes.size >= requiredVotes && forwardVotes.size > 0 ? "DE_LEFT_SW_RIGHT"
+        : reverseVotes.size >= requiredVotes && reverseVotes.size > 0 ? "SW_LEFT_DE_RIGHT"
+        : undefined;
+    const directionSummary = mappingMode !== "AUTO" ? "Manuell gewählte Richtung."
+        : mixed ? "Widersprüchliche Richtungsmerkmale. Bitte Zuordnung prüfen oder Gesamtrichtung wählen."
+        : listDirection ? (listDirection === "DE_LEFT_SW_RIGHT" ? "Deutsch links / Swahili rechts" : "Swahili links / Deutsch rechts")
+            + ` aus ${forwardVotes.size + reverseVotes.size} Paaren mit deutlichen Richtungshinweisen abgeleitet.`
+        : "Keine ausreichend belegte Listenrichtung. Bitte Zuordnung prüfen oder Gesamtrichtung wählen.";
 
-    for (const row of rows) {
-        const resolved = resolveDirection(row, mappingMode, exactPairs, germanToSw, swToGerman);
-
-        if (!("german" in resolved)) {
-            ambiguousRows.push(resolved);
+    for (const [index, row] of validRows.entries()) {
+        const vote = evidence[index];
+        if (!listDirection) {
+            ambiguousRows.push({
+                lineNumber: row.lineNumber, rawLine: row.rawLine,
+                leftValue: row.leftValue, rightValue: row.rightValue,
+                reason: mixed ? "Die Liste enthält widersprüchliche Sprachrichtungen. Bitte diese Zuordnung bestätigen."
+                    : "Die Sprachrichtung ist nicht ausreichend belegt. Bitte diese Zuordnung bestätigen.",
+                suggestedDirection: vote?.direction,
+                directionExplanation: vote?.explanation,
+            });
             continue;
         }
-
-        const key = `${resolved.germanNormalized}::${resolved.swahiliNormalized}`;
+        const resolved = buildDirectionRow(row, listDirection,
+            mappingMode !== "AUTO" || vote?.direction === listDirection ? "high" : "low",
+            vote ? directionSummary + " " + vote.explanation : directionSummary);
+        const key = pairKey(resolved.germanNormalized, resolved.swahiliNormalized);
         if (seenInImport.has(key)) {
-            invalidRows.push({
-                lineNumber: resolved.lineNumber,
-                rawLine: resolved.rawLine,
-                reason: "Dieses Wortpaar ist in deiner Importliste bereits enthalten.",
-            });
+            exactDuplicates.push({ ...resolved, duplicateReason: "Dieses Wortpaar ist in deiner Importliste bereits enthalten." });
             continue;
         }
         seenInImport.add(key);
-        const canonicalKey = [resolved.germanNormalized, resolved.swahiliNormalized].sort().join("::");
-        if (seenCanonicalPairs.has(canonicalKey)) {
-            invalidRows.push({
-                lineNumber: resolved.lineNumber,
-                rawLine: resolved.rawLine,
-                reason: "Dieses Wortpaar ist in deiner Importliste bereits enthalten (nur umgekehrte Richtung).",
-            });
-            continue;
-        }
-        seenCanonicalPairs.add(canonicalKey);
-
         if (exactPairs.has(key)) {
-            exactDuplicates.push(resolved);
+            exactDuplicates.push({ ...resolved, duplicateReason: "Dieses Wortpaar ist bereits gespeichert." });
             continue;
         }
 
@@ -525,9 +549,11 @@ export function classifyImportRows(
         conflicts,
         invalidRows,
         ambiguousRows,
+        directionSummary,
         counts: {
+            ignored: totalLines - rows.length - initialInvalidRows.length,
             totalLines,
-            parsedValid: rows.length,
+            parsedValid: validRows.length,
             new: newRows.length,
             duplicates: exactDuplicates.length,
             conflicts: conflicts.length,
@@ -635,21 +661,21 @@ export function buildEditablePreviewState(classification: ImportClassification):
         selectedAction: "keep" as const,
     }));
 
-    const fromAmbiguous = classification.ambiguousRows.map((row) => ({
-        rowKey: buildRowKey(row.lineNumber, row.leftValue, row.rightValue),
-        lineNumber: row.lineNumber,
-        rawLine: row.rawLine,
-        originalGerman: row.leftValue,
-        originalSwahili: row.rightValue,
-        originalDirection: "DE_LEFT_SW_RIGHT" as const,
-        german: row.leftValue,
-        swahili: row.rightValue,
-        direction: "DE_LEFT_SW_RIGHT" as const,
-        status: "ambiguous" as const,
-        reason: row.reason,
-        directionExplanation: row.directionExplanation,
-        selectedAction: "keep" as const,
-    }));
+    const fromAmbiguous = classification.ambiguousRows.map((row) => {
+        const direction = row.suggestedDirection ?? "DE_LEFT_SW_RIGHT";
+        const german = direction === "DE_LEFT_SW_RIGHT" ? row.leftValue : row.rightValue;
+        const swahili = direction === "DE_LEFT_SW_RIGHT" ? row.rightValue : row.leftValue;
+        return {
+            rowKey: buildRowKey(row.lineNumber, german, swahili),
+            lineNumber: row.lineNumber, rawLine: row.rawLine,
+            originalGerman: german, originalSwahili: swahili, originalDirection: direction,
+            german, swahili, direction,
+            status: "ambiguous" as const,
+            reason: row.reason,
+            directionExplanation: row.directionExplanation,
+            selectedAction: "keep" as const,
+        };
+    });
 
     const fromInvalid = classification.invalidRows.map((row) => ({
         rowKey: `${row.lineNumber}:invalid`,
@@ -666,7 +692,7 @@ export function buildEditablePreviewState(classification: ImportClassification):
         selectedAction: "skip" as const,
     }));
 
-    return [...fromConflicts, ...fromAmbiguous, ...fromInvalid];
+    return [...fromConflicts, ...fromAmbiguous, ...fromInvalid].sort((a, b) => a.lineNumber - b.lineNumber);
 }
 
 export function revalidatePreviewRow(

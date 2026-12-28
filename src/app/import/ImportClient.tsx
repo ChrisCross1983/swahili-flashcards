@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { normalizeImportValue } from "@/lib/cards/import";
 import type {
     EditablePreviewRow,
     InvalidImportRow,
@@ -21,7 +22,11 @@ type PreviewResponse = {
     ambiguousRows: AmbiguousImportRow[];
     invalidRows: InvalidImportRow[];
     editableRows: EditablePreviewRow[];
+    directionSummary: string;
     counts: {
+        totalLines: number;
+        ignored: number;
+        parsedValid: number;
         new: number;
         duplicates: number;
         conflicts: number;
@@ -49,13 +54,33 @@ export default function ImportClient() {
         fetchGroups("vocab").then(setGroups).catch(() => setGroups([]));
     }, []);
 
-    const resolvedImportableRows = useMemo(() => editableRows.filter((row) => row.status === "importable"), [editableRows]);
+    const reviewRows = useMemo(() => {
+        const key = (german: string, swahili: string) => JSON.stringify([normalizeImportValue(german), normalizeImportValue(swahili)]);
+        const seen = new Set((preview?.newRows ?? []).map(row => key(row.german, row.swahili)));
+        return editableRows.map(row => {
+            if (row.status !== "importable") return row;
+            const pair = key(row.german, row.swahili);
+            if (seen.has(pair)) return { ...row, status: "duplicate" as const, reason: "Dieses Wortpaar ist in der Importliste bereits enthalten." };
+            seen.add(pair);
+            return row;
+        });
+    }, [preview, editableRows]);
 
-    const importableCount = (preview?.newRows.length ?? 0) + resolvedImportableRows.length;
-    const skippedCount = editableRows.filter((row) => row.status === "skipped" || row.status === "duplicate").length;
-    const needsReviewCount = editableRows.filter((row) => ["conflict", "ambiguous", "invalid"].includes(row.status)).length;
+    const importableCount = (preview?.newRows.length ?? 0) + reviewRows.filter(row => row.status === "importable").length;
+    const skippedCount = reviewRows.filter(row => row.status === "skipped").length;
+    const duplicateCount = (preview?.exactDuplicates.length ?? 0) + reviewRows.filter(row => row.status === "duplicate").length;
+    const invalidCount = reviewRows.filter(row => row.status === "invalid").length;
+    const ambiguousCount = reviewRows.filter(row => row.status === "ambiguous").length;
+    const conflictCount = reviewRows.filter(row => row.status === "conflict").length;
+    const needsReviewCount = ambiguousCount + conflictCount;
+    const busy = isPreviewing || isCommitting || busyRowKey !== null;
+    const canCommit = importableCount > 0 && needsReviewCount === 0 && !busy;
 
-    const canCommit = useMemo(() => importableCount > 0 && !isCommitting, [importableCount, isCommitting]);
+    function resetPreview() {
+        setPreview(null);
+        setEditableRows([]);
+        setStatus("");
+    }
 
     async function analyzeImport() {
         setIsPreviewing(true);
@@ -98,6 +123,7 @@ export default function ImportClient() {
             swahili: row.german,
             direction: row.direction === "DE_LEFT_SW_RIGHT" ? "SW_LEFT_DE_RIGHT" : "DE_LEFT_SW_RIGHT",
             status: "ambiguous",
+            selectedAction: "keep",
             reason: "Richtung wurde getauscht. Bitte neu prüfen.",
         }));
     }
@@ -136,12 +162,12 @@ export default function ImportClient() {
     }
 
     async function commitImport() {
-        if (!preview) return;
+        if (!preview || !canCommit) return;
 
         setIsCommitting(true);
         setStatus("");
 
-        const manualRows: ParsedImportRow[] = editableRows.filter((row) => row.status === "importable").map((row) => ({
+        const manualRows: ParsedImportRow[] = reviewRows.filter((row) => row.status === "importable").map((row) => ({
             lineNumber: row.lineNumber,
             rawLine: row.rawLine,
             leftValue: row.german,
@@ -172,16 +198,25 @@ export default function ImportClient() {
             });
             const json = await res.json();
 
+            const rejectionDetails = (json.rejectedRows ?? []).map((row: { lineNumber: number; reason: string }) =>
+                `Zeile ${row.lineNumber}: ${row.reason}`).join("\n");
             if (!res.ok) {
-                setStatus(json.error ?? "Import fehlgeschlagen.");
+                const saved = typeof json.insertedCount === "number" ? ` ${json.insertedCount} Wortpaare gespeichert.` : "";
+                setStatus((json.error ?? "Import fehlgeschlagen.") + saved + (rejectionDetails ? "\n" + rejectionDetails : ""));
+                if (saved) {
+                    setPreview(null);
+                    setEditableRows([]);
+                }
                 return;
             }
 
             const groupSuffix = json.groupAssigned ? " und einer Gruppe zugeordnet" : "";
-            setStatus(`Import abgeschlossen: ${json.insertedCount} neue Wortpaare gespeichert${groupSuffix}.`);
+            const omitted = importableCount - json.insertedCount;
+            setStatus(`Import abgeschlossen: ${json.insertedCount} neue Wortpaare gespeichert${groupSuffix}. ${duplicateCount} Duplikate, ${invalidCount} ungültig, ${skippedCount} übersprungen.`
+                + (omitted ? ` ${omitted} beim Speichern nicht übernommen.\n${rejectionDetails}` : ""));
             setPreview(null);
             setEditableRows([]);
-            setRawText("");
+            if (!omitted && invalidCount === 0 && skippedCount === 0) setRawText("");
             const nextGroups = await fetchGroups("vocab").catch(() => groups);
             setGroups(nextGroups);
         } catch {
@@ -203,7 +238,7 @@ export default function ImportClient() {
 
                 <div className="mt-6 panel space-y-4">
                     <label className="text-sm font-semibold tracking-wide">Zuordnung</label>
-                    <select className="w-full rounded-xl border border-soft bg-base px-3 py-2" value={mappingMode} onChange={(e) => setMappingMode(e.target.value as MappingMode)}>
+                    <select className="w-full rounded-xl border border-soft bg-base px-3 py-2" value={mappingMode} disabled={busy} onChange={(e) => { setMappingMode(e.target.value as MappingMode); resetPreview(); }}>
                         <option value="AUTO">Automatisch erkennen (empfohlen)</option>
                         <option value="DE_LEFT_SW_RIGHT">Deutsch links / Swahili rechts</option>
                         <option value="SW_LEFT_DE_RIGHT">Swahili links / Deutsch rechts</option>
@@ -211,54 +246,58 @@ export default function ImportClient() {
 
                     <div className="panel-subtle">
                         <label className="text-sm font-semibold">Import-Zielgruppe (optional)</label>
-                        <select className="mt-2 w-full rounded-xl border border-soft bg-base px-3 py-2" value={groupMode} onChange={(e) => setGroupMode(e.target.value as any)}>
+                        <select className="mt-2 w-full rounded-xl border border-soft bg-base px-3 py-2" value={groupMode} disabled={busy} onChange={(e) => setGroupMode(e.target.value as "none" | "existing" | "new")}>
                             <option value="none">Keine Gruppe</option>
                             <option value="existing">Bestehende Gruppe</option>
                             <option value="new">Neue Gruppe erstellen</option>
                         </select>
                         {groupMode === "existing" ? (
-                            <select className="mt-2 w-full rounded-xl border border-soft bg-base px-3 py-2" value={selectedGroupId} onChange={(e) => setSelectedGroupId(e.target.value)}>
+                            <select className="mt-2 w-full rounded-xl border border-soft bg-base px-3 py-2" value={selectedGroupId} disabled={busy} onChange={(e) => setSelectedGroupId(e.target.value)}>
                                 <option value="">Bitte wählen</option>
                                 {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
                             </select>
                         ) : null}
                         {groupMode === "new" ? (
-                            <input className="mt-2 w-full rounded-xl border border-soft bg-base px-3 py-2" placeholder="Neue Gruppe" value={newGroupName} onChange={(e) => setNewGroupName(e.target.value)} />
+                            <input className="mt-2 w-full rounded-xl border border-soft bg-base px-3 py-2" placeholder="Neue Gruppe" value={newGroupName} disabled={busy} onChange={(e) => setNewGroupName(e.target.value)} />
                         ) : null}
                     </div>
 
                     <label className="block text-sm font-semibold tracking-wide">Text einfügen</label>
-                    <textarea className="h-64 w-full rounded-xl border border-soft bg-base p-3" placeholder="1. Hund = mbwa\n• Katze - paka\nmbwa = Hund" value={rawText} onChange={(e) => setRawText(e.target.value)} />
+                    <textarea className="h-64 w-full rounded-xl border border-soft bg-base p-3" placeholder="1. Hund = mbwa\n• Katze - paka\nHaus = nyumba" value={rawText} disabled={busy} onChange={(e) => { setRawText(e.target.value); resetPreview(); }} />
 
                     <div className="mt-4 flex gap-3">
-                        <button className="btn btn-secondary text-sm" onClick={analyzeImport} disabled={isPreviewing || !rawText.trim()}>{isPreviewing ? "Prüfe..." : "Import prüfen"}</button>
+                        <button className="btn btn-secondary text-sm" onClick={analyzeImport} disabled={busy || !rawText.trim()}>{isPreviewing ? "Prüfe..." : "Import prüfen"}</button>
                         <button className="btn btn-primary text-sm disabled:opacity-50" onClick={commitImport} disabled={!canCommit}>{isCommitting ? "Importiere..." : `${importableCount} Wortpaare importieren`}</button>
                     </div>
                 </div>
 
-                {status ? <p className="mt-4 status-note">{status}</p> : null}
+                {status ? <p className="mt-4 status-note whitespace-pre-wrap">{status}</p> : null}
 
                 {preview ? (
                     <div className="mt-6 space-y-4">
                         <div className="panel text-sm space-y-1">
-                            <div>{importableCount} Zeilen sind aktuell importierbar.</div>
-                            <div>{preview.counts.duplicates} bereits vorhanden.</div>
-                            <div>{needsReviewCount} brauchen noch Review.</div>
-                            <div>{skippedCount} sind übersprungen oder bereits vorhanden.</div>
+                            <div>{preview.directionSummary}</div>
+                            <div>{preview.counts.totalLines} Zeilen, davon {preview.counts.ignored} Leer-/Kopfzeilen.</div>
+                            <div>{preview.counts.parsedValid} bei der Analyse formal gültige Wortpaare erkannt.</div>
+                            <div>{importableCount} aktuell importierbar.</div>
+                            <div>{duplicateCount} Duplikate (gespeichert oder in der Liste).</div>
+                            <div>{ambiguousCount} unsichere Zuordnungen, {conflictCount} Konflikte.</div>
+                            <div>{invalidCount} ungültig, {skippedCount} übersprungen.</div>
+                            {needsReviewCount > 0 ? <p className="text-muted">Bitte offene Zuordnungen bestätigen und Konflikte korrigieren oder überspringen. Für die gesamte Liste kann oben eine Richtung gewählt und erneut geprüft werden.</p> : null}
                         </div>
 
                         <RowBlock title="Neu / importierbar" rows={preview.newRows} />
-                        <RowBlock title="Bereits vorhanden" rows={preview.exactDuplicates} />
+                        <RowBlock title="Duplikate" rows={preview.exactDuplicates} />
 
                         <div className="panel">
-                            <h2 className="font-semibold">Review erforderlich ({editableRows.length})</h2>
+                            <h2 className="font-semibold">Zeilen prüfen ({reviewRows.length})</h2>
                             {editableRows.length === 0 ? <p className="mt-2 text-sm text-muted">Keine Einträge.</p> : null}
                             <div className="mt-3 space-y-3">
-                                {editableRows.map((row) => (
+                                {reviewRows.map((row) => (
                                     <EditableRowCard
                                         key={row.rowKey}
                                         row={row}
-                                        busy={busyRowKey === row.rowKey}
+                                        busy={busy}
                                         onChange={(next) => updateEditableRow(row.rowKey, () => next)}
                                         onSwap={() => swapDirection(row.rowKey)}
                                         onRevalidate={() => revalidateRow(row)}
@@ -280,7 +319,7 @@ export default function ImportClient() {
 
 function statusBadge(status: EditablePreviewRow["status"]) {
     if (status === "importable") return "✅ Akzeptiert";
-    if (status === "duplicate") return "ℹ️ Bereits vorhanden";
+    if (status === "duplicate") return "ℹ️ Duplikat";
     if (status === "conflict") return "⚠️ Prüfen";
     if (status === "ambiguous") return "⚠️ Richtung prüfen";
     if (status === "skipped") return "⏭️ Übersprungen";
@@ -305,7 +344,7 @@ function EditableRowCard({
     onSkip: () => void;
 }) {
     const [showAdvanced, setShowAdvanced] = useState(false);
-    const setDirection = (direction: ResolvedDirection) => onChange({ ...row, direction, status: "ambiguous", reason: "Richtung geändert. Bitte neu prüfen." });
+    const setDirection = (direction: ResolvedDirection) => onChange({ ...row, german: direction === row.direction ? row.german : row.swahili, swahili: direction === row.direction ? row.swahili : row.german, direction, selectedAction: "keep", status: "ambiguous", reason: "Richtung geändert. Bitte neu prüfen." });
 
     return (
         <div className="panel-subtle text-sm space-y-2">
@@ -313,27 +352,28 @@ function EditableRowCard({
                 <span className="font-semibold">Zeile {row.lineNumber}</span>
                 <span className="badge">{statusBadge(row.status)}</span>
             </div>
+            <p className="text-xs text-muted whitespace-pre-wrap">{row.rawLine}</p>
             <div className="grid gap-2 md:grid-cols-2">
-                <input className="rounded-lg border border-soft px-2 py-1 bg-base" value={row.german} onChange={(e) => onChange({ ...row, german: e.target.value })} placeholder="Deutsch" />
-                <input className="rounded-lg border border-soft px-2 py-1 bg-base" value={row.swahili} onChange={(e) => onChange({ ...row, swahili: e.target.value })} placeholder="Swahili" />
+                <label>Deutsch<input className="block w-full rounded-lg border border-soft px-2 py-1 bg-base" value={row.german} disabled={busy} onChange={(e) => onChange({ ...row, german: e.target.value, status: "ambiguous", selectedAction: "keep", reason: "Wert geändert. Bitte neu prüfen." })} placeholder="Deutsch" /></label>
+                <label>Swahili<input className="block w-full rounded-lg border border-soft px-2 py-1 bg-base" value={row.swahili} disabled={busy} onChange={(e) => onChange({ ...row, swahili: e.target.value, status: "ambiguous", selectedAction: "keep", reason: "Wert geändert. Bitte neu prüfen." })} placeholder="Swahili" /></label>
             </div>
             <div className="flex flex-wrap gap-2">
                 <button className="btn btn-primary text-xs" onClick={onAccept} disabled={busy}>{busy ? "Prüfe..." : "Akzeptieren"}</button>
-                <button className="btn btn-ghost text-xs" onClick={onSkip}>Überspringen</button>
+                <button className="btn btn-ghost text-xs" onClick={onSkip} disabled={busy}>Überspringen</button>
                 <button className="btn btn-utility text-xs" onClick={() => setShowAdvanced((prev) => !prev)}>
                     {showAdvanced ? "Weniger Optionen" : "Bearbeiten"}
                 </button>
             </div>
             {showAdvanced ? (
                 <div className="flex flex-wrap gap-2">
-                    <button className="btn btn-ghost text-xs" onClick={onSwap}>Richtung tauschen</button>
-                    <button className="btn btn-ghost text-xs" onClick={() => setDirection("DE_LEFT_SW_RIGHT")}>DE → SW</button>
-                    <button className="btn btn-ghost text-xs" onClick={() => setDirection("SW_LEFT_DE_RIGHT")}>SW → DE</button>
+                    <button className="btn btn-ghost text-xs" onClick={onSwap} disabled={busy}>Richtung tauschen</button>
+                    <button className="btn btn-ghost text-xs" onClick={() => setDirection("DE_LEFT_SW_RIGHT")} disabled={busy}>DE → SW</button>
+                    <button className="btn btn-ghost text-xs" onClick={() => setDirection("SW_LEFT_DE_RIGHT")} disabled={busy}>SW → DE</button>
                     <button className="btn btn-secondary text-xs" onClick={onRevalidate} disabled={busy}>{busy ? "Prüfe..." : "Neu prüfen"}</button>
                 </div>
             ) : null}
             <p className="text-xs text-muted">{row.reason}</p>
-            {row.directionExplanation ? <p className="text-xs text-muted">{row.directionExplanation}</p> : null}
+            {showAdvanced && row.directionExplanation ? <p className="text-xs text-muted">{row.directionExplanation}</p> : null}
             {row.existingMatches?.length ? (
                 <div className="text-xs text-muted">
                     <div>Bestehende ähnliche Karten:</div>
@@ -353,8 +393,8 @@ function RowBlock({ title, rows }: { title: string; rows: ParsedImportRow[] }) {
             {rows.length === 0 ? <p className="mt-2 text-sm text-muted">Keine Einträge.</p> : null}
             {rows.length > 0 ? (
                 <ul className="mt-2 space-y-1 text-sm">
-                    {rows.slice(0, 20).map((row) => (
-                        <li key={`${row.lineNumber}-${row.germanNormalized}-${row.swahiliNormalized}`}>Zeile {row.lineNumber}: {row.german} → {row.swahili}</li>
+                    {rows.map((row) => (
+                        <li key={`${row.lineNumber}-${row.germanNormalized}-${row.swahiliNormalized}`}>Zeile {row.lineNumber}: {row.german} → {row.swahili}{row.duplicateReason ? ` — ${row.duplicateReason}` : ""}{row.directionConfidence === "low" ? " (Listenrichtung übernommen)" : ""}</li>
                     ))}
                 </ul>
             ) : null}

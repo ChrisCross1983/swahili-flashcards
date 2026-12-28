@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/api/auth";
-import { supabaseServer } from "@/lib/supabaseServer";
+import { loadExistingImportCards } from "@/lib/cards/importExisting";
 import { revalidatePreviewRow, type EditablePreviewRow, type ResolvedDirection } from "@/lib/cards/import";
 
 type RevalidateRequest = {
@@ -39,21 +39,17 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: "Invalid request" }, { status: 400 });
     }
 
-    if (!isRowPayload(body.row)) {
+    if (!isRowPayload(body?.row)) {
         return NextResponse.json({ error: "Ungültige Zeile für Neuprüfung." }, { status: 400 });
     }
 
-    const { data: cards, error } = await supabaseServer
-        .from("cards")
-        .select("id, german_text, swahili_text, type")
-        .eq("owner_key", user.id);
+    const { cards: existingVocabCards, error } = await loadExistingImportCards(user.id);
 
     if (error) {
         console.error(error);
         return NextResponse.json({ error: "Neuprüfung fehlgeschlagen." }, { status: 500 });
     }
 
-    const existingVocabCards = (cards ?? []).filter((card) => card.type == null || card.type === "vocab");
     const updated = revalidatePreviewRow(body.row, existingVocabCards);
 
     return NextResponse.json({ row: updated });
