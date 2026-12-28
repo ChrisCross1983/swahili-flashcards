@@ -2452,6 +2452,7 @@ function OwnedTranslatorView({
         diagnostics: {
           ttsSpeed: speechSpeed,
           autoplayEnabled: state.autoPlay,
+          pendingAudioRetry: Boolean(retryRecording),
           ttsDecisionAt: new Date().toISOString(),
           ttsRequested: state.autoPlay,
           ttsRequestReason: state.autoPlay ? "autoplay" : "none",

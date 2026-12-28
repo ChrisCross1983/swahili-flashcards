@@ -121,6 +121,30 @@ describe("TranslatorSpeechPlayer", () => {
     expect(requestSpeech).toHaveBeenCalledOnce();
   });
 
+  it("keeps recently replayed audio rather than evicting it at the byte limit", async () => {
+    const audio = new Blob([new Uint8Array(8 * 1024 * 1024)], {type:"audio/wav"});
+    const {player, audios, requestSpeech} = createHarness([], true, async () => ({audio,diagnostics:{ttsModel:"azure-speech-standard-neural",ttsGenerationMs:400}}));
+    const entries = ["a", "b", "c", "d"].map(id => ({...entry,id}));
+    async function playAndFinish(target: TranslationEntry, audioIndex: number) {
+      const playback = player.play(target, 1);
+      await vi.waitFor(() => expect(audios[audioIndex]?.onended).toBeTypeOf("function"));
+      finishAudio(audios[audioIndex]);
+      await playback;
+    }
+    await playAndFinish(entries[0],0);
+    await playAndFinish(entries[1],1);
+    await playAndFinish(entries[2],2);
+    await playAndFinish(entries[0],0);
+    expect(requestSpeech).toHaveBeenCalledTimes(3);
+    await playAndFinish(entries[3],3);
+    expect(player.hasCachedAudio(entries[0],1)).toBe(true);
+    expect(player.hasCachedAudio(entries[1],1)).toBe(false);
+    expect(player.hasCachedAudio(entries[2],1)).toBe(true);
+    await playAndFinish(entries[0],0);
+    expect(requestSpeech).toHaveBeenCalledTimes(4);
+    player.dispose();
+  });
+
   it("records cancellation before response without retaining stale audio", async () => {
     let deliver: (asset: TranslatorSpeechAsset) => void = () => {};
     const { player, createObjectUrl } = createHarness([], true, () => new Promise((resolve) => { deliver = resolve; }));

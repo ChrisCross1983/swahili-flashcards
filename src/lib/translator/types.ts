@@ -47,6 +47,8 @@ export type TranslationDiagnostics = {
   languageMismatchResolution?: "alternative" | "keep";
   languageMismatchCorrectionMs?: number;
   languageMismatchDecisionMs?: number;
+  /** A user explicitly reprocessed a previously saved recording. */
+  pendingAudioRetry?: boolean;
   audioFinalizationMs?: number;
   translationClientHeadersMs?: number;
   translationClientDownloadMs?: number;

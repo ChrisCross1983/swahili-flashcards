@@ -278,6 +278,11 @@ export type ClassicTranslatorReportTurn = {
   providerDetectedLanguages?: string[];
   languageMismatchResolution?: "alternative" | "keep";
   languageMismatchCorrectionMs?: number;
+  pendingAudioRetry?: boolean;
+  processingKind?: "normal" | "recovery" | "failed";
+  userDecisionMs?: number | null;
+  systemStopToPlaybackMs?: number | null;
+  systemTranslationRequestMs?: number | null;
   languageMismatchDecisionMs?: number;
   audioFinalizationMs: number | null;
   translationClientHeadersMs: number | null;
@@ -920,7 +925,7 @@ function buildCriticalPath(d: Partial<TranslationDiagnostics>) {
     criticalPathStage("translation_openai", d.translationOpenAiRequestStartedAt, d.translationOpenAiCompletedAt, d.translationOpenAiTotalMs),
     criticalPathStage("translation_server_post_openai", d.translationOpenAiCompletedAt, d.translationServerSerializationDoneAt, d.translationServerPostOpenAiMs),
     criticalPathStage("translation_server_to_client", d.translationServerResponseStartedAt, d.translationClientResponseFirstByteAt, d.translationServerToClientMs),
-    criticalPathStage("translation_client_render", d.translationClientResponseCompletedAt, d.translationVisibleAt, d.translationClientPostResponseMs),
+    criticalPathStage(d.languageMismatchResolution ? "translation_response_to_visible_including_decision" : "translation_client_render", d.translationClientResponseCompletedAt, d.translationVisibleAt, d.translationClientPostResponseMs),
     criticalPathStage("tts_client_to_server", d.ttsClientRequestStartedAt, d.ttsServerRequestReceivedAt, d.ttsClientToServerMs),
     criticalPathStage("tts_server_pre_openai", d.ttsServerRequestReceivedAt, d.ttsOpenAiRequestStartedAt, d.ttsServerPreOpenAiMs),
     criticalPathStage("tts_auth", d.ttsAuthStartedAt, d.ttsAuthCompletedAt, d.ttsAuthMs),
@@ -940,13 +945,24 @@ function buildCriticalPath(d: Partial<TranslationDiagnostics>) {
   ].filter((stage): stage is ClassicCriticalPathStage => stage !== null);
 }
 
+function decisionDuration(d: Pick<Partial<TranslationDiagnostics>, "languageMismatchDecisionMs" | "languageMismatchResolution">) {
+  const duration = finite(d.languageMismatchDecisionMs);
+  return duration ?? (d.languageMismatchResolution || d.languageMismatchDecisionMs !== undefined ? null : 0);
+}
+
+function withoutDecision(value: unknown, decision: number | null) {
+  const total = finite(value);
+  return total !== null && decision !== null && decision <= total ? total - decision : null;
+}
+
 function budgetViolations(d: Partial<TranslationDiagnostics>) {
+  const decision = decisionDuration(d);
   const budgets = [
     ["warmRecordClickToRecordingStartedMs", d.warmStart ? d.recordClickToRecordingStartedMs : null, 100],
     ["stopToTranscriptFinalMs", d.stopToTranscriptFinalMs, 1_200],
-    ["transcriptFinalToTranslationVisibleMs", d.transcriptFinalToTranslationVisibleMs, 3_000],
+    [decision === 0 ? "transcriptFinalToTranslationVisibleMs" : "systemTranscriptFinalToTranslationVisibleMs", withoutDecision(d.transcriptFinalToTranslationVisibleMs, decision), 3_000],
     ["translationVisibleToFirstPlayableAudioMs", d.translationVisibleToFirstPlayableAudioMs, 1_500],
-    ["stopToPlaybackStartedMs", d.stopToPlaybackStartedMs, 5_000],
+    [decision === 0 ? "stopToPlaybackStartedMs" : "systemStopToPlaybackMs", withoutDecision(d.stopToPlaybackStartedMs, decision), 5_000],
     ["translationAuthMs", d.translationAuthMs, 150],
     ["translationValidationMs", d.translationValidationMs, 50],
     ["translationPromptPreparationMs", d.translationPromptPreparationMs, 20],
@@ -1136,6 +1152,7 @@ function turnFromValues(input: {
     ...(d.languageMismatchResolution ? { languageMismatchResolution: d.languageMismatchResolution } : {}),
     ...(d.languageMismatchDecisionMs !== undefined ? { languageMismatchDecisionMs: d.languageMismatchDecisionMs } : {}),
     ...(d.languageMismatchCorrectionMs !== undefined ? { languageMismatchCorrectionMs: d.languageMismatchCorrectionMs } : {}),
+    ...(d.pendingAudioRetry !== undefined ? { pendingAudioRetry: d.pendingAudioRetry } : {}),
     ...(d.providerDetectedLanguages !== undefined ? { providerDetectedLanguages: d.providerDetectedLanguages } : {}),
     sourceLanguage: input.sourceLanguage,
     targetLanguage: input.targetLanguage,
@@ -1819,10 +1836,28 @@ export function buildClassicTranslatorReport(input: {
       sameAudioBenchmark: input.sameAudioBenchmarksByTurn?.get(turn.turnId) ?? null,
     });
   });
+  const processingAttempts = [...(input.processingAttempts ?? [])];
+  const recoveryTurnIds = new Set(processingAttempts.filter(attempt =>
+    attempt.phase !== "primary" || attempt.outcome === "failed" ||
+    attempt.previousAttemptId !== null || Boolean(attempt.transcription?.recoveryReason),
+  ).map(attempt => attempt.turnId));
   const turns = [...successfulTurns, ...failedTurns].sort((left, right) =>
     left.createdAt.localeCompare(right.createdAt),
-  );
-  const processingAttempts = [...(input.processingAttempts ?? [])];
+  ).map((turn): ClassicTranslatorReportTurn => {
+    const recovery = turn.pendingAudioRetry || recoveryTurnIds.has(turn.turnId) ||
+      turn.diagnosticEvents.some(event => event.eventKind === "degradation" || event.eventKind === "failure") ||
+      (turn.fallbackReason !== null && !["realtime_disabled", "realtime_not_ready_at_recording_start"].includes(turn.fallbackReason));
+    const userDecisionMs = decisionDuration(turn);
+    const total = turn.stopToPlaybackStartedMs;
+    // Older reports and manual replays can lack a confirmed initial autoplay measurement.
+    const systemStopToPlaybackMs = turn.status === "success" && turn.autoplayEnabled && turn.initialAutoplayMeasured
+      ? withoutDecision(total, userDecisionMs) : null;
+    const translationTotal = turn.translationRequestMs;
+    const systemTranslationRequestMs = turn.status === "success"
+      ? withoutDecision(translationTotal, userDecisionMs) : null;
+    return {...turn, processingKind: turn.status === "failed" ? "failed" : recovery ? "recovery" : "normal",
+      userDecisionMs, systemStopToPlaybackMs, systemTranslationRequestMs};
+  });
   const qualityRecoveryAttempts = processingAttempts.filter((attempt) =>
     attempt.phase === "quality_rescue" || attempt.transcription?.recoveryReason === "quality");
   const qualityAttempts = processingAttempts.filter((attempt) => attempt.quality?.transcriptionGuardStatus === "blocked" ||
@@ -1932,6 +1967,18 @@ export function buildClassicTranslatorReport(input: {
       .filter((turn) => turn.autoplayEnabled)
       .map((turn) => turn.stopToPlaybackStartedMs),
   );
+  const classicLatency = {
+    normalSystemPostStop: metricSummary(organicSuccessfulTurns.filter(turn => turn.processingKind === "normal").map(turn => turn.systemStopToPlaybackMs ?? null)),
+    recoverySystemPostStop: metricSummary(organicSuccessfulTurns.filter(turn => turn.processingKind === "recovery").map(turn => turn.systemStopToPlaybackMs ?? null)),
+    normalSystemTranslation: metricSummary(organicSuccessfulTurns.filter(turn => turn.processingKind === "normal").map(turn => turn.systemTranslationRequestMs ?? null)),
+    recoverySystemTranslation: metricSummary(organicSuccessfulTurns.filter(turn => turn.processingKind === "recovery").map(turn => turn.systemTranslationRequestMs ?? null)),
+    userDecision: metricSummary(organicSuccessfulTurns.filter(turn => turn.languageMismatchResolution !== undefined || (turn.userDecisionMs ?? 0) > 0).map(turn => turn.userDecisionMs ?? null)),
+    initialFreshCapture: metricSummary(organicSuccessfulTurns.filter(turn => turn.freshStreamRequested).map(turn => turn.recordClickToRecordingStartedMs)),
+    reusedCapture: metricSummary(organicSuccessfulTurns.filter(turn => turn.streamReused && !turn.freshStreamRequested).map(turn => turn.recordClickToRecordingStartedMs)),
+    unknownCapture: metricSummary(organicSuccessfulTurns.filter(turn => !turn.freshStreamRequested && !turn.streamReused).map(turn => turn.recordClickToRecordingStartedMs)),
+    failedTurns: organicFailedTurns.length,
+    unmeasuredSuccessfulTurns: organicSuccessfulTurns.filter(turn => turn.systemStopToPlaybackMs === null).length,
+  };
   const translationPreOpenAi = metricSummary(
     organicSuccessfulTurns.map((turn) => turn.translationServerPreOpenAiMs),
   );
@@ -2779,6 +2826,7 @@ export function buildClassicTranslatorReport(input: {
     ttsStreamingTurns: ttsStreamingTurns.length,
     streamingFallbackTurns: streamingFallbackTurns.length,
     streamingFallbackReasons,
+    classicLatency,
     medianUserPerceivedPostStopLatencyMs: userPerceived.median,
     p90UserPerceivedPostStopLatencyMs:
       "p90" in userPerceived ? userPerceived.p90 : null,

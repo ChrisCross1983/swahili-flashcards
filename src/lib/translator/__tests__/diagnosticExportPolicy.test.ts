@@ -40,6 +40,13 @@ describe("diagnostic export privacy", () => {
     expect(JSON.stringify(report)).not.toContain("private-");
   });
 
+  it("exports only whitelisted system and human timing fields", () => {
+    const report = projectTranslatorDiagnosticReport({classicLatency:{normalSystemPostStop:{count:1,median:4000,secret:"private"}, userDecision:{count:1,median:2000},failedTurns:0},turns:[{turnId:"one",systemStopToPlaybackMs:4000,userDecisionMs:2000,processingKind:"normal",originalText:"private"}]});
+    expect(report.classicLatency).toMatchObject({normalSystemPostStop:{count:1,median:4000},userDecision:{count:1,median:2000},failedTurns:0});
+    expect(report.turns[0]).toMatchObject({systemStopToPlaybackMs:4000,userDecisionMs:2000,processingKind:"normal"});
+    expect(JSON.stringify(report)).not.toContain("private");
+  });
+
   it("adds text and upload hash only for selected evidence", () => {
     const json = JSON.stringify(projectTranslatorDiagnosticReport(raw, new Set(["allowed"])));
     expect(json).toContain("private-source");

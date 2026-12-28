@@ -30,7 +30,7 @@ Swady soll Christian und Ramona in Tansania bei realen deutsch-kiswahilischen Ge
 - Preis-Leistungs-Verhältnis für private Alltagsnutzung; möglichst wenige aktive Modelle, keine ungeprüften automatischen Modellwechsel.
 - Veränderungen isoliert entwickeln, nachvollziehbar testen und kontrolliert freigeben.
 
-**Qualitätsreihenfolge:** Bedeutung, Pflichtfakten und Aussprache/Verständlichkeit zuerst; technische Vollständigkeit und Datenschutz sind nicht verhandelbare Gates; dann Latenz, Kosten und Wartbarkeit; Natürlichkeit nachrangig. Eine optionale gewichtete Rangfolge darf niemals einen kritischen Fehler ausgleichen. Die historischen Q4-/Q5-Schwellen bleiben in ihren Berichten erhalten. Neue Abnahmekriterien müssen *vor* einem neuen Vergleich dokumentiert sein.
+**Qualitätsreihenfolge:** Bedeutung, Pflichtfakten und Aussprache/Verständlichkeit zuerst; technische Vollständigkeit und Datenschutz sind nicht verhandelbare Gates; dann Latenz, Kosten und Wartbarkeit; Natürlichkeit nachrangig. Verbindlicher Modellbewertungsgrundsatz ab Q8b.2 nach Bestehen der Ausschlussgates: Qualität 50 %, Performance 20 %, Wirtschaftlichkeit 15 %, Zuverlässigkeit 10 %, Wartbarkeit 5 %. Teilskalen und Messgrenzen vor dem Vergleich definieren; fehlende Evidenz als unbekannt ausweisen. Kritische Bedeutungs-, Vollständigkeits-, Datenintegritäts- oder Sicherheitsfehler bleiben unabhängig vom Gesamtscore Ausschlusskriterien. WER/CER und semantisch gleichwertige Zahlen-/Zeitformatierungen getrennt beurteilen. Die historischen Q4-/Q5-Schwellen bleiben in ihren Berichten erhalten. Neue Abnahmekriterien müssen *vor* einem neuen Vergleich dokumentiert sein.
 
 Pflichtfakten: Geld, Menge, Zahlen, Negationen und Modalität, Zeitwerte/-relationen, Personen-/Objektbezug, Ortsnamen, Warnungen, Reihenfolge, Fristen und wichtige Anweisungen. Ambiguität erhalten; nichts erfinden. Traditionelle Kiswahili-Uhrzeit nur bei gerechtfertigtem Kontext konvertieren (`saa nne asubuhi` → 10 Uhr morgens).
 
@@ -45,7 +45,7 @@ Pflichtfakten: Geld, Menge, Zahlen, Negationen und Modalität, Zeitwerte/-relati
 - Serverseitige Modell- und Providerentscheidung; API-Schlüssel nie im Client. Bestehende Authentifizierung, owner_key-Filter, RLS, private Storage-Pfade, Account Isolation und Consent-Grenzen bleiben erhalten.
 - Classic/Live V2 übersetzen den bestätigten Volltext. Essence ist eine getrennte Darstellung; nicht als verkürzter TTS-Ersatz verwenden.
 
-### 2.2 Dokumentierter Modellstand (Preview ist nicht Production)
+### 2.2 Dokumentierter Modellstand (historischer Q7c-Stand und aktuelle Preview)
 
 | Funktion | Geschützte Q7c-Preview | Status |
 |---|---|---|
@@ -56,7 +56,7 @@ Pflichtfakten: Geld, Menge, Zahlen, Negationen und Modalität, Zeitwerte/-relati
 | TTS | Azure Speech, Region germanywestcentral, F0 | Katja/Conrad (DE), Daudi/Rehema (SW), Starttempo 1,0 |
 | Alternative TTS | OpenAI, bewusst serverseitig konfigurierbar | vorhandene Alternative, keine automatische Azure-Fehlerweiterleitung |
 
-Production war laut letzter dokumentierter Abnahme weiterhin auf `eeece0c`, Feature-Branch `ap-02/translator-reliability-ux` zuletzt auf `da9b547`. Q7b-Bericht und finale Q7c-Dokumentschritte waren lokal noch nicht vollständig eingecheckt. Q7c-Deployment wurde als Ready gemeldet. Am 27.12.2026 bestätigte Vercel CLI die bisherigen Ready-Deployments `dpl_2TXbCXuwPgF7WVznne8ChU1hc2JJ` (Preview) und `dpl_3RkubbTV5QEkvMXcTiMW1AxSdp6R` (Production). Der lokale Branch stand auf `da9b547d51ea689cce7db15587ec3b9c69b2cc39` und dem gleichen lokalen Origin-Tracking-Ref; `origin/main` auf `eeece0c`. Q7b-Bericht unversioniert, Q7c und Roadmap lokal modifiziert. Diese Änderungen wurden erhalten. Deployment-Commit und Runtime-Variablen stammen aus Q7b/Q7c, nicht aus der erneuten Metadatenabfrage. Das Q8a-Zielprofil ist lokal und wurde nicht deployed.
+Production war laut letzter dokumentierter Abnahme weiterhin auf `eeece0c`, Feature-Branch `ap-02/translator-reliability-ux` zuletzt auf `da9b547`. Q7b-Bericht und finale Q7c-Dokumentschritte waren lokal noch nicht vollständig eingecheckt. Q7c-Deployment wurde als Ready gemeldet. Am 27.12.2026 bestätigte Vercel CLI die bisherigen Ready-Deployments `dpl_2TXbCXuwPgF7WVznne8ChU1hc2JJ` (Preview) und `dpl_3RkubbTV5QEkvMXcTiMW1AxSdp6R` (Production). Der lokale Branch stand auf `da9b547d51ea689cce7db15587ec3b9c69b2cc39` und dem gleichen lokalen Origin-Tracking-Ref; `origin/main` auf `eeece0c`. Q7b-Bericht unversioniert, Q7c und Roadmap lokal modifiziert. Diese Änderungen wurden erhalten. Deployment-Commit und Runtime-Variablen stammen aus Q7b/Q7c, nicht aus der erneuten Metadatenabfrage. Zu diesem historischen Zeitpunkt war das Q8a-Zielprofil lokal. Aktuell dokumentierte, geschützte Classic-Referenz ist Q8f.5.6 (`6c9cc11`, `dpl_52c69nqaFTprfH8ZDRnTA5Gwci8x`, `fra1`) mit `gpt-transcribe-dual-speaker`, GPT Transcribe für beide explizite Sprachrichtungen, Terra und Azure Katja/Daudi (Starttempo 0,9). Christians praktische Kurzabnahme ist in Q8b.2 dokumentiert. Q8b-Realtime und Q8b.2-Änderungen sind lokal; Production-Referenz `origin/main` bleibt `eeece0c`.
 
 ### 2.3 Bevorzugtes Zielbild
 
@@ -73,11 +73,11 @@ flowchart TD
   F -. kontrollierte Evidenz .-> H
 ```
 
-**Wunschziel:** zwei GPT-Modelle und Azure:
-- GPT Transcribe für STT in beiden Sprachen, unabhängig von AUTO oder expliziter Richtung. Aufnahme- und Transportweg dürfen die korrekte Richtung nicht verändern.
+**Verbindliches Classic-Ziel ab Q8b.2:** zwei GPT-Modelle und Azure:
+- GPT Transcribe für STT/Upload und Audio Rescue in beiden Sprachen. Explizite Sprecherbuttons sind bevorzugt; AUTO bleibt vorerst experimentell. Aufnahme- und Transportweg dürfen die korrekte Richtung nicht verändern.
 - GPT-5.6 Terra für die Textübersetzung; zunächst den bewährten Baseline-Prompt unverändert lassen.
-- Azure Speech für TTS: `de-DE-KatjaNeural` / `de-DE-ConradNeural`, `sw-TZ-DaudiNeural` / `sw-TZ-RehemaNeural` als auswählbare Stimmen. 1,0 als vorgeschlagener Startwert; langsameres Tempo optional.
-- Falls GPT Transcribe nicht nachweislich die bestehende Live/WebRTC-Funktion gleichwertig ersetzen kann, bleibt GPT Live Transcribe für diesen Weg vorerst bestehen. Es ist falsch, eine zweistufige Zielarchitektur durch einen unkontrollierten Transportumbau zu erzwingen.
+- Azure Speech für TTS: Katja (`de-DE-KatjaNeural`) und Daudi (`sw-TZ-DaudiNeural`) als Standardstimmen; Conrad und Rehema als vorhandene Alternativen. Starttempo 0,9 bei fehlender individueller Einstellung. Frankfurt (`fra1`) ist die bevorzugte geschützte Preview-Funktionsregion.
+- GPT Live Transcribe bleibt experimentell im lokalen Q8b-Pfad. Keine Realtime-Aktivierung in der geschützten Classic-Preview. Bereits vorhandene Live-Pfade und Production-Defaults werden in diesem Arbeitspaket nicht umgestellt.
 - Genau ein primärer STT-Uploadweg für DE/SW/AUTO; kein alter sprachabhängiger Mini-Fallback. Bei Fehlermeldungen klare kontrollierte Recovery mit Grenzen, niemals unbemerkte Modellkaskaden/Doppelabrechnungen.
 - Kein neues dauerhaftes Modell nur für einen einzelnen bekannten Testsatz. Erst Fehlerstufe identifizieren, dann entscheiden.
 
@@ -89,8 +89,8 @@ GPT Transcribe unterstützt fertige Dateien und commitgebundene WebSocket-Transk
 |---|---|---|
 | D01 | Erkennung, Übersetzung, Synthese getrennt | Beibehalten: Fehler lokalisierbar, Spezialanbieter austauschbar |
 | D02 | So wenige aktive Modelle wie möglich | Priorität: gemeinsames Modell DE/SW, Kompatibilität vor Zwangskonsolidierung |
-| D03 | GPT Transcribe als gemeinsamer Upload-Kandidat | Entschieden als Ziel, Sprachfreigabe noch offen |
-| D04 | GPT Live Transcribe bedingt beibehalten | Nur falls WebRTC/Live-Vorteil belegt oder Ersatz nicht gleichwertig |
+| D03 | GPT Transcribe als gemeinsames Upload-/Rescue-Modell DE/SW | Verbindlich ab Q8b.2, explizite Richtung bevorzugt, AUTO experimentell |
+| D04 | GPT Live Transcribe experimentell | Q8b.1: kritischer SW-Pflichtinformationsverlust und höherer STT-Gesamtmedian; keine Classic-Preview-Aktivierung |
 | D05 | Terra Baseline zunächst erhalten | A abgelehnt; B explorativ nicht freigegeben; gezielte semantische Regressionen statt Prompt-Overkill |
 | D06 | Azure TTS als bevorzugte Zielarchitektur | Preview technisch belegt; unabhängige Hör-/Datenschutz-/Produktfreigabe offen |
 | D07 | Legacy STT ablösen | Offiziell bestätigt: Mini, Whisper und 4o Transcribe am 26.02.2027; älterer Mini-Snapshot am 20.01.2027. Q8a lokaler Upload-/Rescue-Zielpfad, verbleibende QA-/Production-Migration im Detailbericht. |
@@ -202,13 +202,17 @@ Christian meldet auf Deployment `dpl_Bypiq55hcmAgJiuM6V9HaobKxDYB`, Commit `67ad
 
 ### Q8b — Realtime-Architektur und Performance
 
-Q8f.5.6 ist als geschützte Frankfurt-Preview `dpl_52c69nqaFTprfH8ZDRnTA5Gwci8x` auf `6c9cc11` READY, SSO und Funktionsregion `fra1` verifiziert. Kurzer Stop-/Sprachkonflikttest offen. Die aktuelle API-Dokumentation unterscheidet kontinuierliches GPT Live Transcribe (WebRTC/WebSocket) von GPT Transcribe nach Commit (Realtime über WebSocket). Ein STT-Modell für alle Pfade deckt die gewünschte kontinuierliche Browsertranskription aktuell nicht nachweislich ab. Die bestehende Architektur mit zwei STT-Modellen bleibt damit bis zum Qualitäts-/Kostenbeweis erforderlich.
+Q8f.5.6 ist als geschützte Frankfurt-Preview `dpl_52c69nqaFTprfH8ZDRnTA5Gwci8x` auf `6c9cc11` READY, SSO und Funktionsregion `fra1` verifiziert. Kurzer Stop-/Sprachkonflikttest damals offen, inzwischen Nutzerabnahme in Q8b.2 dokumentiert. Die aktuelle API-Dokumentation unterscheidet kontinuierliches GPT Live Transcribe (WebRTC/WebSocket) von GPT Transcribe nach Commit (Realtime über WebSocket). Ein STT-Modell für alle Pfade deckt die gewünschte kontinuierliche Browsertranskription aktuell nicht nachweislich ab. Für die experimentellen Realtime-Pfade ist daher weiterhin ein separates STT-Modell erforderlich; der reguläre Classic-Pfad bleibt beim Upload.
 
 Der lokal umgesetzte Preview-Wert `gpt-transcribe-dual-speaker-realtime` nutzt den vorhandenen Classic-Manager und Live-V2-WebRTC-Adapter für explizite DE-/SW-Turns. Eine frische Session mit eindeutigem `languages:[de|sw]`-Echo, kurzem Secret, senderseitigem Gating, 3,5-s-Setupbudget und manuellem Commit. Beobachtete Deltas dienen nur zur Messung; ausschließlich korrelierte Finals werden übersetzt. Bei Fehler vollständiges lokales Upload-/Rescue-Audio mit GPT Transcribe, keine reguläre Doppeltranskription. Session schließt nach Turn, kein automatischer Hintergrund-Reconnect; AUTO bleibt experimenteller Upload. WebKit-Gate bleibt bestehen; für den realen isolierten Test gezielt freigeben. Bestehende Sprachkonfliktprüfung und Terra/Azure bleiben erhalten. Stärkerer Aufwand beim Start, höhere STT-Kosten (0,017 versus 0,0045 USD/min) und historisch schwächere SW-Qualität sind offene Gates. Lokal validiert mit 1.522/1.522 Vitest, TypeScript, ESLint, isoliertem Build, Chromium/WebKit 12/12 und SEC-01 9/9. Die Offline-Mocks beweisen keine tatsächliche Provider- oder WebRTC-Latenz. Vier bestätigte synthetische Q5-Clips für einen begrenzten gepaarten Browservergleich vorbereitet; weitere menschliche SW-Regressionsfälle nur bei konkret passender Freigabe. Keine Provideraufrufe in Q8b. [Q8b-Audit, Live-Plan und Rollback](AP-02-Q8b-REALTIME-ARCHITECTURE-PERFORMANCE.md).
 
 #### Q8b.1 — Native WebRTC-Live-Evidenz
 
 Vier bestätigte synthetische Clips, 4/4 Upload und 4/4 WebRTC-STT erfolgreich, alle vier Realtime-Deltas vor Audioende. DE in beiden Wegen semantisch korrekt, Realtime schreibt Zahlen/Datum/Uhrzeit aus; SW-WER Upload 28,6 %, Realtime 35,7 %, kritischer Verlust von vier Bananen bei Rehema im Realtime-Pfad. Median Upload-Request 2.554 ms, Realtime Stop-to-Final 1.115 ms, Setup 2.943 ms (P90 4.799 ms, ein Fall über 3,5-s-Produktbudget). Gemessener Realtime-Gesamtmedian 8.963 ms, rechnerischer Upload inkl. WAV-Dauer 6.570 ms; Stop-to-Play nicht gemessen. 19+19 s gemeldete Audio-Usage, ca. 0,006808 USD geschätzt, keine Terra/TTS-Requests. Entscheidung D: Upload bleibt bevorzugt, Realtime lokal experimentell. Kein neuer Modellvergleich oder Production-Wechsel. Weiterer gezielter Aufwand nur bei belegbarem Gesamtlatenz-/Qualitätsnutzen. [Q8b.1-Bericht](AP-02-Q8b1-REALTIME-QUALITY-PERFORMANCE.md).
+
+#### Q8b.2 — Classic-Entscheidung und Performance-Audit
+
+Verbindliche Classic-Zielarchitektur siehe Abschnitt 2.3. Christian bestätigt Q8f.5.6: Sprachkonflikt erkannt, alternative Richtung gewählt, beide Übersetzungen inhaltlich korrekt, UI/UX akzeptiert, Stop laut Nutzer funktionsfähig; exportierte Events bestätigen Unterbrechung nicht unabhängig. Keine weitere manuelle Vollabnahme. Bestehende Messungen zeigen TTS-Download/-Netzrest und getrennte Auth-/Netz-Roundtrips als größte verbleibende Hypothesen; keine unbelegte Prompt-/Auth-/Streaming-Änderung. Lokal separate System-/Nutzer-/Initialisierungs-/Recovery-Zeitmessung sowie begrenzter Audio-Cache mit LRU-Treffern für Wiederholungen. Lokal validiert: Vitest 1.525/1.525, TypeScript, ESLint, Chromium/WebKit 12/12. Keine gemessene neue Online-Einsparung, kein neuer Provideraufruf. [Q8b.2-Bericht](AP-02-Q8b2-ARCHITECTURE-DECISION-CLASSIC-PERFORMANCE.md).
 
 ### Q8c — Semantik und zielgerichtete Übersetzungsqualität
 
@@ -394,4 +398,4 @@ Der Masterplan berührt die übrige Lern-App über gemeinsame Modellverwaltung, 
 
 Q8a hat den echten HEAD, Quellen, vorhandene lokale Dokumentation und den Preview-/Production-Stand abgeglichen. Bei jeder späteren Übergabe diesen Abschnitt, Kurzübernahme und Arbeitspaketstatus aktualisieren; bestehende Entscheidungen mit Grund und Datum ablösen statt löschen. Ein neuer Chat soll aus dem Repository allein den IST-Stand, das Ziel, die offene Evidenz und den nächsten Auftrag verstehen können. Q8f.5 setzt die explizite Sprecherbedienung lokal um.
 
-**Nächster Auftrag:** Q8b.1 ist abgeschlossen. GPT Transcribe Upload bleibt bevorzugt; die Q8f.5.6-Frankfurt-Preview bleibt Referenz für die kurze Stop-/Konflikt-Abnahme. Realtime ist lokal technisch belegt, jedoch mit SW-Pflichtinformationsverlust und höherem STT-Gesamtaufwand in dieser Stichprobe. Ein weiterer gezielter Setup-/Session-Reuse-Spike und menschliche SW-Qualitätsgates sind nur mit klarer Zielsetzung und passender Verarbeitung-/Kostenfreigabe sinnvoll. Das 4/6-s-Ziel bleibt offen, AUTO experimentell, Q8f.6 folgt separat. [Q8b.1-Bericht](AP-02-Q8b1-REALTIME-QUALITY-PERFORMANCE.md).
+**Nächster Auftrag:** Q8b.2 verankert die Classic-Zielarchitektur mit GPT Transcribe, Terra, Azure Katja/Daudi und Tempo 0,9; Frankfurt bevorzugt, Realtime und AUTO experimentell. Die praktische Q8f.5.6-Kurzabnahme ist dokumentiert. Nächster Performance-Schritt ist eine gezielte Messung regulärer neuer Turns und Wiederholungen mit getrennten System-/Nutzer-/Recovery-Zeiten in einer später ausdrücklich freigegebenen Classic-Preview. Das 4/6-s-Ziel bleibt offen; keine weitere Modellrunde. Q8f.6 bleibt separater Vokabelimportauftrag. [Q8b.2-Bericht](AP-02-Q8b2-ARCHITECTURE-DECISION-CLASSIC-PERFORMANCE.md).

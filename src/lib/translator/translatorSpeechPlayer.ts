@@ -149,6 +149,12 @@ export class TranslatorSpeechPlayer {
     const cacheKey = getSpeechCacheKey(entry, speed, this.dependencies.voice, this.dependencies.speechProfiles);
     let cachedSpeech = this.cache.get(cacheKey);
     const fromCache = cachedSpeech !== undefined;
+    if (cachedSpeech) {
+      // Retain recently replayed entries when the fixed byte budget is full.
+      // The key, asset identity and account-scoped lifetime stay unchanged.
+      this.cache.delete(cacheKey);
+      this.cache.set(cacheKey, cachedSpeech);
+    }
     const evidence = observeSpeechPlayback(options.onEvidence, fromCache, 1);
     const evidenceId = cachedSpeech?.evidenceId ?? newSpeechEvidenceId();
     evidence?.("requested");

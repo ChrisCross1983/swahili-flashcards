@@ -1653,3 +1653,33 @@ it.each([0, 1])("keeps discards before and after capture healthy with %i failed 
   )).toBe(true);
   expect(report.keyFindings).not.toContain("pre_turn_failure");
 });
+
+
+describe("Classic processing latency attribution", () => {
+  it("keeps the wall time and removes decision time only from measured system latency", () => {
+    const normal = entry("normal", "audio_upload_fallback");
+    const conflict = entry("conflict", "audio_upload_fallback");
+    const recovered = entry("recovery", "audio_upload_fallback");
+    const manual = entry("manual", "audio_upload_fallback");
+    const missing = entry("missing", "audio_upload_fallback");
+    for (const turn of [normal, conflict, recovered, manual, missing]) {
+      Object.assign(turn.diagnostics!, {autoplayEnabled: true, fallbackReason: "realtime_disabled",
+        initialAutoplayDiagnostics: {stopToPlaybackStartedMs: 6000}, translationRequestMs: 4000});
+    }
+    Object.assign(conflict.diagnostics!, {languageMismatchResolution:"alternative",languageMismatchDecisionMs:2000,
+      initialAutoplayDiagnostics:{stopToPlaybackStartedMs:8000},translationRequestMs:6000});
+    Object.assign(recovered.diagnostics!, {pendingAudioRetry:true,initialAutoplayDiagnostics:{stopToPlaybackStartedMs:9000}});
+    Object.assign(manual.diagnostics!, {initialAutoplayDiagnostics: undefined,stopToPlaybackStartedMs:2000});
+    Object.assign(missing.diagnostics!, {languageMismatchResolution:"keep",languageMismatchDecisionMs:undefined});
+    const report=buildClassicTranslatorReport({startedAt:new Date(0).toISOString(),userAgent:"test",platform:"test",currentMode:"de-to-sw",ttsSpeed:.9,entries:[normal,conflict,recovered,manual,missing],failedTurns:[]});
+    const rows=Object.fromEntries(report.turns.map(turn=>[turn.turnId,turn]));
+    expect(rows.normal).toMatchObject({processingKind:"normal",userDecisionMs:0,systemStopToPlaybackMs:6000});
+    expect(rows.conflict).toMatchObject({stopToPlaybackStartedMs:8000,userDecisionMs:2000,systemStopToPlaybackMs:6000,systemTranslationRequestMs:4000});
+    expect(rows.conflict.performanceBudgetViolations).toContainEqual({metric:"systemStopToPlaybackMs",budgetMs:5000,actualMs:6000});
+    expect(rows.conflict.performanceBudgetViolations.some(item=>item.metric==="stopToPlaybackStartedMs")).toBe(false);
+    expect(rows.recovery).toMatchObject({processingKind:"recovery",systemStopToPlaybackMs:9000});
+    expect(rows.manual.systemStopToPlaybackMs).toBeNull();
+    expect(rows.missing.systemStopToPlaybackMs).toBeNull();
+    expect(report.classicLatency).toMatchObject({normalSystemPostStop:{count:2,median:6000},recoverySystemPostStop:{count:1,median:9000},userDecision:{count:1,median:2000},unmeasuredSuccessfulTurns:2});
+  });
+});

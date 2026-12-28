@@ -15,6 +15,7 @@ const turnFields = [
   "turnId", "attemptId", "createdAt", "status", "translatorMode", "sourceLanguage",
   "targetLanguage", "expectedLanguage", "detectedLanguage", "classificationSource",
   "languageMismatchResolution", "languageMismatchCorrectionMs", "languageMismatchDecisionMs",
+  "pendingAudioRetry", "processingKind", "userDecisionMs", "systemStopToPlaybackMs", "systemTranslationRequestMs", "freshStreamRequested", "streamReused",
   "transcriptionPath", "transcriptionModel", "translationModel", "ttsModel", "ttsSpeed",
   "transcriptionFallbackUsed", "fallbackReason", "errorStage", "errorCode", "httpStatus",
   "transcriptionGuardStatus", "originalTextLength", "translatedTextLength",
@@ -77,9 +78,15 @@ function speech(value: unknown) {
 export function projectTranslatorDiagnosticReport(report: unknown, contentTurns?: ReadonlySet<string>) {
   const source = object(report);
   const summary = object(source.executiveSummary);
+  const latency = object(source.classicLatency);
   return {
     ...fields(source, reportFields),
     exportScope: contentTurns ? "selected_local_evidence" : "technical",
+    ...(source.classicLatency ? { classicLatency: {
+      ...fields(latency, ["failedTurns", "unmeasuredSuccessfulTurns"]),
+      ...Object.fromEntries(["normalSystemPostStop", "recoverySystemPostStop", "normalSystemTranslation", "recoverySystemTranslation", "userDecision", "initialFreshCapture", "reusedCapture", "unknownCapture"].map(key =>
+        [key, fields(latency[key], ["count", "average", "median", "p90", "min", "max"])])),
+    } } : {}),
     ...(source.session ? { session: fields(source.session, reportFields) } : {}),
     executiveSummary: {
       ...fields(summary, ["overallHealth", "recordingStartAttempts", "recordingStartFailures", "preTurnIncidentCount"]),
