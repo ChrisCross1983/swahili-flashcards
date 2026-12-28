@@ -44,6 +44,9 @@ export type TranslationDiagnostics = {
   transcriptionFallbackUsed: boolean;
   detectedLanguage: TranslationLanguage | null;
   providerDetectedLanguages?: string[];
+  languageMismatchResolution?: "alternative" | "keep";
+  languageMismatchCorrectionMs?: number;
+  languageMismatchDecisionMs?: number;
   audioFinalizationMs?: number;
   translationClientHeadersMs?: number;
   translationClientDownloadMs?: number;

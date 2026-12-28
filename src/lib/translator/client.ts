@@ -594,3 +594,10 @@ export function createTranslationEntry(
 export function getTranslatorClientErrorMessage(error: unknown) {
   return error instanceof TranslatorOperationError ? error.message : NETWORK_ERROR;
 }
+
+/** Only a single, supported, contradictory provider label warrants a user decision. */
+export function getLanguageMismatch(selected: "de" | "sw" | "auto", languages?: string[]): "de" | "sw" | null {
+  if (selected === "auto" || languages?.length !== 1) return null;
+  const detected = languages[0];
+  return (detected === "de" || detected === "sw") && detected !== selected ? detected : null;
+}

@@ -14,6 +14,7 @@ const reportFields = [
 const turnFields = [
   "turnId", "attemptId", "createdAt", "status", "translatorMode", "sourceLanguage",
   "targetLanguage", "expectedLanguage", "detectedLanguage", "classificationSource",
+  "languageMismatchResolution", "languageMismatchCorrectionMs", "languageMismatchDecisionMs",
   "transcriptionPath", "transcriptionModel", "translationModel", "ttsModel", "ttsSpeed",
   "transcriptionFallbackUsed", "fallbackReason", "errorStage", "errorCode", "httpStatus",
   "transcriptionGuardStatus", "originalTextLength", "translatedTextLength",

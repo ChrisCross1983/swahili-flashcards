@@ -276,6 +276,9 @@ type PerformanceMetric = (typeof PERFORMANCE_METRICS)[number];
 
 export type ClassicTranslatorReportTurn = {
   providerDetectedLanguages?: string[];
+  languageMismatchResolution?: "alternative" | "keep";
+  languageMismatchCorrectionMs?: number;
+  languageMismatchDecisionMs?: number;
   audioFinalizationMs: number | null;
   translationClientHeadersMs: number | null;
   translationClientDownloadMs: number | null;
@@ -1130,6 +1133,9 @@ function turnFromValues(input: {
     createdAt: input.createdAt,
     status: input.status,
     translatorMode: input.mode,
+    ...(d.languageMismatchResolution ? { languageMismatchResolution: d.languageMismatchResolution } : {}),
+    ...(d.languageMismatchDecisionMs !== undefined ? { languageMismatchDecisionMs: d.languageMismatchDecisionMs } : {}),
+    ...(d.languageMismatchCorrectionMs !== undefined ? { languageMismatchCorrectionMs: d.languageMismatchCorrectionMs } : {}),
     ...(d.providerDetectedLanguages !== undefined ? { providerDetectedLanguages: d.providerDetectedLanguages } : {}),
     sourceLanguage: input.sourceLanguage,
     targetLanguage: input.targetLanguage,

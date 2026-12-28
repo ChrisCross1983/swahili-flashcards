@@ -27,6 +27,8 @@ import type { RecordingLifecycleDiagnostic } from "@/lib/translator/diagnosticEv
 import { useAudioRecorder } from "@/lib/translator/useAudioRecorder";
 import {
   createTranslationEntry,
+  requestTextTranslation,
+  getLanguageMismatch,
   getTranslatorClientErrorMessage,
   TranslatorClientError,
 } from "@/lib/translator/client";
@@ -278,6 +280,7 @@ function OwnedTranslatorView({
     "realtime" | "semantic" | "translation" | "tts" | "network" | null
   >(null);
   const [qaLastResult, setQaLastResult] = useState<string | null>(null);
+  const [languageConflict, setLanguageConflict] = useState<{ selected: "de" | "sw"; detected: "de" | "sw"; transcript: string; choose: (alternative: boolean | null) => void } | null>(null);
   const [processingPhase, setProcessingPhase] = useState<TranslatorProcessingStage>("translation");
   const [postConversationReviewOpen, setPostConversationReviewOpen] = useState(false);
   const reviewSectionRef = useRef<HTMLDivElement | null>(null);
@@ -1914,6 +1917,7 @@ function OwnedTranslatorView({
       metrics: monitorResult.metrics,
     });
     const turnMode = retryRecording?.mode ?? activeTurnModeRef.current;
+    activeTurnModeRef.current = turnMode;
     const direction = retryRecording?.direction ?? getTranslationRequestDirection(turnMode);
     stopPendingAudioRef.current?.();
     translationInFlightRef.current = true;
@@ -2206,6 +2210,44 @@ function OwnedTranslatorView({
       });
       if (!isCurrentProcessing()) return;
       setProcessingPhase("translation");
+      const detected = dualSpeaker ? getLanguageMismatch(direction.sourceLanguage, result.diagnostics.providerDetectedLanguages) : null;
+      if (detected && direction.sourceLanguage !== "auto") {
+        const selected = direction.sourceLanguage;
+        const decisionStarted = performance.now();
+        const alternative = await new Promise<boolean | null>((resolve, reject) => {
+          const signal = abortController.signal;
+          const abort = () => reject(signal.reason);
+          signal.addEventListener("abort", abort, { once: true });
+          setLanguageConflict({ selected, detected, transcript: result.originalText, choose: (value) => {
+            signal.removeEventListener("abort", abort);
+            resolve(value);
+          } });
+        }).finally(() => { if (mountedRef.current) setLanguageConflict(null); });
+        if (!isCurrentProcessing()) return;
+        if (alternative === null) {
+          if (pendingRecording) {
+            const saved = await updatePersistedPendingAudio(pendingRecording.turnId, { status: "failed" }).catch(() => null);
+            if (!isCurrentProcessing()) return;
+            updatePendingAudio(saved ?? { ...pendingRecording, status: "failed" });
+          }
+          dispatch({ type: "DISCARD_RECORDING" });
+          return;
+        }
+        result.diagnostics.languageMismatchDecisionMs = Math.round(performance.now() - decisionStarted);
+        result.diagnostics.languageMismatchResolution = alternative ? "alternative" : "keep";
+        if (alternative) {
+          const correctionStarted = performance.now();
+          const corrected = await requestTextTranslation(result.originalText, {
+            sourceLanguage: detected, targetLanguage: selected,
+          }, 0, { signal: abortController.signal, ownerId: initialFeedbackOwnerId, correlationId: translationCorrelationId });
+          if (!isCurrentProcessing()) return;
+          result.diagnostics.languageMismatchCorrectionMs = Math.round(performance.now() - correctionStarted);
+          result.sourceLanguage = corrected.sourceLanguage;
+          result.targetLanguage = corrected.targetLanguage;
+          result.translatedText = corrected.translatedText;
+          result.essenceSummary = corrected.essenceSummary;
+        }
+      }
       if (qualityRescueAttempted) {
         sttRoutingByTurnRef.current.set(activeTurnId, "audio_rescue_quality");
         turnPerformance.setTranscriptionOutcome("audio_upload_fallback", "stt_transcript_implausible");
@@ -3339,10 +3381,15 @@ function OwnedTranslatorView({
     );
   }
 
-  function speakerButtons() {
+  function activeLanguageLabel() {
+    const mode = activeTurnModeRef.current;
+    return <span className={`self-center rounded-lg px-3 py-1 text-center text-base ${mode === "auto" ? "bg-surface-elevated text-primary" : mode === "de-to-sw" ? "translator-speaker-de" : "translator-speaker-sw"}`}>{mode === "auto" ? "AUTO" : mode === "de-to-sw" ? "Deutsch → Kiswahili" : "Kiswahili → Deutsch"}</span>;
+  }
+
+  function speakerButtons(fillAvailableHeight = false) {
     return (
-      <div className="mt-4 w-full space-y-2">
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,6.5rem),1fr))] gap-2">
+      <div className={`mt-4 w-full ${fillAvailableHeight ? "flex flex-1 flex-col gap-2" : "space-y-2"}`}>
+        <div className={`grid grid-cols-[repeat(auto-fit,minmax(min(100%,6.5rem),1fr))] gap-2 ${fillAvailableHeight ? "flex-1" : ""}`}>
           {(["de-to-sw", "sw-to-de"] as const).map((mode) => (
             <button key={mode} type="button"
               className={`btn translator-speaker-button translator-speaker-${mode === "de-to-sw" ? "de" : "sw"} min-h-36 min-w-0 flex-col gap-2 px-2 touch-manipulation`}
@@ -3393,7 +3440,7 @@ function OwnedTranslatorView({
           />
         </section>}
 
-        <section className={`panel mt-4 p-5 sm:p-6 ${dualSpeaker ? "min-h-[23rem]" : ""}`}>
+        <section className={`panel mt-4 p-5 sm:p-6 ${dualSpeaker ? "min-h-[23rem] flex flex-col gap-3" : ""}`}>
           {state.status === "idle" ? (
             <>
               <p className="text-center text-sm font-medium text-muted">
@@ -3448,7 +3495,7 @@ function OwnedTranslatorView({
                   </div>
                 </section>
               ) : null}
-              {dualSpeaker ? speakerButtons() : (<button
+              {dualSpeaker ? speakerButtons(true) : (<button
                 type="button"
                 ref={startRecordingButtonRef}
                 className="btn btn-primary mt-4 min-h-24 w-full touch-manipulation text-lg active:scale-[0.99]"
@@ -3467,10 +3514,10 @@ function OwnedTranslatorView({
 
           {state.status === "starting" || state.status === "recording" ? (
             <>
-              <div className="flex items-center justify-center gap-3 text-accent-danger-strong" role="status">
-                <span className="h-3 w-3 rounded-full bg-accent-danger" aria-hidden="true" />
+              {dualSpeaker && activeLanguageLabel()}
+              <div className={`flex items-center justify-center gap-3 text-accent-danger-strong ${dualSpeaker ? "flex-1 flex-col text-center" : ""}`} role="status">
+                {dualSpeaker ? <svg className="h-12 w-12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8" /></svg> : <span className="h-3 w-3 rounded-full bg-accent-danger" aria-hidden="true" />}
                 <p className="font-semibold">
-                  {dualSpeaker && <span className={`mb-2 inline-block rounded-lg px-3 py-1 text-base ${activeTurnModeRef.current === "auto" ? "bg-surface-elevated text-primary" : activeTurnModeRef.current === "de-to-sw" ? "translator-speaker-de" : "translator-speaker-sw"}`}>{activeTurnModeRef.current === "auto" ? "AUTO" : activeTurnModeRef.current === "de-to-sw" ? "Deutsch → Kiswahili" : "Kiswahili → Deutsch"}</span>}
                   {state.status === "starting"
                     ? SHARED_CONVERSATION_LABELS.openingMicrophone.de
                     : SHARED_CONVERSATION_LABELS.recording.de}
@@ -3502,17 +3549,24 @@ function OwnedTranslatorView({
 
           {state.status === "processing" ? (
             <>
-              <ProcessingIndicator key={processingPhase} stage={processingPhase} />
+              {dualSpeaker && activeLanguageLabel()}
+              {languageConflict ? <div className="flex flex-1 flex-col justify-center gap-3 text-center" role="status">
+                <p className="font-semibold">Sprachwahl prüfen</p>
+                <p>Die Spracherkennung meldet {languageConflict.detected === "de" ? "Deutsch" : "Kiswahili"}. Das kann auch eine Fehlzuordnung sein.</p>
+                <p className="break-words text-sm text-muted">{languageConflict.transcript}</p>
+                <button type="button" className="btn btn-primary min-h-12" onClick={() => languageConflict.choose(true)}>{languageConflict.detected === "de" ? "Deutsch → Kiswahili" : "Kiswahili → Deutsch"} übersetzen</button>
+                <button type="button" className="btn btn-secondary min-h-12" onClick={() => languageConflict.choose(false)}>Gewählte Richtung beibehalten</button>
+              </div> : <div className={dualSpeaker ? "flex flex-1 flex-col justify-center" : ""}><ProcessingIndicator key={processingPhase} stage={processingPhase} /></div>}
               {canDiscardProcessing ? (
                 <div className="mt-3 flex justify-center">
                   <DiscardRecordingButton onClick={handleDiscardRecording} />
                 </div>
-              ) : null}
+              ) : languageConflict ? <button type="button" className="btn btn-secondary min-h-12" onClick={() => languageConflict.choose(null)}>Abbrechen (Aufnahme behalten)</button> : null}
             </>
           ) : null}
 
           {state.status === "preparing" ? (
-            <div className="flex min-h-24 flex-col items-center justify-center text-center">
+            <div className={`flex min-h-24 flex-col items-center justify-center text-center ${dualSpeaker ? "flex-1" : ""}`}>
               <p className="font-semibold text-muted">
                 {SHARED_CONVERSATION_LABELS.preparingAudio.de}
                 <span className="block text-sm font-medium">
@@ -3543,7 +3597,7 @@ function OwnedTranslatorView({
           ) : null}
 
           {state.status === "playing" ? (
-            <div className="flex flex-col items-center justify-center text-center">
+            <div className={`flex flex-col items-center justify-center text-center ${dualSpeaker ? "flex-1" : ""}`}>
               <p className="text-sm font-semibold leading-tight text-accent-success-strong" role="status">
                 Sprachausgabe läuft
                 <span className="block text-xs font-medium">Inasomwa …</span>
@@ -3574,7 +3628,7 @@ function OwnedTranslatorView({
           ) : null}
 
           {state.status === "paused" ? (
-            <div className="flex min-h-24 flex-col items-center justify-center text-center">
+            <div className={`flex min-h-24 flex-col items-center justify-center text-center ${dualSpeaker ? "flex-1" : ""}`}>
               <p className="font-semibold text-primary">Wiedergabe pausiert</p>
               {dualSpeaker && speakerButtons()}
               <div className="mt-4 grid w-full grid-cols-2 gap-2">
@@ -3597,7 +3651,7 @@ function OwnedTranslatorView({
           ) : null}
 
           {state.status === "error" ? (
-            <div className="status-note status-warning">
+            <div className={`status-note status-warning ${dualSpeaker ? "flex flex-1 flex-col justify-center" : ""}`}>
               <p className="font-semibold">
                 {state.healthStatus === "auth_required"
                   ? "Anmeldung erforderlich"

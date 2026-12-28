@@ -2,6 +2,7 @@ import autoAudioResponse from "../../../../e2e/fixtures/translator-auto-audio-re
 import { describe, expect, it, vi } from "vitest";
 import {
   createTranslationEntry,
+  getLanguageMismatch,
   requestAudioTranslation,
   requestAudioTranscriptionBenchmark,
   requestTextTranslation,
@@ -273,5 +274,16 @@ describe("translator client", () => {
         authFailureType: "invalid_session",
       } });
     });
+  });
+});
+
+ describe("explicit language conflict", () => {
+  it("requires exactly one contradictory supported provider label", () => {
+    expect(getLanguageMismatch("sw", ["de"])).toBe("de");
+    expect(getLanguageMismatch("de", ["sw"])).toBe("sw");
+    for (const labels of [undefined, [], ["sw"], ["de", "sw"], ["en"]]) {
+      expect(getLanguageMismatch("sw", labels)).toBeNull();
+    }
+    expect(getLanguageMismatch("auto", ["de"])).toBeNull();
   });
 });

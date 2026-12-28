@@ -192,6 +192,14 @@ async function mockTranslatorApis(page, { failTranslation = false, delaySecondTr
   await page.route("**/api/translator/translate", async (route) => {
     const request = route.request();
     expect(request.method()).toBe("POST");
+    if (request.headers()["content-type"] === "application/json") {
+      const body = request.postDataJSON();
+      translationRequests.push(request);
+      await route.fulfill({ json: { ...autoAudioResponse, originalText: body.authoritativeTranscript,
+        sourceLanguage: body.sourceLanguage, targetLanguage: body.targetLanguage,
+        diagnostics: { ...autoAudioResponse.diagnostics, autoTranslateMs: undefined, translationMs: 100 } } });
+      return;
+    }
     expect(request.headers()["content-type"]).toMatch(/^multipart\/form-data;/i);
     translationRequests.push(request);
 
@@ -206,6 +214,10 @@ async function mockTranslatorApis(page, { failTranslation = false, delaySecondTr
       delete response.diagnostics.autoTranslateMs;
       response.diagnostics.transcriptionModel = "gpt-transcribe";
       response.diagnostics.providerDetectedLanguages = [upload.sourceLanguage === "sw" ? "de" : "sw"];
+      if (upload.sourceLanguage === "sw" && translationRequests.length === 6) {
+        response.originalText = "Guten Morgen.";
+        response.translatedText = "Guten Morgen.";
+      }
     }
     await route.fulfill(failTranslation
       ? { status: 422, json: { code: "no_speech" } }
@@ -373,6 +385,20 @@ test("translator controls fit at mobile and desktop widths", async ({ page }, te
   await login(page);
   await installMediaMocks(page);
   const { speechRequests, translationRequests } = await mockTranslatorApis(page);
+  async function captureState(name) {
+    for (const width of [320, 360, 375, 390, 430, 768, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      if (width === 320 || width === 1280) await page.screenshot({ path: testInfo.outputPath(`${name}-${width}.png`) });
+    }
+    await page.setViewportSize({ width: 844, height: 390 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.setViewportSize({ width: 320, height: 844 });
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+    await page.setViewportSize({ width: 390, height: 844 });
+  }
 
   for (const width of [320, 360, 375, 390, 430, 768, 1024, 1280]) {
     await page.setViewportSize({ width, height: 800 });
@@ -420,12 +446,18 @@ test("translator controls fit at mobile and desktop widths", async ({ page }, te
     for (const [index, name] of ["Deutsch sprechen", "Kiswahili sprechen", "Deutsch sprechen", "Kiswahili sprechen", "Aufnahme starten – AUTO experimentell"].entries()) {
       await page.getByRole("button", { name, exact: true }).click();
       await expect(page.getByText("Aufnahme läuft …")).toBeVisible();
-      if (index < 2) await page.screenshot({ path: testInfo.outputPath(`speaker-recording-${index}.png`) });
+      if (index === 0) await captureState("speaker-recording");
       await expect(page.getByRole("button", { name: "Deutsch sprechen" })).toHaveCount(0);
       await page.getByRole("button", { name: /^Übersetzen/ }).click();
+      if (index < 4) {
+        await expect(page.getByText("Sprachwahl prüfen")).toBeVisible();
+        expect(speechRequests).toHaveLength(index);
+        if (index === 0) await captureState("speaker-conflict");
+        await page.getByRole("button", { name: "Gewählte Richtung beibehalten" }).click();
+      }
       await expect(page.getByTestId("translation-entry")).toHaveCount(index + 1);
       await expect(page.getByText("Sprachausgabe läuft", { exact: false })).toBeVisible();
-      if (index < 2) await page.screenshot({ path: testInfo.outputPath(`speaker-playing-${index}.png`) });
+      if (index === 0) await captureState("speaker-playing");
     }
     const uploads = await page.evaluate(() => window.testTranslationUploads);
     expect(translationRequests).toHaveLength(5);
@@ -433,6 +465,22 @@ test("translator controls fit at mobile and desktop widths", async ({ page }, te
     expect(uploads.map(({ sourceLanguage, targetLanguage }) => [sourceLanguage, targetLanguage])).toEqual([
       ["de", "sw"], ["sw", "de"], ["de", "sw"], ["sw", "de"], ["auto", "auto"],
     ]);
+    await page.getByRole("button", { name: "Kiswahili sprechen" }).click();
+    await page.getByRole("button", { name: /^Übersetzen/ }).click();
+    await expect(page.getByText("Sprachwahl prüfen")).toBeVisible();
+    await page.getByRole("button", { name: "Deutsch → Kiswahili übersetzen" }).click();
+    await expect(page.getByTestId("translation-entry")).toHaveCount(6);
+    expect(translationRequests).toHaveLength(7);
+    expect(translationRequests.at(-1).postDataJSON()).toMatchObject({ sourceLanguage: "de", targetLanguage: "sw", authoritativeTranscript: "Guten Morgen." });
+    await expect.poll(() => speechRequests.at(-1)?.language).toBe("sw");
+    await page.getByRole("button", { name: "Deutsch sprechen" }).click();
+    await page.getByRole("button", { name: /^Übersetzen/ }).click();
+    await expect(page.getByText("Sprachwahl prüfen")).toBeVisible();
+    await page.getByRole("button", { name: /^Verwerfen.*Futa rekodi$/ }).click();
+    await expect(page.getByText("Sprachwahl prüfen")).toHaveCount(0);
+    await expect(page.getByTestId("translation-entry")).toHaveCount(6);
+    expect(translationRequests).toHaveLength(8);
+    expect(speechRequests).toHaveLength(6);
   }
 });
 
@@ -619,7 +667,14 @@ test("discard during translation ignores late success and retains other Pending 
   await recordAndTranslate(page);
   const retryButton = page.getByRole("button", { name: "Erneut übersetzen" });
   await expect(retryButton).toHaveCount(1);
-  if (dualSpeaker) await page.screenshot({ path: testInfo.outputPath("speaker-error-retry.png") });
+  if (dualSpeaker) {
+    for (const width of [320, 360, 375, 390, 430, 768, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      if (width === 320 || width === 1280) await page.screenshot({ path: testInfo.outputPath(`speaker-error-retry-${width}.png`) });
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+  }
   const [olderRecording] = await readPendingAudioRows(page);
   expect(translationRequests).toHaveLength(1);
   expect(olderRecording).toMatchObject({
@@ -637,7 +692,12 @@ test("discard during translation ignores late success and retains other Pending 
   await expect.poll(() => page.evaluate(() => window.testTranslationUploads.length)).toBe(2);
   if (dualSpeaker) {
     await expect(page.getByText("Sprache wird erkannt und übersetzt …")).toBeVisible();
-    await page.screenshot({ path: testInfo.outputPath("speaker-processing.png") });
+    for (const width of [320, 360, 375, 390, 430, 768, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      if (width === 320 || width === 1280) await page.screenshot({ path: testInfo.outputPath(`speaker-processing-${width}.png`) });
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
   }
 
   const recordingsDuringTranslation = await readPendingAudioRows(page);
