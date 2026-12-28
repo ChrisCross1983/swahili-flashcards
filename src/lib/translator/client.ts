@@ -28,6 +28,7 @@ import {
 } from "@/lib/translator/recordedAudio";
 import type { TranscriptionProvenance, TranslatorProcessingAttempt } from "./transcriptionProvenance";
 import type { TranscriptAnomalyMetrics } from "@/lib/translator/transcriptAnomaly";
+import { detectConflictTextLanguage, targetForSource } from "./live/languageDetection";
 
 const NETWORK_ERROR =
   "Die Übersetzung konnte nicht geladen werden. Bitte versuche es erneut.";
@@ -595,9 +596,24 @@ export function getTranslatorClientErrorMessage(error: unknown) {
   return error instanceof TranslatorOperationError ? error.message : NETWORK_ERROR;
 }
 
-/** Only a single, supported, contradictory provider label warrants a user decision. */
-export function getLanguageMismatch(selected: "de" | "sw" | "auto", languages?: string[]): "de" | "sw" | null {
-  if (selected === "auto" || languages?.length !== 1) return null;
-  const detected = languages[0];
-  return (detected === "de" || detected === "sw") && detected !== selected ? detected : null;
+/** Request a decision for conflicting provider metadata or clear text evidence. */
+export function getLanguageMismatch(
+  selected: "de" | "sw" | "auto",
+  languages?: string[],
+  texts?: Pick<TranslationResult, "originalText" | "translatedText">,
+): "de" | "sw" | null {
+  if (selected === "auto") return null;
+  const opposite = targetForSource(selected);
+  if (languages?.length === 1 && languages[0] === opposite) return opposite;
+  if (!texts || detectConflictTextLanguage(texts.originalText) !== opposite) return null;
+
+  const normalize = (text: string) => text.normalize("NFKC").toLowerCase()
+    .match(/[\p{L}\p{N}]+/gu)?.join(" ") ?? "";
+  const original = normalize(texts.originalText);
+  const translation = normalize(texts.translatedText);
+  // A copied sentence is relevant only with independent language evidence.
+  // Clear output-language evidence also catches copied paraphrases and reversed output.
+  const outputLanguage = detectConflictTextLanguage(texts.translatedText);
+  const copied = original !== "" && original === translation;
+  return copied || outputLanguage === opposite || outputLanguage === selected ? opposite : null;
 }

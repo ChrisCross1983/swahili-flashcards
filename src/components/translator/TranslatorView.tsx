@@ -2210,7 +2210,7 @@ function OwnedTranslatorView({
       });
       if (!isCurrentProcessing()) return;
       setProcessingPhase("translation");
-      const detected = dualSpeaker ? getLanguageMismatch(direction.sourceLanguage, result.diagnostics.providerDetectedLanguages) : null;
+      const detected = dualSpeaker ? getLanguageMismatch(direction.sourceLanguage, result.diagnostics.providerDetectedLanguages, result) : null;
       if (detected && direction.sourceLanguage !== "auto") {
         const selected = direction.sourceLanguage;
         const decisionStarted = performance.now();
@@ -3552,7 +3552,7 @@ function OwnedTranslatorView({
               {dualSpeaker && activeLanguageLabel()}
               {languageConflict ? <div className="flex flex-1 flex-col justify-center gap-3 text-center" role="status">
                 <p className="font-semibold">Sprachwahl prüfen</p>
-                <p>Die Spracherkennung meldet {languageConflict.detected === "de" ? "Deutsch" : "Kiswahili"}. Das kann auch eine Fehlzuordnung sein.</p>
+                <p>Der erkannte Text oder die Sprachmeldung deutet auf {languageConflict.detected === "de" ? "Deutsch" : "Kiswahili"} hin. Bitte prüfe die Richtung.</p>
                 <p className="break-words text-sm text-muted">{languageConflict.transcript}</p>
                 <button type="button" className="btn btn-primary min-h-12" onClick={() => languageConflict.choose(true)}>{languageConflict.detected === "de" ? "Deutsch → Kiswahili" : "Kiswahili → Deutsch"} übersetzen</button>
                 <button type="button" className="btn btn-secondary min-h-12" onClick={() => languageConflict.choose(false)}>Gewählte Richtung beibehalten</button>
@@ -3588,7 +3588,7 @@ function OwnedTranslatorView({
               </button>)}
               <button
                 type="button"
-                className="btn btn-secondary mt-2 min-h-12 w-full touch-manipulation"
+                className="btn btn-danger translator-stop mt-2 min-h-12 w-full touch-manipulation"
                 onClick={handleStopPlayback}
               >
                 <span aria-hidden="true">■</span> Sprachausgabe stoppen
@@ -3618,7 +3618,7 @@ function OwnedTranslatorView({
                 </button>)}
                 <button
                   type="button"
-                  className="btn btn-secondary min-h-12 w-full touch-manipulation border bg-transparent text-sm"
+                  className="btn btn-danger translator-stop min-h-12 w-full touch-manipulation text-sm"
                   onClick={handleStopPlayback}
                 >
                   <span aria-hidden="true">■</span> Sprachausgabe stoppen
@@ -3641,7 +3641,7 @@ function OwnedTranslatorView({
                 </button>
                 <button
                   type="button"
-                  className="btn btn-danger min-h-12"
+                  className="btn btn-danger translator-stop min-h-12"
                   onClick={handleStopPlayback}
                 >
                   <span aria-hidden="true">■</span> Stop

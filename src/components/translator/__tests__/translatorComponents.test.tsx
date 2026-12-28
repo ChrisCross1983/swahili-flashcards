@@ -180,6 +180,9 @@ describe("translator components", () => {
     expect(preparing).not.toContain("Sprachausgabe stoppen");
     expect(playing).toContain("Pause");
     expect(playing).toContain("Stop");
+    expect(playing).toContain("btn btn-danger translator-stop min-h-12");
+    expect(preparing).toContain("btn btn-danger translator-stop min-h-12");
+    expect(paused).toContain("btn btn-danger translator-stop min-h-12");
     expect(paused).toContain("Fortsetzen");
     expect(paused).toContain("Stop");
   });
@@ -205,7 +208,8 @@ describe("translator components", () => {
     expect(playingUi).toContain("Inasomwa …");
     expect(playingUi).toContain("Sprachausgabe stoppen");
     expect(playingUi).toContain("btn btn-primary min-h-20");
-    expect(playingUi).toContain("btn btn-secondary min-h-12");
+    expect(playingUi).toContain("btn btn-danger translator-stop min-h-12");
+    expect(preparingUi).toContain("btn btn-danger translator-stop mt-2 min-h-12");
     expect(playingUi).toContain("SHARED_CONVERSATION_LABELS.startRecording.de");
     expect(source).toContain('dispatch({ type: "PLAYBACK_STARTED" })');
     expect(source).toContain('ttsGenerationOutcome: playbackStarted ? (speechReady ? "success" : "aborted") : isCurrentRun ? "aborted" : "stale_result"');

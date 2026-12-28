@@ -137,6 +137,21 @@
     background-color: var(--accent-danger-strong);
   }
 
+  .translator-stop {
+    background-color: #b42318;
+    color: #fff;
+    border-color: #912018;
+  }
+
+  .translator-stop:hover:not(:disabled) {
+    background-color: #912018;
+  }
+
+  .translator-stop:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -4px;
+  }
+
   .btn-ghost {
     background-color: var(--surface-elevated);
     color: var(--text-muted);

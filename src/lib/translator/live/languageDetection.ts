@@ -43,6 +43,21 @@ export function detectLiveLanguage(text: string): LiveDetectedLanguage {
   return "unknown";
 }
 
+/** Strong sentence evidence for a user-facing conflict hint. Short and mixed
+ * phrases deliberately remain unknown; no provider or fuzzy prefix scores. */
+export function detectConflictTextLanguage(text: string): LiveDetectedLanguage {
+  const tokens = words(text);
+  if (tokens.length < 4) return "unknown";
+  const distinct = new Set(tokens);
+  const german = [...distinct].filter(token => GERMAN_WORDS.has(token) || ["mir", "mich", "dir", "uns", "euch", "den", "dem"].includes(token));
+  const swahili = [...distinct].filter(token => SWAHILI_WORDS.has(token));
+  if (german.length >= 2 && swahili.length === 0 &&
+      german.some(token => ["bitte", "ich", "mir", "mich", "dir", "uns", "euch", "wir", "nicht", "kann", "können", "was", "wie", "warum", "wann"].includes(token))) return "de";
+  if (swahili.length >= 2 && german.length === 0 &&
+      swahili.some(token => !["na", "ya", "za", "kwa"].includes(token))) return "sw";
+  return "unknown";
+}
+
 export function targetForSource(source: "de" | "sw") {
   return source === "de" ? ("sw" as const) : ("de" as const);
 }

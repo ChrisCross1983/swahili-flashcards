@@ -48,6 +48,7 @@ async function installMediaMocks(page, { delayedPermission = false } = {}) {
   await page.route("**/api/translator/live/v2/session", (route) => route.abort());
   await page.addInitScript(({ delayedPermission, mockRecordingSize }) => {
     window.captureTracks = [];
+    window.testAudioPauseCount = 0;
     let recordingNumber = 0;
     let releaseFirstPermission;
     window.releaseFirstPermission = () => releaseFirstPermission();
@@ -99,7 +100,7 @@ async function installMediaMocks(page, { delayedPermission = false } = {}) {
         return Promise.resolve();
       }
 
-      pause() {}
+      pause() { window.testAudioPauseCount += 1; }
 
       removeAttribute(name) { if (name === "src") this.src = ""; }
     }
@@ -196,6 +197,8 @@ async function mockTranslatorApis(page, { failTranslation = false, delaySecondTr
       const body = request.postDataJSON();
       translationRequests.push(request);
       await route.fulfill({ json: { ...autoAudioResponse, originalText: body.authoritativeTranscript,
+        ...(body.authoritativeTranscript === "Guten Morgen, bitte bring mir drei Flaschen Wasser."
+          ? { translatedText: "Habari za asubuhi, tafadhali niletee chupa tatu za maji." } : {}),
         sourceLanguage: body.sourceLanguage, targetLanguage: body.targetLanguage,
         diagnostics: { ...autoAudioResponse.diagnostics, autoTranslateMs: undefined, translationMs: 100 } } });
       return;
@@ -215,8 +218,14 @@ async function mockTranslatorApis(page, { failTranslation = false, delaySecondTr
       response.diagnostics.transcriptionModel = "gpt-transcribe";
       response.diagnostics.providerDetectedLanguages = [upload.sourceLanguage === "sw" ? "de" : "sw"];
       if (upload.sourceLanguage === "sw" && translationRequests.length === 6) {
-        response.originalText = "Guten Morgen.";
-        response.translatedText = "Guten Morgen.";
+        response.originalText = "Guten Morgen, bitte bring mir drei Flaschen Wasser.";
+        response.translatedText = response.originalText;
+        response.diagnostics.providerDetectedLanguages = ["sw"];
+      }
+      if (upload.sourceLanguage === "sw" && translationRequests.length === 9) {
+        response.originalText = "Maria Müller 25.000";
+        response.translatedText = response.originalText;
+        response.diagnostics.providerDetectedLanguages = ["sw"];
       }
     }
     await route.fulfill(failTranslation
@@ -457,7 +466,17 @@ test("translator controls fit at mobile and desktop widths", async ({ page }, te
       }
       await expect(page.getByTestId("translation-entry")).toHaveCount(index + 1);
       await expect(page.getByText("Sprachausgabe läuft", { exact: false })).toBeVisible();
-      if (index === 0) await captureState("speaker-playing");
+      if (index === 0) {
+        await captureState("speaker-playing");
+        const stop = page.getByRole("button", { name: "Sprachausgabe stoppen" });
+        await expect(stop).toHaveCSS("background-color", /^(rgb\(180, 35, 24\)|rgb\(145, 32, 24\))$/);
+        expect((await stop.boundingBox())?.height).toBeGreaterThanOrEqual(48);
+        const pauses = await page.evaluate(() => window.testAudioPauseCount);
+        await stop.click();
+        await expect(page.getByRole("button", { name: "Sprachausgabe stoppen" })).toHaveCount(0);
+        expect(await page.evaluate(() => window.testAudioPauseCount)).toBeGreaterThan(pauses);
+        expect(speechRequests).toHaveLength(1);
+      }
     }
     const uploads = await page.evaluate(() => window.testTranslationUploads);
     expect(translationRequests).toHaveLength(5);
@@ -468,11 +487,14 @@ test("translator controls fit at mobile and desktop widths", async ({ page }, te
     await page.getByRole("button", { name: "Kiswahili sprechen" }).click();
     await page.getByRole("button", { name: /^Übersetzen/ }).click();
     await expect(page.getByText("Sprachwahl prüfen")).toBeVisible();
+    expect(translationRequests).toHaveLength(6);
+    expect(speechRequests).toHaveLength(5);
     await page.getByRole("button", { name: "Deutsch → Kiswahili übersetzen" }).click();
     await expect(page.getByTestId("translation-entry")).toHaveCount(6);
     expect(translationRequests).toHaveLength(7);
-    expect(translationRequests.at(-1).postDataJSON()).toMatchObject({ sourceLanguage: "de", targetLanguage: "sw", authoritativeTranscript: "Guten Morgen." });
+    expect(translationRequests.at(-1).postDataJSON()).toMatchObject({ sourceLanguage: "de", targetLanguage: "sw", authoritativeTranscript: "Guten Morgen, bitte bring mir drei Flaschen Wasser." });
     await expect.poll(() => speechRequests.at(-1)?.language).toBe("sw");
+    expect(await page.evaluate(() => window.testTranslationUploads.filter(upload => upload.audioSize !== null))).toHaveLength(6);
     await page.getByRole("button", { name: "Deutsch sprechen" }).click();
     await page.getByRole("button", { name: /^Übersetzen/ }).click();
     await expect(page.getByText("Sprachwahl prüfen")).toBeVisible();
@@ -481,6 +503,13 @@ test("translator controls fit at mobile and desktop widths", async ({ page }, te
     await expect(page.getByTestId("translation-entry")).toHaveCount(6);
     expect(translationRequests).toHaveLength(8);
     expect(speechRequests).toHaveLength(6);
+    await page.getByRole("button", { name: "Kiswahili sprechen" }).click();
+    await page.getByRole("button", { name: /^Übersetzen/ }).click();
+    await expect(page.getByTestId("translation-entry")).toHaveCount(7);
+    await expect(page.getByText("Sprachwahl prüfen")).toHaveCount(0);
+    await expect.poll(() => speechRequests.length).toBe(7);
+    expect(translationRequests).toHaveLength(9);
+    expect(speechRequests.at(-1)).toMatchObject({ text: "Maria Müller 25.000", language: "de" });
   }
 });
 

@@ -277,7 +277,7 @@ describe("translator client", () => {
   });
 });
 
- describe("explicit language conflict", () => {
+describe("explicit language conflict", () => {
   it("requires exactly one contradictory supported provider label", () => {
     expect(getLanguageMismatch("sw", ["de"])).toBe("de");
     expect(getLanguageMismatch("de", ["sw"])).toBe("sw");
@@ -285,5 +285,30 @@ describe("translator client", () => {
       expect(getLanguageMismatch("sw", labels)).toBeNull();
     }
     expect(getLanguageMismatch("auto", ["de"])).toBeNull();
+  });
+});
+
+
+describe("text evidence for an explicit language conflict", () => {
+  const german = "Guten Morgen, bitte bring mir drei Flaschen Wasser.";
+  const swahili = "Nipe ndizi nne na maembe mawili, tafadhali.";
+  const evidence = (originalText: string, translatedText = originalText) => ({ originalText, translatedText });
+
+  it("finds copied German and Kiswahili sentences even with matching but wrong provider labels", () => {
+    expect(getLanguageMismatch("sw", ["sw"], evidence(german))).toBe("de");
+    expect(getLanguageMismatch("de", ["de"], evidence(swahili))).toBe("sw");
+    expect(getLanguageMismatch("sw", undefined, evidence(german, german.toUpperCase().replace(/[,.]/g, "")))).toBe("de");
+    expect(getLanguageMismatch("sw", ["sw", "de"], evidence(german, "Bitte bring mir drei Flaschen Wasser morgen."))).toBe("de");
+    expect(getLanguageMismatch("sw", ["sw"], evidence(german, "Tafadhali niletee chupa tatu za maji."))).toBe("de");
+  });
+
+  it("preserves selected language for names, numbers, short and mixed phrases or correctly routed sentences", () => {
+    for (const text of ["Maria Müller", "25.000", "16:20 Uhr", "Hotel Kilimanjaro", "Guten Morgen.", "Taxi", "Berlin na Dar es Salaam", "Bitte bring mir maji ya kunywa."]) {
+      expect(getLanguageMismatch("sw", ["sw"], evidence(text))).toBeNull();
+      expect(getLanguageMismatch("de", ["de"], evidence(text))).toBeNull();
+    }
+    expect(getLanguageMismatch("de", ["de"], evidence(german))).toBeNull();
+    expect(getLanguageMismatch("sw", ["sw"], evidence(swahili, "Gib mir bitte vier Bananen und zwei Mangos."))).toBeNull();
+    expect(getLanguageMismatch("auto", ["sw"], evidence(german))).toBeNull();
   });
 });

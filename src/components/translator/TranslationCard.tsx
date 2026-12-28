@@ -250,7 +250,7 @@ export default function TranslationCard({
             </p>
             <button
               type="button"
-              className="btn btn-danger min-h-12 px-4"
+              className="btn btn-danger translator-stop min-h-12 px-4"
               onClick={onStop}
             >
               <span aria-hidden="true">■</span> Vorbereitung abbrechen
@@ -269,7 +269,7 @@ export default function TranslationCard({
             </button>
             <button
               type="button"
-              className="btn btn-danger min-h-12"
+              className="btn btn-danger translator-stop min-h-12"
               onClick={onStop}
             >
               <span aria-hidden="true">■</span> Stop
@@ -288,7 +288,7 @@ export default function TranslationCard({
             </button>
             <button
               type="button"
-              className="btn btn-danger min-h-12"
+              className="btn btn-danger translator-stop min-h-12"
               onClick={onStop}
             >
               <span aria-hidden="true">■</span> Stop
