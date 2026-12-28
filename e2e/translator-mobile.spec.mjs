@@ -10,6 +10,7 @@ const autoAudioResponse = requireFixture("./fixtures/translator-auto-audio-respo
 
 const dualSpeaker = process.env.PLAYWRIGHT_TRANSLATOR_DUAL_SPEAKER === "1";
 const azurePreview = process.env.PLAYWRIGHT_TRANSLATOR_AZURE_PREVIEW === "1";
+const directedRealtime = process.env.PLAYWRIGHT_TRANSLATOR_DIRECTED_REALTIME === "1";
 const defaultTempo = azurePreview ? (dualSpeaker ? 0.9 : 1) : DEFAULT_SPEECH_SPEED;
 
 const mockRecordingSize = 4096;
@@ -198,7 +199,8 @@ async function mockTranslatorApis(page, { failTranslation = false, delaySecondTr
       translationRequests.push(request);
       await route.fulfill({ json: { ...autoAudioResponse, originalText: body.authoritativeTranscript,
         ...(body.authoritativeTranscript === "Guten Morgen, bitte bring mir drei Flaschen Wasser."
-          ? { translatedText: "Habari za asubuhi, tafadhali niletee chupa tatu za maji." } : {}),
+          ? { translatedText: "Habari za asubuhi, tafadhali niletee chupa tatu za maji." }
+          : body.sourceLanguage === "sw" ? { translatedText: "Guten Morgen." } : {}),
         sourceLanguage: body.sourceLanguage, targetLanguage: body.targetLanguage,
         diagnostics: { ...autoAudioResponse.diagnostics, autoTranslateMs: undefined, translationMs: 100 } } });
       return;
@@ -510,6 +512,82 @@ test("translator controls fit at mobile and desktop widths", async ({ page }, te
     await expect.poll(() => speechRequests.length).toBe(7);
     expect(translationRequests).toHaveLength(9);
     expect(speechRequests.at(-1)).toMatchObject({ text: "Maria Müller 25.000", language: "de" });
+    if (directedRealtime) {
+      // All earlier turns use the existing rejected-session mock. Exercise real
+      // page wiring on a fresh, successful mocked WebRTC transport now.
+      await page.evaluate(() => {
+        const nextFetch = window.fetch.bind(window);
+        window.directedSessions = [];
+        window.directedFailSetup = false;
+        window.fetch = async (input, options) => {
+          if (input === "/api/translator/live/v2/session") {
+            const { sourceLanguage } = JSON.parse(options.body);
+            const session = { sourceLanguage, gated: false, enabled: false, commits: 0, closed: false };
+            window.directedSessions.push(session);
+            if (window.directedFailSetup) return new Response(null, {status:503});
+            return Response.json({ clientSecret: "synthetic-ephemeral", expiresAt: Math.floor(Date.now()/1000)+60,
+              transcriptionModel: "gpt-live-transcribe", providerReportedTranscriptionModel: "gpt-live-transcribe", sourceLanguage });
+          }
+          if (input === "https://api.openai.com/v1/realtime/calls") return new Response("synthetic-sdp", {status:201});
+          return nextFetch(input, options);
+        };
+        class MockPeer {
+          connectionState = "connecting";
+          iceConnectionState = "checking";
+          signalingState = "stable";
+          session = window.directedSessions.at(-1);
+          sender = { track: null, replaceTrack: async track => {
+            this.sender.track = track;
+            if (track) this.session.enabled = true;
+            else this.session.gated = true;
+          }};
+          addTrack(track) { this.sender.track = track; return this.sender; }
+          createDataChannel() {
+            const emit = event => this.channel.onmessage?.({data: JSON.stringify(event)});
+            this.channel = { readyState: "connecting", send: raw => {
+              const event = JSON.parse(raw);
+              if (event.type !== "input_audio_buffer.commit") return;
+              this.session.commits += 1;
+              this.session.disabledAtCommit = this.sender.track === null;
+              const item_id = `item-${window.directedSessions.length}`;
+              queueMicrotask(() => {
+                emit({type:"conversation.item.input_audio_transcription.completed",item_id,
+                  transcript:this.session.sourceLanguage === "de" ? "Guten Morgen." : "Habari za asubuhi."});
+                emit({type:"input_audio_buffer.committed",item_id});
+              });
+            }, close() { this.readyState = "closed"; }};
+            return this.channel;
+          }
+          async createOffer() { this.session.gatedBeforeOffer = this.sender.track === null; return {type:"offer",sdp:"offer"}; }
+          async setLocalDescription() {}
+          async setRemoteDescription() { this.connectionState = "connected"; this.channel.readyState = "open"; this.channel.onopen?.(); }
+          close() { this.session.closed = true; this.connectionState = "closed"; }
+        }
+        window.RTCPeerConnection = MockPeer;
+      });
+      const priorUploads = await page.evaluate(() => window.testTranslationUploads.filter(upload => upload.audioSize !== null).length);
+      for (const [index, name] of ["Deutsch sprechen", "Kiswahili sprechen"].entries()) {
+        await page.getByRole("button", {name}).click();
+        await expect(page.getByText("Aufnahme läuft …")).toBeVisible();
+        await page.getByRole("button", {name:/^Übersetzen/}).click();
+        await expect(page.getByTestId("translation-entry")).toHaveCount(8+index);
+        await expect.poll(() => speechRequests.length).toBe(8+index);
+        expect(translationRequests.at(-1).postDataJSON()).toMatchObject({sourceLanguage:index === 0 ? "de" : "sw",targetLanguage:index === 0 ? "sw" : "de"});
+      }
+      expect(await page.evaluate(() => window.directedSessions)).toEqual(["de","sw"].map(sourceLanguage => ({sourceLanguage,gated:true,enabled:true,commits:1,closed:true,gatedBeforeOffer:true,disabledAtCommit:true})));
+      expect(await page.evaluate(() => window.testTranslationUploads.filter(upload => upload.audioSize !== null).length)).toBe(priorUploads);
+      await page.evaluate(() => { window.directedFailSetup = true; });
+      await page.getByRole("button", {name:"Deutsch sprechen"}).click();
+      await expect(page.getByText("Aufnahme läuft …")).toBeVisible();
+      await page.getByRole("button", {name:/^Übersetzen/}).click();
+      await expect(page.getByText("Sprachwahl prüfen")).toBeVisible();
+      await page.getByRole("button", {name:"Gewählte Richtung beibehalten"}).click();
+      await expect(page.getByTestId("translation-entry")).toHaveCount(10);
+      await expect.poll(() => speechRequests.length).toBe(10);
+      expect(await page.evaluate(() => window.testTranslationUploads.filter(upload => upload.audioSize !== null).length)).toBe(priorUploads+1);
+      expect(translationRequests).toHaveLength(12);
+      expect(await page.evaluate(() => window.directedSessions.length)).toBe(3);
+    }
   }
 });
 

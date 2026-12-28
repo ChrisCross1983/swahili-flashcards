@@ -847,3 +847,66 @@ describe("RealtimeTranscriptionClientV2", () => {
     client.disconnect();
   });
 });
+
+describe("directed WebRTC transport", () => {
+  beforeEach(() => { peers.length = 0; vi.stubGlobal("RTCPeerConnection", FakePeer); });
+  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+  function directedCredential(sourceLanguage: "de" | "sw") {
+    return Response.json({clientSecret: "ephemeral", expiresAt: Math.floor(Date.now()/1000)+60,
+      transcriptionModel: "gpt-live-transcribe", providerReportedTranscriptionModel: "gpt-live-transcribe", sourceLanguage});
+  }
+
+  it("keeps the sender detached until recording, records only partial timing and accepts only the acknowledged final", async () => {
+    const onDelta = vi.fn(); const onDiagnosticEvent = vi.fn();
+    const fetchMock = vi.fn().mockResolvedValueOnce(directedCredential("sw")).mockImplementationOnce(async () => {
+      expect(peers[0].sender.track).toBeNull();
+      return sdpResponse(201, "req_directed");
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const client = new RealtimeTranscriptionClientV2({onDelta,onError:vi.fn(),onDiagnosticEvent},"sw");
+    const stream = new FakeStream();
+    await client.connect(stream as unknown as MediaStream, 7);
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1].body))).toEqual({ sourceLanguage: "sw" });
+    const peer = peers[0];
+    expect(peer.sender.track).toBeNull();
+    await client.setInputEnabled(false);
+    await client.setInputEnabled(true, 7);
+    expect(peer.sender.track).toBe(stream.track);
+    peer.channel.emit({ type:"conversation.item.input_audio_transcription.delta",item_id:"turn",event_id:"delta1",delta:"Nipe" });
+    expect(onDelta).not.toHaveBeenCalled();
+    expect(onDiagnosticEvent).toHaveBeenCalledWith(expect.objectContaining({stage:"precommit_delta_observed"}));
+    await client.setInputEnabled(false);
+    expect(peer.sender.track).toBeNull();
+    const final = client.finalizeTurn();
+    peer.channel.emit({ type:"conversation.item.input_audio_transcription.completed",item_id:"foreign",transcript:"Wrong" });
+    peer.channel.emit({ type:"conversation.item.input_audio_transcription.completed",item_id:"turn",transcript:"Nipe ndizi nne." });
+    peer.channel.emit({ type:"input_audio_buffer.committed",item_id:"turn" });
+    await expect(final).resolves.toBe("Nipe ndizi nne.");
+    expect(client.getFinalizedItem()).toMatchObject({itemId:"turn",requestedLanguageHint:"sw"});
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    client.disconnect();
+  });
+
+  it("rejects a later contradictory session configuration", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(directedCredential("de")).mockResolvedValueOnce(sdpResponse(201,"req_ok")));
+    const onError = vi.fn();
+    const client = new RealtimeTranscriptionClientV2({onDelta:vi.fn(),onError},"de");
+    await client.connect(new FakeStream() as unknown as MediaStream,1);
+    peers[0].channel.emit({type:"session.updated",session:{audio:{input:{transcription:{model:"gpt-live-transcribe",languages:["sw"]}}}}});
+    expect(onError).toHaveBeenCalledOnce();
+    await expect(client.finalizeTurn()).rejects.toThrow();
+    client.disconnect();
+  });
+
+  it("does not retry directed SDP errors or use a mismatched credential", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(directedCredential("de")).mockResolvedValueOnce(sdpResponse(429,"req_limit"));
+    vi.stubGlobal("fetch",fetchMock);
+    const first = new RealtimeTranscriptionClientV2({onDelta:vi.fn(),onError:vi.fn()},"de");
+    await expect(first.connect(new FakeStream() as unknown as MediaStream)).rejects.toThrow("sdp_request_failed");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    fetchMock.mockResolvedValueOnce(directedCredential("de"));
+    const second = new RealtimeTranscriptionClientV2({onDelta:vi.fn(),onError:vi.fn()},"sw");
+    await expect(second.connect(new FakeStream() as unknown as MediaStream)).rejects.toThrow("invalid_client_secret_response");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+});

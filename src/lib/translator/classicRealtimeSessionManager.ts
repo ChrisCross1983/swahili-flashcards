@@ -9,6 +9,7 @@ import type { TranslationDiagnostics, TranscriptionPath } from "@/lib/translator
 export const CLASSIC_REALTIME_IDLE_TTL_MS = 120_000;
 export const CLASSIC_REALTIME_RECONNECT_DELAY_MS = 1_000;
 export const CLASSIC_REALTIME_FINAL_TIMEOUT_MS = 3_000;
+export const CLASSIC_DIRECTED_SETUP_TIMEOUT_MS = 3_500;
 export const CLASSIC_REALTIME_FINALIZATION_FAILURE_THRESHOLD = 2;
 export const CLASSIC_REALTIME_CIRCUIT_BREAKER_TURNS = 2;
 export const CLASSIC_REALTIME_SEMANTIC_FAILURE_THRESHOLD = 2;
@@ -36,7 +37,8 @@ export type ClassicRealtimeSessionState =
 export type ClassicRealtimeConnectionReason =
   | "initial_background_warm"
   | "reconnect"
-  | "idle_restart";
+  | "idle_restart"
+  | "directed_recording_start";
 
 export type ClassicRealtimeConnectionAttempt = {
   connectionAttemptId: string;
@@ -83,7 +85,7 @@ type RealtimeTransportHandlers = {
 };
 
 type ManagerDependencies = {
-  createTransport: (handlers: RealtimeTransportHandlers) => RealtimeTransport;
+  createTransport: (handlers: RealtimeTransportHandlers, sourceLanguage?: "de" | "sw") => RealtimeTransport;
   releaseMicrophone: () => void;
   now?: () => number;
   wallNow?: () => number;
@@ -94,6 +96,7 @@ type ManagerDependencies = {
   reconnectDelayMs?: number;
   finalTimeoutMs?: number;
   realtimeEnabled?: boolean;
+  directedSessions?: boolean;
   finalizationFailureThreshold?: number;
   circuitBreakerTurns?: number;
   semanticFailureThreshold?: number;
@@ -103,11 +106,13 @@ type ManagerDependencies = {
 export type ClassicRealtimeTurnHandle = {
   turnToken: string;
   explicitUpload?: boolean;
+  realtimeLanguage?: "de" | "sw";
   transcriptionPath: TranscriptionPath;
   fallbackReason: ClassicTranscriptionFallbackReason | null;
   transcriptionPathDecisionAt: string;
   transcriptionPathDecisionReason:
     | "warm_realtime_ready"
+    | "directed_realtime_ready"
     | "realtime_not_ready_at_recording_start"
     | "realtime_temporarily_bypassed";
   connectionId: string | null;
@@ -195,14 +200,15 @@ export class ClassicRealtimeSessionManager {
     stream: MediaStream,
     onFirstDelta?: () => void,
     explicitUpload = false,
+    realtimeLanguage?: "de" | "sw",
   ): ClassicRealtimeTurnHandle {
     if (this.disposed) throw new Error("classic_realtime_manager_closed");
     if (this.activeTurn) throw new Error("classic_realtime_turn_already_active");
     this.cancelIdleTimer();
-    if (explicitUpload) {
+    if (explicitUpload || realtimeLanguage) {
       this.cancelReconnectTimer();
       if (this.transport || this.connectionPromise) {
-        this.invalidateConnection("classic_explicit_upload", false);
+        this.invalidateConnection(realtimeLanguage ? "classic_directed_new_turn" : "classic_explicit_upload", false);
         this.markConnectingAttemptsCancelled();
       }
     }
@@ -231,6 +237,7 @@ export class ClassicRealtimeSessionManager {
     const handle: ClassicRealtimeTurnHandle = {
       turnToken: this.id(),
       explicitUpload,
+      ...(realtimeLanguage ? { realtimeLanguage } : {}),
       transcriptionPath: ready ? "realtime" : "audio_upload_fallback",
       fallbackReason,
       transcriptionPathDecisionAt: decisionAt,
@@ -277,6 +284,47 @@ export class ClassicRealtimeSessionManager {
     return handle;
   }
 
+  /** Prepare a fresh session before showing the active recording state. A failed
+   * or late setup stays upload-only for the entire turn. */
+  async prepareDirectedConnection(handle: ClassicRealtimeTurnHandle, captureGeneration: number) {
+    this.assertActive(handle);
+    if (!handle.realtimeLanguage || !this.dependencies.directedSessions ||
+      this.dependencies.realtimeEnabled === false || handle.circuitBreakerBypassed || handle.semanticCircuitBreakerBypassed) return;
+    this.captureGeneration = captureGeneration;
+    try {
+      await this.withTimeout(this.ensureConnected("directed_recording_start"), CLASSIC_DIRECTED_SETUP_TIMEOUT_MS);
+      this.assertActive(handle);
+      if (!this.transport || !this.connectionId) throw new Error("directed_connection_failed");
+      handle.transcriptionPath = "realtime";
+      handle.fallbackReason = null;
+      handle.transcriptionPathDecisionAt = this.isoNow();
+      handle.transcriptionPathDecisionReason = "directed_realtime_ready";
+      handle.connectionId = this.connectionId;
+      handle.realtimeConnectionReadyAtRecordingStart = this.connectionReadyAt;
+      handle.realtimeTransportReady = true;
+      handle.realtimeInputTrackGeneration = captureGeneration;
+      handle.realtimeInputTrackBound = false;
+      handle.semanticCircuitBreakerProbe = this.semanticProbePending;
+    } catch (error) {
+      this.assertActive(handle);
+      handle.fallbackReason = error instanceof Error && error.message === "classic_transcript_timeout"
+        ? "connection_timeout" : "connection_failure";
+      handle.transcriptionPathDecisionAt = this.isoNow();
+      handle.realtimeTransportReady = false;
+      handle.realtimeInputTrackBound = false;
+      const attempt = this.attempts.find(item => item.connectionAttemptId === handle.backgroundConnectionAttemptId);
+      if (attempt && attempt.status === "connecting") {
+        attempt.status = "failed";
+        attempt.endedAt = this.isoNow();
+        attempt.totalSetupMs = this.elapsedSince(attempt.startedMonotonic);
+        attempt.errorStage = "directed_setup";
+        attempt.errorCode = handle.fallbackReason;
+      }
+      handle.realtimeSetupMs = attempt?.totalSetupMs ?? null;
+      this.invalidateConnection("classic_directed_setup_failed", false);
+    }
+  }
+
   recordingStarted(
     handle: ClassicRealtimeTurnHandle,
     stream: MediaStream,
@@ -303,6 +351,14 @@ export class ClassicRealtimeSessionManager {
           if (this.activeTurn !== handle) return;
           if (!transport || transport !== this.transport) {
             throw new Error("transcription_transport_unavailable");
+          }
+          if (handle.realtimeLanguage) {
+            // The fresh connection already negotiated this exact capture track.
+            await this.withTimeout(transport.setInputEnabled(true, captureGeneration), 1_000);
+            if (this.activeTurn !== handle || transport !== this.transport) return;
+            handle.realtimeInputTrackGeneration = captureGeneration;
+            handle.realtimeInputTrackBound = true;
+            return;
           }
           transport.clearTurn();
           this.trackRebindTurn = handle;
@@ -346,7 +402,7 @@ export class ClassicRealtimeSessionManager {
       return handle.activationPromise;
     }
     if (handle.transcriptionPath === "audio_upload_fallback") {
-      if (!handle.explicitUpload && !handle.circuitBreakerBypassed && this.dependencies.realtimeEnabled !== false) {
+      if (!this.dependencies.directedSessions && !handle.explicitUpload && !handle.circuitBreakerBypassed && this.dependencies.realtimeEnabled !== false) {
         const connectingAttempt = [...this.attempts]
           .reverse()
           .find((attempt) => attempt.status === "connecting");
@@ -366,6 +422,13 @@ export class ClassicRealtimeSessionManager {
     const finalizing = this.state === "finalizing";
     this.activeTurn = null;
     const transport = this.transport;
+    if (handle.realtimeLanguage) {
+      this.finalizationAbort?.abort();
+      this.invalidateConnection("classic_directed_turn_aborted", false);
+      this.markConnectingAttemptsCancelled();
+      this.scheduleIdleTimer();
+      return;
+    }
 
     // A committed transcript can arrive after abort. Close that connection
     // because its final result cannot be attributed to a subsequent turn.
@@ -442,9 +505,10 @@ export class ClassicRealtimeSessionManager {
       ).trim();
       this.assertActive(handle);
       const realtimeCommit = transport.getFinalizedItem?.() ?? undefined;
-      transport.clearTurn();
+      if (!handle.realtimeLanguage) transport.clearTurn();
       this.activeTurn = null;
-      this.state = "ready";
+      if (handle.realtimeLanguage) this.invalidateConnection("classic_directed_turn_completed", false);
+      this.state = handle.realtimeLanguage ? "idle" : "ready";
       this.scheduleIdleTimer();
       if (!transcript || !hasTranscriptContent(transcript)) {
         const tripped = this.recordFinalizationFailure();
@@ -581,7 +645,7 @@ export class ClassicRealtimeSessionManager {
     this.activeTurn = null;
     if (!handle.explicitUpload && handle.circuitBreakerBypassed && this.circuitBreakerTurnsRemaining > 0) {
       this.circuitBreakerTurnsRemaining -= 1;
-      if (this.circuitBreakerTurnsRemaining === 0 && this.dependencies.realtimeEnabled !== false) {
+      if (this.circuitBreakerTurnsRemaining === 0 && !this.dependencies.directedSessions && this.dependencies.realtimeEnabled !== false) {
         void this.ensureConnected("reconnect").catch(() => undefined);
       }
     }
@@ -654,7 +718,7 @@ export class ClassicRealtimeSessionManager {
       onError: () => this.handleConnectionLoss(generation),
       onDiagnosticEvent: (event) =>
         this.recordDiagnostic(generation, attempt, event),
-    });
+    }, this.activeTurn?.realtimeLanguage);
     this.transport = transport;
     const connectionStream = this.stream;
     const connectionCaptureGeneration = this.captureGeneration;
@@ -688,7 +752,9 @@ export class ClassicRealtimeSessionManager {
         this.activeTurn?.transcriptionPath === "realtime" &&
         this.activeTurn.connectionId === connectionId;
       if (!currentTurnUsesConnection) {
-        transport.clearTurn();
+        // A new directed peer has sent no microphone audio. Avoid a delayed
+        // clear racing the upcoming recording on its separate media channel.
+        if (!this.activeTurn?.realtimeLanguage) transport.clearTurn();
         await transport.setInputEnabled(false);
         if (!this.isCurrent(generation, transport)) return;
       }
@@ -703,6 +769,7 @@ export class ClassicRealtimeSessionManager {
       attempt.errorType ??= error instanceof Error ? error.name : "UnknownError";
       attempt.errorCode ??= error instanceof Error ? error.message : "connection_failed";
       attempt.sanitizedErrorMessage ??= safeErrorMessage(error);
+      transport.disconnect("classic_connection_setup_failed");
       this.transport = null;
       this.connectionId = null;
       this.connectionReadyAt = null;
@@ -761,6 +828,7 @@ export class ClassicRealtimeSessionManager {
       this.disposed ||
       !this.stream ||
       this.reconnectTimer ||
+      this.dependencies.directedSessions ||
       this.dependencies.realtimeEnabled === false ||
       this.circuitBreakerTurnsRemaining > 0
     ) return;
@@ -828,6 +896,11 @@ export class ClassicRealtimeSessionManager {
     }
     const turn = this.trackRebindTurn ?? this.activeTurn;
     if (turn && turn === this.activeTurn) {
+      if (event.stage === "precommit_delta_observed" && turn.realtimeLanguage &&
+        turn.transcriptionPath === "realtime" && !turn.firstDeltaSeen) {
+        turn.firstDeltaSeen = true;
+        turn.onFirstDelta?.();
+      }
       if (event.stage === "track_rebind_started") {
         turn.trackRebindStartedAt = at;
         turn.senderHadTrackBeforeRebind =

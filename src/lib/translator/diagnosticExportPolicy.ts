@@ -20,6 +20,8 @@ const turnFields = [
   "transcriptionGuardStatus", "originalTextLength", "translatedTextLength",
   "audioMimeType", "audioSize", "audioDurationMs", "ttsAudioDurationMs",
   "recordClickToRecordingStartedMs", "stopToTranscriptFinalMs", "stopToPlaybackStartedMs",
+  "realtimeSetupMs", "realtimeConnectionReused", "realtimeFirstDeltaObserved", "warmStart",
+  "transcriptionPathDecisionReason", "recordingStartedAt", "recordingStoppedAt", "firstTranscriptDeltaAt", "transcriptFinalAt",
   "transcriptFinalToTranslationVisibleMs", "speechEndToTranscriptFinalMs", "speechEndToLanguageResolvedMs",
   "speechEndToFirstTranslationMs", "speechEndToTranslationMs", "speechEndToFirstAudioMs",
   "audioFinalizationMs", "pendingAudioPersistenceMs", "translationClientHeadersMs", "translationClientDownloadMs", "serverTranscriptionMs", "serverTranslationMs",
@@ -86,6 +88,11 @@ export function projectTranslatorDiagnosticReport(report: unknown, contentTurns?
     },
     recordingLifecycleEvents: list(source.recordingLifecycleEvents).map((entry) =>
       fields(entry, ["event", "phase", "at", "outcome", "code"])),
+    connectionAttempts: list(source.connectionAttempts).map(attempt => fields(attempt, [
+      "connectionAttemptId", "connectionId", "reason", "status", "startedAt", "endedAt", "totalSetupMs",
+      "sessionRequestStartedAt", "sessionResponseAt", "sessionRouteMs", "sdpRequestStartedAt", "sdpResponseAt", "sdpMs",
+      "dataChannelOpenedAt", "connectionReadyAt", "errorStage", "errorCode",
+    ])),
     processingAttempts: list(source.processingAttempts).map((attempt) => {
       const stt = object(attempt.transcription);
       return {
@@ -96,7 +103,14 @@ export function projectTranslatorDiagnosticReport(report: unknown, contentTurns?
         transcription: attempt.transcription ? {
           ...fields(stt, ["path", "recoveryReason", "recoveryOutcome", "blockedPrimaryReason"]),
           models: list(stt.models).map((model) => fields(model, ["requestedModel", "providerReportedModel"])),
-          realtimeCommit: stt.realtimeCommit ? fields(stt.realtimeCommit, ["itemId", "commitEventId", "sessionReportedModel"]) : null,
+          realtimeCommit: stt.realtimeCommit ? {
+            ...fields(stt.realtimeCommit, ["itemId", "commitEventId", "sessionReportedModel"]),
+            ...(["de", "sw"].includes(String(object(stt.realtimeCommit).requestedLanguageHint))
+              ? {requestedLanguageHint: object(stt.realtimeCommit).requestedLanguageHint} : {}),
+            clientTiming: fields(object(stt.realtimeCommit).clientTiming, [
+              "inputEnabledAt", "inputDisabledAt", "commitSentAt", "commitAcknowledgedAt",
+            ]),
+          } : null,
           uploadPayload: stt.uploadPayload && contentTurns?.has(String(attempt.turnId))
             ? fields(stt.uploadPayload, ["scope", "sha256", "sizeBytes", "mimeType"]) : null,
         } : null,

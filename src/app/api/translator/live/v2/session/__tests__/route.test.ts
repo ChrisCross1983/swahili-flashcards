@@ -4,6 +4,9 @@ const { requireUserMock } = vi.hoisted(() => ({ requireUserMock: vi.fn() }));
 vi.mock("@/lib/api/auth", () => ({ requireUser: requireUserMock }));
 
 import { POST } from "../route";
+import { dualSpeakerPreviewEnabled, directedRealtimePreviewEnabled, resolveUploadSttPolicy } from "@/lib/translator/server/sttPolicy";
+
+const sessionRequest = (sourceLanguage?: string) => new Request("http://localhost/api/translator/live/v2/session", { method: "POST", ...(sourceLanguage ? {headers: {"Content-Type": "application/json"}, body: JSON.stringify({sourceLanguage})} : {}) });
 
 describe("POST /api/translator/live/v2/session", () => {
   beforeEach(() => {
@@ -21,7 +24,7 @@ describe("POST /api/translator/live/v2/session", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    const response = await POST();
+    const response = await POST(sessionRequest());
     expect(response.status).toBe(200);
     expect(fetchMock).toHaveBeenCalledOnce();
     const [, init] = fetchMock.mock.calls[0];
@@ -54,7 +57,7 @@ describe("POST /api/translator/live/v2/session", () => {
       session: { audio: { input: { transcription: { model: "gpt-live-transcribe" } } } },
     }));
     vi.stubGlobal("fetch", fetchMock);
-    const response = await POST();
+    const response = await POST(sessionRequest());
     expect(await response.json()).toMatchObject({
       transcriptionModel: "gpt-live-transcribe",
       providerReportedTranscriptionModel: "gpt-live-transcribe",
@@ -72,7 +75,59 @@ describe("POST /api/translator/live/v2/session", () => {
     requireUserMock.mockResolvedValue({ user: null, response: unauthorized });
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
-    expect(await POST()).toBe(unauthorized);
+    expect(await POST(sessionRequest())).toBe(unauthorized);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("directed Classic realtime preview", () => {
+  beforeEach(() => {
+    requireUserMock.mockResolvedValue({ user: {id: "user-1"}, response: null });
+    vi.stubEnv("OPENAI_API_KEY", "server-test-key");
+    vi.stubEnv("VERCEL", "1");
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("TRANSLATOR_STT_PREVIEW_PROFILE", "gpt-transcribe-dual-speaker-realtime");
+  });
+  afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+
+  it.each(["de", "sw"])("requests one isolated %s hint, manual commit and short-lived credential", async source => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({value: "ephemeral", expires_at: Math.floor(Date.now()/1000)+60,
+      session: {type: "transcription", audio: {input: {transcription: {model: "gpt-live-transcribe", languages: [source]}}}}}));
+    vi.stubGlobal("fetch", fetchMock);
+    const response = await POST(sessionRequest(source));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(await response.json()).toMatchObject({sourceLanguage: source, transcriptionModel: "gpt-live-transcribe", providerReportedTranscriptionModel: "gpt-live-transcribe"});
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1].body));
+    expect(body.expires_after.seconds).toBe(60);
+    expect(body.session.audio.input.transcription).toEqual({model: "gpt-live-transcribe", languages: [source]});
+    expect(body.session.audio.input.turn_detection).toBeNull();
+  });
+
+  it("fails closed for unavailable profile, invalid language, or mismatched provider configuration", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({value: "ephemeral", expires_at: Math.floor(Date.now()/1000)+60,
+      session: {type: "transcription", audio: {input: {transcription: {model: "gpt-live-transcribe", languages: ["sw"]}}}}}));
+    vi.stubGlobal("fetch", fetchMock);
+    expect((await POST(sessionRequest("auto"))).status).toBe(400);
+    vi.stubEnv("VERCEL_ENV", "production");
+    expect((await POST(sessionRequest("de"))).status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+    vi.stubEnv("VERCEL_ENV", "preview");
+    expect((await POST(sessionRequest("de"))).status).toBe(503);
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it("preserves consolidated rescue policy and keeps production gated", () => {
+    expect(dualSpeakerPreviewEnabled()).toBe(true);
+    expect(directedRealtimePreviewEnabled()).toBe(true);
+    expect(resolveUploadSttPolicy(process.env, "de")).toMatchObject({primary: "gpt-transcribe", alternative: null});
+    expect(resolveUploadSttPolicy(process.env, "sw")).toMatchObject({primary: "gpt-transcribe", alternative: null});
+    expect(resolveUploadSttPolicy(process.env, "auto")).toMatchObject({primary: "gpt-transcribe", alternative: null});
+    vi.stubEnv("VERCEL_ENV", "production");
+    expect(directedRealtimePreviewEnabled()).toBe(false);
+    expect(dualSpeakerPreviewEnabled()).toBe(false);
+    expect(resolveUploadSttPolicy().primary).toBe("gpt-4o-mini-transcribe");
   });
 });

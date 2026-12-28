@@ -42,6 +42,7 @@ export type RealtimeTranscriptionDiagnosticEvent = {
     | "track_rebind_completed"
     | "input_enabled"
     | "connection_error"
+    | "precommit_delta_observed"
     | "transcription_integrity";
   at?: string;
   attempt?: number;
@@ -76,7 +77,7 @@ type TranscriptionEvent = {
   content_index?: unknown;
   event_id?: unknown;
   error?: { event_id?: unknown };
-  session?: { audio?: { input?: { transcription?: { model?: unknown } } } };
+  session?: { audio?: { input?: { transcription?: { model?: unknown; languages?: unknown } } } };
 };
 
 type TerminalTranscription = { transcript: string } | { error: Error };
@@ -108,6 +109,7 @@ async function requestCredential(
   signal: AbortSignal,
   connectionAttemptId: string,
   emitDiagnostic: (event: RealtimeTranscriptionDiagnosticEvent) => void,
+  sourceLanguage?: "de" | "sw",
 ): Promise<LiveV2SessionCredential> {
   const requestStartedAt = performance.now();
   emitDiagnostic({ stage: "session_request_started" });
@@ -116,6 +118,7 @@ async function requestCredential(
     response = await fetch("/api/translator/live/v2/session", {
       method: "POST",
       signal,
+      ...(sourceLanguage ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sourceLanguage }) } : {}),
     });
   } catch (error) {
     if (signal.aborted) throw new ConnectionCancelled();
@@ -147,7 +150,11 @@ async function requestCredential(
   if (
     typeof body.clientSecret !== "string" ||
     typeof body.expiresAt !== "number" ||
-    typeof body.transcriptionModel !== "string"
+    typeof body.transcriptionModel !== "string" ||
+    (sourceLanguage && (body.sourceLanguage !== sourceLanguage ||
+      body.transcriptionModel !== LIVE_V2_CONFIG.transcriptionModel ||
+      body.providerReportedTranscriptionModel !== LIVE_V2_CONFIG.transcriptionModel ||
+      body.expiresAt <= Date.now() / 1000))
   ) {
     liveV2DevelopmentLog("request error", {
       request: "client_secret",
@@ -209,7 +216,7 @@ export class RealtimeTranscriptionClientV2 {
     timeout: ReturnType<typeof setTimeout>;
   } | null = null;
 
-  constructor(private readonly handlers: TranscriptionHandlers) {}
+  constructor(private readonly handlers: TranscriptionHandlers, private readonly sourceLanguage?: "de" | "sw") {}
 
   async connect(stream: MediaStream, captureGeneration: number | null = null) {
     if (this.abortController || this.peer) {
@@ -230,6 +237,7 @@ export class RealtimeTranscriptionClientV2 {
         abortController.signal,
         connectionAttemptId,
         (event) => this.emitDiagnostic(event),
+        this.sourceLanguage,
       );
       this.ensureCurrent(abortController, connectionAttemptId);
       this.sessionReportedModel = reportedTranscriptionModel(credential.providerReportedTranscriptionModel);
@@ -239,7 +247,8 @@ export class RealtimeTranscriptionClientV2 {
         model: credential.transcriptionModel,
       });
 
-      for (let attempt = 1; attempt <= LIVE_V2_CONFIG.sdpMaxAttempts; attempt += 1) {
+      const maxAttempts = this.sourceLanguage ? 1 : LIVE_V2_CONFIG.sdpMaxAttempts;
+      for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
         this.ensureCurrent(abortController, connectionAttemptId);
         const resources = this.createPeerAttempt(
           stream,
@@ -252,6 +261,12 @@ export class RealtimeTranscriptionClientV2 {
         let peerCleanedUp = false;
 
         try {
+          // Negotiate the media section with no microphone attached for a directed turn.
+          // The recorder starts before the manager enables this sender.
+          if (this.sourceLanguage) {
+            await resources.sender.replaceTrack(null);
+            this.ensureCurrent(abortController, connectionAttemptId, resources.peer);
+          }
           const offer = await resources.peer.createOffer();
           this.ensureCurrent(abortController, connectionAttemptId, resources.peer);
           liveV2DevelopmentLog("connection", {
@@ -338,7 +353,7 @@ export class RealtimeTranscriptionClientV2 {
             const retryable = LIVE_V2_CONFIG.sdpRetryStatuses.includes(
               response.status as (typeof LIVE_V2_CONFIG.sdpRetryStatuses)[number],
             );
-            if (retryable && attempt < LIVE_V2_CONFIG.sdpMaxAttempts) {
+            if (retryable && attempt < maxAttempts) {
               const delayMs = retryDelay(response, attempt);
               liveV2DevelopmentLog("connection retry", {
                 target: "transcription",
@@ -528,6 +543,7 @@ export class RealtimeTranscriptionClientV2 {
         itemId: waiter.itemId,
         commitEventId: waiter.commitEventId,
         sessionReportedModel: this.sessionReportedModel,
+        ...(this.sourceLanguage ? { requestedLanguageHint: this.sourceLanguage } : {}),
         clientTiming: {
           inputEnabledAt: this.inputEnabledAt,
           inputDisabledAt: this.inputDisabledAt,
@@ -593,6 +609,7 @@ export class RealtimeTranscriptionClientV2 {
       throw new Error("transcription_stale_generation");
     }
     if (enabled && sender.track === this.inputTrack) {
+      this.inputDisabledAt = null;
       this.inputEnabledAt = new Date().toISOString();
       this.emitPeerState("input_enabled", "input_enable");
       return;
@@ -600,8 +617,10 @@ export class RealtimeTranscriptionClientV2 {
     this.stateReasonContext = enabled ? "input_enable" : "input_disable";
     await sender.replaceTrack(enabled ? this.inputTrack : null);
     if (sender !== this.sender || !this.peer) throw new ConnectionCancelled();
-    if (enabled) this.inputEnabledAt = new Date().toISOString();
-    else this.inputDisabledAt = new Date().toISOString();
+    if (enabled) {
+      this.inputDisabledAt = null;
+      this.inputEnabledAt = new Date().toISOString();
+    } else this.inputDisabledAt = new Date().toISOString();
     this.emitPeerState("input_enabled", enabled ? "input_enable" : "input_disable");
     this.stateReasonContext = "steady_state";
   }
@@ -959,7 +978,14 @@ export class RealtimeTranscriptionClientV2 {
     }
     if (!event || typeof event !== "object") return;
     if (event.type === "session.created" || event.type === "session.updated") {
-      const reported = reportedTranscriptionModel(event.session?.audio?.input?.transcription?.model);
+      const config = event.session?.audio?.input?.transcription;
+      const reported = reportedTranscriptionModel(config?.model);
+      if (this.sourceLanguage && ((config?.model !== undefined && reported !== LIVE_V2_CONFIG.transcriptionModel) ||
+        (config?.languages !== undefined && (!Array.isArray(config.languages) || config.languages.length !== 1 || config.languages[0] !== this.sourceLanguage)))) {
+        this.commitStateUncertain = true;
+        this.notifyConnectionFailure(new Error("directed_realtime_configuration_mismatch"));
+        return;
+      }
       if (reported) this.sessionReportedModel = reported;
       return;
     }
@@ -1044,6 +1070,10 @@ export class RealtimeTranscriptionClientV2 {
           this.handlers.onDelta(event.delta);
         } else {
           this.earlyDeltas.set(eventId, { itemId, text: waiter ? event.delta : null });
+          if (this.sourceLanguage && !waiter && this.inputEnabledAt && !this.inputDisabledAt) {
+            // Timing evidence only. No uncommitted content is exposed or translated.
+            this.emitDiagnostic({ stage: "precommit_delta_observed" });
+          }
         }
         return;
       }

@@ -164,7 +164,8 @@ export async function runTranslatorLocal({
     let port;
     do { port = await allocatePort(); } while (ports.has(port));
     const appUrl = `http://127.0.0.1:${port}`;
-    const dualSpeaker = sourceEnv.TRANSLATOR_LOCAL_QA_DUAL_SPEAKER === "1";
+    const directedRealtime = sourceEnv.TRANSLATOR_LOCAL_QA_DIRECTED_REALTIME === "1";
+    const dualSpeaker = directedRealtime || sourceEnv.TRANSLATOR_LOCAL_QA_DUAL_SPEAKER === "1";
     const azurePreview = sourceEnv.TRANSLATOR_LOCAL_QA_AZURE_PREVIEW === "1";
     const appEnv = {
       ...env,
@@ -175,7 +176,8 @@ export async function runTranslatorLocal({
       OPENAI_API_KEY: "",
       AZURE_SPEECH_KEY: "",
       ...(dualSpeaker ? { VERCEL: "1", VERCEL_ENV: "preview",
-        TRANSLATOR_STT_PREVIEW_PROFILE: "gpt-transcribe-dual-speaker" } : {}),
+        TRANSLATOR_STT_PREVIEW_PROFILE: directedRealtime ? "gpt-transcribe-dual-speaker-realtime" : "gpt-transcribe-dual-speaker" } : {}),
+      ...(directedRealtime ? { NEXT_PUBLIC_CLASSIC_REALTIME_WEBKIT_ENABLED: "true", NEXT_PUBLIC_CLASSIC_REALTIME_TRANSCRIPTION_ENABLED: "true" } : {}),
       ...(azurePreview ? {
         VERCEL_ENV: "preview",
         TRANSLATOR_AZURE_PREVIEW_ENABLED: "true",
@@ -210,6 +212,7 @@ export async function runTranslatorLocal({
         ...env,
         PLAYWRIGHT_TRANSLATOR_WEBKIT: "1",
         PLAYWRIGHT_TRANSLATOR_DUAL_SPEAKER: dualSpeaker ? "1" : "0",
+        PLAYWRIGHT_TRANSLATOR_DIRECTED_REALTIME: directedRealtime ? "1" : "0",
         PLAYWRIGHT_TRANSLATOR_AZURE_PREVIEW: azurePreview ? "1" : "0",
         PLAYWRIGHT_BASE_URL: appUrl,
         PLAYWRIGHT_SKIP_WEBSERVER: "1",

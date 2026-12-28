@@ -211,16 +211,17 @@ function DiscardRecordingButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-export default function TranslatorView({ initialFeedbackOwnerId, speechProfiles, speechModels, dualSpeaker = false }: {
+export default function TranslatorView({ initialFeedbackOwnerId, speechProfiles, speechModels, dualSpeaker = false, directedRealtime = false }: {
   initialFeedbackOwnerId: string;
   dualSpeaker?: boolean;
+  directedRealtime?: boolean;
   speechProfiles?: import("@/lib/translator/speechSpeed").SpeechCacheProfiles;
   speechModels?: import("@/lib/translator/speechSpeed").SpeechModelConfiguration;
 }) {
   return (
     <TranslatorAccountBoundary initialOwnerId={initialFeedbackOwnerId}>
       {(ownerId, isCurrentOwner) => (
-        <OwnedTranslatorView initialFeedbackOwnerId={ownerId} isCurrentOwner={isCurrentOwner} speechProfiles={speechProfiles} speechModels={speechModels} dualSpeaker={dualSpeaker} />
+        <OwnedTranslatorView initialFeedbackOwnerId={ownerId} isCurrentOwner={isCurrentOwner} speechProfiles={speechProfiles} speechModels={speechModels} dualSpeaker={dualSpeaker} directedRealtime={directedRealtime} />
       )}
     </TranslatorAccountBoundary>
   );
@@ -232,10 +233,12 @@ function OwnedTranslatorView({
   speechProfiles,
   speechModels,
   dualSpeaker = false,
+  directedRealtime = false,
 }: {
   initialFeedbackOwnerId: string;
   isCurrentOwner: () => boolean;
   dualSpeaker?: boolean;
+  directedRealtime?: boolean;
   speechProfiles?: import("@/lib/translator/speechSpeed").SpeechCacheProfiles;
   speechModels?: import("@/lib/translator/speechSpeed").SpeechModelConfiguration;
 }) {
@@ -584,8 +587,9 @@ function OwnedTranslatorView({
   const getRealtimeManager = useCallback(() => {
     if (realtimeManagerRef.current) return realtimeManagerRef.current;
     const manager = new ClassicRealtimeSessionManager({
-      createTransport: (handlers) =>
-        new RealtimeTranscriptionClientV2(handlers),
+      createTransport: (handlers, sourceLanguage) =>
+        new RealtimeTranscriptionClientV2(handlers, sourceLanguage),
+      directedSessions: directedRealtime,
       releaseMicrophone: () => {
         releaseMicrophone();
       },
@@ -595,7 +599,7 @@ function OwnedTranslatorView({
     });
     realtimeManagerRef.current = manager;
     return manager;
-  }, [releaseMicrophone]);
+  }, [releaseMicrophone, directedRealtime]);
 
   const resetRecoverableResources = useCallback(() => {
     requestAbortRef.current?.abort();
@@ -1326,17 +1330,32 @@ function OwnedTranslatorView({
         turnPerformance.markMediaRecorderPrepared();
         const captureDiagnostics = getCaptureDiagnostics();
         if (captureDiagnostics) turnPerformance.setCaptureDiagnostics(captureDiagnostics);
+        const sourceLanguage = getTranslationRequestDirection(mode).sourceLanguage;
+        const directedLanguage = directedRealtime && sourceLanguage !== "auto" ? sourceLanguage : undefined;
         realtimeTurn = realtimeManager.prepareTurn(
           stream,
           () => turnPerformance.markFirstTranscriptDelta(),
-          dualSpeaker && mode !== "auto",
+          directedRealtime ? !directedLanguage : dualSpeaker && mode !== "auto",
+          directedLanguage,
         );
         activeRealtimeTurnRef.current = realtimeTurn;
+        if (directedLanguage && realtimeTurn.fallbackReason !== "realtime_disabled") {
+          turnPerformance.markRealtimeSetupStarted();
+          await realtimeManager.prepareDirectedConnection(realtimeTurn, captureDiagnostics?.captureGeneration ?? 0);
+          assertCurrentOperation();
+          if (realtimeTurn.realtimeTransportReady) turnPerformance.markRealtimeConnectionReady();
+        }
         turnPerformance.markTranscriptionPathDecision(realtimeTurn);
         markRecordingStartAttempt(attemptId, "recording_start_called");
         await startPreparedRecording();
         assertCurrentOperation();
         turnPerformance.markRecordingStarted();
+        if (directedLanguage) {
+          // Keep the opening state until the sender has been enabled or closed
+          // for upload fallback. The complete local recording already exists.
+          await realtimeManager.recordingStarted(realtimeTurn, stream, captureDiagnostics?.captureGeneration ?? 0);
+          assertCurrentOperation();
+        }
         dispatch({ type: "START_RECORDING" });
         markRecordingStartAttempt(attemptId, "recording_started");
         return captureDiagnostics;
@@ -1938,6 +1957,15 @@ function OwnedTranslatorView({
           },
           (error: unknown) => ({ ok: false as const, error }),
         );
+    const turnAtStop = activeRealtimeTurnRef.current;
+    // Gate/commit streaming audio immediately, while saving the local original.
+    // Translation still waits for pending-audio persistence below.
+    const directedFinalization = turnAtStop?.realtimeLanguage
+      ? getRealtimeManager().finishTurn(turnAtStop).then(result => {
+          if (result.ok && isCurrentProcessing()) turnPerformance.markTranscriptFinal();
+          return { result } as const;
+        }, (error: unknown) => ({ error } as const))
+      : null;
     let pendingRecording = retryRecording ?? null;
     const originalRecordingId = retryRecording?.originalRecordingId ??
       (retryRecording ? activeTurnId : crypto.randomUUID());
@@ -2009,7 +2037,9 @@ function OwnedTranslatorView({
       }
       const realtimeTurn = activeRealtimeTurnRef.current;
       finishedRealtimeTurn = realtimeTurn;
-      let realtimeResult = realtimeTurn
+      const finalized = directedFinalization ? await directedFinalization : null;
+      if (finalized && "error" in finalized) throw finalized.error;
+      let realtimeResult = finalized ? finalized.result : realtimeTurn
         ? await getRealtimeManager().finishTurn(realtimeTurn)
         : {
             ok: false as const,

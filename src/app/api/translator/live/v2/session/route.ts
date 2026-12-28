@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/api/auth";
 import { reportedTranscriptionModel } from "@/lib/translator/transcriptionProvenance";
+import { directedRealtimePreviewEnabled } from "@/lib/translator/server/sttPolicy";
 import { LIVE_V2_CONFIG } from "@/lib/translator/live/v2/config";
 
 export const runtime = "nodejs";
@@ -9,12 +10,27 @@ export const runtime = "nodejs";
 type ClientSecretResponse = {
   value?: unknown;
   expires_at?: unknown;
-  session?: { audio?: { input?: { transcription?: { model?: unknown } } } };
+  session?: { type?: unknown; audio?: { input?: { transcription?: { model?: unknown; languages?: unknown } } } };
 };
 
-export async function POST() {
+export async function POST(request: Request) {
   const { user, response } = await requireUser();
   if (response) return response;
+
+  let sourceLanguage: "de" | "sw" | undefined;
+  if (request.headers.get("content-type")?.includes("application/json")) {
+    let payload: unknown;
+    try { payload = await request.json(); } catch { payload = null; }
+    const language = payload && typeof payload === "object" && "sourceLanguage" in payload
+      ? payload.sourceLanguage : null;
+    if (language !== "de" && language !== "sw") {
+      return NextResponse.json({ error: "Ungültige Ausgangssprache." }, { status: 400 });
+    }
+    if (!directedRealtimePreviewEnabled()) {
+      return NextResponse.json({ error: "Realtime-Preview nicht verfügbar." }, { status: 403 });
+    }
+    sourceLanguage = language;
+  }
 
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) {
@@ -41,7 +57,7 @@ export async function POST() {
       body: JSON.stringify({
         expires_after: {
           anchor: "created_at",
-          seconds: LIVE_V2_CONFIG.clientSecretTtlSeconds,
+          seconds: sourceLanguage ? 60 : LIVE_V2_CONFIG.clientSecretTtlSeconds,
         },
         session: {
           type: "transcription",
@@ -50,9 +66,11 @@ export async function POST() {
               noise_reduction: { type: "far_field" },
               transcription: {
                 model: LIVE_V2_CONFIG.transcriptionModel,
-                languages: LIVE_V2_CONFIG.expectedLanguages,
-                keywords: LIVE_V2_CONFIG.keywords,
-                prompt: LIVE_V2_CONFIG.transcriptionPrompt,
+                ...(sourceLanguage ? { languages: [sourceLanguage] } : {
+                  languages: LIVE_V2_CONFIG.expectedLanguages,
+                  keywords: LIVE_V2_CONFIG.keywords,
+                  prompt: LIVE_V2_CONFIG.transcriptionPrompt,
+                }),
               },
               turn_detection: null,
             },
@@ -60,6 +78,7 @@ export async function POST() {
         },
       }),
       cache: "no-store",
+      ...(sourceLanguage ? { signal: AbortSignal.any([request.signal, AbortSignal.timeout(3_500)]) } : {}),
     });
 
     if (!upstream.ok) {
@@ -73,7 +92,11 @@ export async function POST() {
     }
 
     const body = (await upstream.json()) as ClientSecretResponse;
-    if (typeof body.value !== "string" || typeof body.expires_at !== "number") {
+    const reported = body.session?.audio?.input?.transcription;
+    if (typeof body.value !== "string" || typeof body.expires_at !== "number" ||
+      (sourceLanguage && (!body.value.trim() || body.expires_at <= Date.now() / 1000 ||
+        body.session?.type !== "transcription" || reported?.model !== LIVE_V2_CONFIG.transcriptionModel ||
+        !Array.isArray(reported.languages) || reported.languages.length !== 1 || reported.languages[0] !== sourceLanguage))) {
       console.error("[translator-live-v2][session] invalid_upstream_response");
       return NextResponse.json(
         { error: "Live-Übersetzung ist gerade nicht verfügbar." },
@@ -87,6 +110,7 @@ export async function POST() {
         expiresAt: body.expires_at,
         transcriptionModel: LIVE_V2_CONFIG.transcriptionModel,
         providerReportedTranscriptionModel: reportedTranscriptionModel(body.session?.audio?.input?.transcription?.model),
+        ...(sourceLanguage ? { sourceLanguage } : {}),
       },
       { headers: { "Cache-Control": "no-store" } },
     );

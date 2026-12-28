@@ -27,6 +27,19 @@ describe("diagnostic export privacy", () => {
     expect(report.turns[0].providerDetectedLanguages).toEqual(["de", "sw"]);
   });
 
+  it("exports directed realtime timing and hint without exposing credentials or transcript fields", () => {
+    const report = projectTranslatorDiagnosticReport({
+      connectionAttempts: [{reason: "directed_recording_start", totalSetupMs: 500, clientSecret: "private-secret", sdp: "private-sdp"}],
+      turns: [{turnId: "one", realtimeSetupMs: 500, realtimeFirstDeltaObserved: true, firstTranscriptDeltaAt: "2026-12-28T06:00:00.000Z"}],
+      processingAttempts: [{transcription: {realtimeCommit: {itemId: "item", requestedLanguageHint: "sw", transcript: "private-transcript",
+        clientTiming: {commitSentAt: "2026-12-28T06:00:01.000Z", secret: "private-key"}}}}],
+    });
+    expect(report.connectionAttempts[0]).toEqual({reason:"directed_recording_start",totalSetupMs:500});
+    expect(report.turns[0]).toMatchObject({realtimeSetupMs:500,realtimeFirstDeltaObserved:true});
+    expect(report.processingAttempts[0].transcription?.realtimeCommit).toMatchObject({requestedLanguageHint:"sw",clientTiming:{commitSentAt:"2026-12-28T06:00:01.000Z"}});
+    expect(JSON.stringify(report)).not.toContain("private-");
+  });
+
   it("adds text and upload hash only for selected evidence", () => {
     const json = JSON.stringify(projectTranslatorDiagnosticReport(raw, new Set(["allowed"])));
     expect(json).toContain("private-source");

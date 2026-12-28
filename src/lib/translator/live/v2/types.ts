@@ -116,6 +116,7 @@ export type LiveV2SessionCredential = {
   expiresAt: number;
   transcriptionModel: string;
   providerReportedTranscriptionModel?: string | null;
+  sourceLanguage?: "de" | "sw";
 };
 
 export type LiveV2LanguageResult = {

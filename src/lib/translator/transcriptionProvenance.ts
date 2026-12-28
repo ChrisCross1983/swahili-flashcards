@@ -7,6 +7,8 @@ export type RealtimeCommitEvidence = {
   itemId: string;
   commitEventId: string;
   sessionReportedModel: string | null;
+  /** Confirmed session configuration, never a detected-language prediction. */
+  requestedLanguageHint?: "de" | "sw";
   /** Browser control timestamps. They do not measure audio received by the provider. */
   clientTiming?: {
     inputEnabledAt: string | null;

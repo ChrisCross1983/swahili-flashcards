@@ -27,6 +27,7 @@ function createHarness(options: {
   semanticFailureThreshold?: number;
   semanticCircuitBreakerTurns?: number;
   realtimeEnabled?: boolean;
+  directedSessions?: boolean;
   pendingCommitPhase?: "awaiting_ack" | "awaiting_final";
 } = {}) {
   let monotonic = 0;
@@ -35,6 +36,7 @@ function createHarness(options: {
   const releaseMicrophone = vi.fn();
   const transports: Array<{
     handlers: Handlers;
+    sourceLanguage?: "de" | "sw";
     connection: ReturnType<typeof deferred<void>>;
     transcript: ReturnType<typeof deferred<string>>;
     connect: ReturnType<typeof vi.fn>;
@@ -46,12 +48,13 @@ function createHarness(options: {
     operations: string[];
   }> = [];
   const manager = new ClassicRealtimeSessionManager({
-    createTransport: (handlers) => {
+    createTransport: (handlers, sourceLanguage) => {
       const connection = deferred<void>();
       const transcript = deferred<string>();
       const operations: string[] = [];
       const transport = {
         handlers,
+        sourceLanguage,
         connection,
         transcript,
         operations,
@@ -122,6 +125,7 @@ function createHarness(options: {
     semanticFailureThreshold: options.semanticFailureThreshold,
     semanticCircuitBreakerTurns: options.semanticCircuitBreakerTurns,
     realtimeEnabled: options.realtimeEnabled,
+    directedSessions: options.directedSessions,
   });
   const stream = {} as MediaStream;
   const advanceClock = (ms: number) => {
@@ -659,4 +663,73 @@ describe("ClassicRealtimeSessionManager", () => {
     manager.close();
   });
 
+});
+
+
+describe("directed Classic realtime turns", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("opens one gated session per direction and closes it after its correlated final", async () => {
+    const h = createHarness({directedSessions: true});
+    for (const [index, source] of (["de", "sw", "de"] as const).entries()) {
+      const onDelta = vi.fn();
+      const handle = h.manager.prepareTurn(h.stream, onDelta, false, source);
+      const setup = h.manager.prepareDirectedConnection(handle, index + 1);
+      const transport = h.transports[index];
+      expect(transport.sourceLanguage).toBe(source);
+      expect(handle.transcriptionPath).toBe("audio_upload_fallback");
+      transport.connection.resolve();
+      await setup;
+      expect(handle.transcriptionPath).toBe("realtime");
+      expect(handle.realtimeConnectionReused).toBe(false);
+      expect(transport.operations).toEqual(["sender_off"]);
+      await h.manager.recordingStarted(handle, h.stream, index + 1);
+      expect(transport.operations.at(-1)).toBe("sender_on");
+      transport.handlers.onDiagnosticEvent?.({stage: "precommit_delta_observed"});
+      expect(onDelta).toHaveBeenCalledOnce();
+      const final = h.manager.finishTurn(handle);
+      await flush();
+      expect(transport.operations.slice(-2)).toEqual(["sender_off", "commit"]);
+      transport.transcript.resolve(`Final ${source}`);
+      expect(await final).toMatchObject({ok: true, authoritativeTranscript: `Final ${source}`});
+      expect(transport.disconnect).toHaveBeenCalledWith("classic_directed_turn_completed");
+      expect(h.transports).toHaveLength(index + 1);
+    }
+    h.manager.close();
+  });
+
+  it("closes a timed-out setup before upload and ignores delayed readiness", async () => {
+    vi.useFakeTimers();
+    const h = createHarness({directedSessions: true});
+    const handle = h.manager.prepareTurn(h.stream, undefined, false, "sw");
+    const setup = h.manager.prepareDirectedConnection(handle, 1);
+    await vi.advanceTimersByTimeAsync(3500);
+    await setup;
+    expect(handle.fallbackReason).toBe("connection_timeout");
+    expect(h.transports[0].disconnect).toHaveBeenCalledOnce();
+    h.transports[0].connection.resolve();
+    await flush();
+    await h.manager.recordingStarted(handle, h.stream, 1);
+    expect(await h.manager.finishTurn(handle)).toEqual({ok:false,fallbackReason:"connection_timeout"});
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(h.transports).toHaveLength(1);
+    expect(h.transports[0].finalizeTurn).not.toHaveBeenCalled();
+    h.manager.close();
+  });
+
+  it("aborts opening and never starts a background session for AUTO or bypassed turns", async () => {
+    const h = createHarness({directedSessions:true});
+    const handle = h.manager.prepareTurn(h.stream, undefined, false, "de");
+    const setup = h.manager.prepareDirectedConnection(handle, 1);
+    const rejected = expect(setup).rejects.toMatchObject({name:"AbortError"});
+    await h.manager.abortTurn(handle);
+    h.transports[0].connection.resolve();
+    await rejected;
+    expect(h.transports[0].disconnect).toHaveBeenCalledOnce();
+    const auto = h.manager.prepareTurn(h.stream, undefined, true);
+    await h.manager.recordingStarted(auto, h.stream, 2);
+    expect(await h.manager.finishTurn(auto)).toMatchObject({ok:false,fallbackReason:"realtime_disabled"});
+    expect(h.transports).toHaveLength(1);
+    h.manager.close();
+  });
 });
