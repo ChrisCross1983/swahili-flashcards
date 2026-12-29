@@ -12,7 +12,7 @@ import {
   SPEECH_MODEL,
   TRANSLATION_MODEL,
 } from "@/lib/translator/server/models";
-import { resolveUploadSttPolicy } from "./sttPolicy";
+import { dualSpeakerPreviewEnabled, resolveUploadSttPolicy } from "./sttPolicy";
 import {
   buildAutoInterpreterPrompt,
   buildInterpreterPrompt,
@@ -210,9 +210,12 @@ type TranscriptionModel =
   | typeof FALLBACK_TRANSCRIPTION_MODEL
   | SafeSttModelBenchmarkCandidate;
 
-function transcriptionRequestHints(model: TranscriptionModel, language: TranscriptionInput["language"]) {
-  // AUTO for the Preview candidate matches the unhinted Q3b upload.
-  if (model === PREVIEW_UPLOAD_TRANSCRIPTION_MODEL) return language ? { languages: [language] } : {};
+function transcriptionRequestHints(model: TranscriptionModel, language: TranscriptionInput["language"], bilingualAuto: boolean) {
+  if (model === PREVIEW_UPLOAD_TRANSCRIPTION_MODEL) {
+    if (language) return { languages: [language] };
+    // Only the experimental Classic dual-speaker AUTO path changes.
+    return bilingualAuto ? { languages: ["de", "sw"] } : {};
+  }
   if (language) return { language };
   return model === FALLBACK_TRANSCRIPTION_MODEL
     ? { response_format: "verbose_json" as const }
@@ -270,6 +273,7 @@ export function createOpenAITranslatorGateway(
       })
     : getSharedOpenAiClient(apiKey);
   const uploadSttPolicy = resolveUploadSttPolicy(process.env, options.uploadSourceLanguage);
+  const bilingualAuto = dualSpeakerPreviewEnabled();
 
   return {
     uploadSttPolicy,
@@ -374,18 +378,21 @@ export function createOpenAITranslatorGateway(
         const response = await client.audio.transcriptions.create({
           file,
           model,
-          ...transcriptionRequestHints(model, input.language),
+          ...transcriptionRequestHints(model, input.language, bilingualAuto && !input.benchmarkModel),
         }, requestOptions);
         options.signal?.throwIfAborted();
         const rawLanguage = "language" in response && typeof response.language === "string"
           ? response.language : null;
         const detectedLanguage = rawLanguage ? normalizeDetectedLanguage(rawLanguage) : input.language;
-        const providerDetectedLanguages = "languages" in response && Array.isArray(response.languages)
+        const arrayLanguages = "languages" in response && Array.isArray(response.languages)
           ? response.languages.flatMap((item: unknown) => {
               const code = item && typeof item === "object" && "code" in item ? item.code : null;
               return typeof code === "string" && /^[a-z]{2,3}$/.test(code) ? [code] : [];
             }).slice(0, 10)
           : undefined;
+        const providerDetectedLanguages = bilingualAuto && !input.language && !input.benchmarkModel && rawLanguage && detectedLanguage
+          ? [...new Set([...(arrayLanguages ?? []), detectedLanguage])]
+          : arrayLanguages;
         logTranscriptionQualityDebug(model, fallbackUsed, response.text, startedAt);
         logLanguageDetection(detectedLanguage, response.text.length);
         return {

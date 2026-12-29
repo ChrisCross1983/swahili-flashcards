@@ -230,6 +230,19 @@ async function translateTranscript(
         "unsupported_language",
         "Detected language is not supported",
         originalText,
+        null,
+        null,
+        {
+          transcriptionModel: transcriptionOutput.model,
+          translationModel: TRANSLATION_MODEL,
+          transcriptionMs,
+          autoTranslateMs: Date.now() - translationStartedAt,
+          serverTranslationTotalMs: Date.now() - startedAt,
+          transcriptionFallbackUsed: transcriptionOutput.fallbackUsed,
+          detectedLanguage: null,
+          ...(transcriptionOutput.providerDetectedLanguages !== undefined
+            ? { providerDetectedLanguages: transcriptionOutput.providerDetectedLanguages } : {}),
+        },
       );
     }
     if (!autoResult.translatedText.trim()) {
@@ -431,7 +444,7 @@ function withEvidence(
   provenance: TranscriptionProvenance,
 ) {
   return error instanceof TranslatorPipelineError
-    ? new TranslatorPipelineError(error.code, error.message, error.recognizedTranscript, assessment, provenance)
+    ? new TranslatorPipelineError(error.code, error.message, error.recognizedTranscript, assessment, provenance, error.autoRecognitionDiagnostics)
     : error;
 }
 

@@ -1,6 +1,15 @@
 "use client";
 
 import { useSpeechPreferences } from "@/lib/translator/useSpeechPreferences";
+import {
+  assessClassicAutoLanguage,
+  canReuseAutoTranscript,
+  classicAutoReviewMessage,
+  needsAutoTextCorrection,
+  reusableUnknownAutoSource,
+  type ClassicAutoLanguageDecision,
+} from "@/lib/translator/classicAutoLanguage";
+import { targetForSource } from "@/lib/translator/live/languageDetection";
 import { SpeechVoiceSelect } from "./SpeechVoiceSelect";
 import { speechModel } from "@/lib/translator/speechConfig";
 import Link from "next/link";
@@ -283,7 +292,14 @@ function OwnedTranslatorView({
     "realtime" | "semantic" | "translation" | "tts" | "network" | null
   >(null);
   const [qaLastResult, setQaLastResult] = useState<string | null>(null);
-  const [languageConflict, setLanguageConflict] = useState<{ selected: "de" | "sw"; detected: "de" | "sw"; transcript: string; choose: (alternative: boolean | null) => void } | null>(null);
+  const [languageConflict, setLanguageConflict] = useState<{
+    selected: "de" | "sw";
+    detected: "de" | "sw";
+    transcript: string;
+    autoReview?: ClassicAutoLanguageDecision;
+    proposedTranslation?: string;
+    choose: (alternative: boolean | null) => void;
+  } | null>(null);
   const [processingPhase, setProcessingPhase] = useState<TranslatorProcessingStage>("translation");
   const [postConversationReviewOpen, setPostConversationReviewOpen] = useState(false);
   const reviewSectionRef = useRef<HTMLDivElement | null>(null);
@@ -1335,7 +1351,7 @@ function OwnedTranslatorView({
         realtimeTurn = realtimeManager.prepareTurn(
           stream,
           () => turnPerformance.markFirstTranscriptDelta(),
-          directedRealtime ? !directedLanguage : dualSpeaker && mode !== "auto",
+          directedRealtime ? !directedLanguage : dualSpeaker,
           directedLanguage,
         );
         activeRealtimeTurnRef.current = realtimeTurn;
@@ -2177,8 +2193,32 @@ function OwnedTranslatorView({
           retryAfterMs: null, authFailureType: null,
         });
       }
+      const requestLanguageDecision = (prompt: Omit<NonNullable<typeof languageConflict>, "choose">) => {
+        return new Promise<boolean | null>((resolve, reject) => {
+          const signal = abortController.signal;
+          signal.throwIfAborted();
+          const abort = () => reject(signal.reason);
+          signal.addEventListener("abort", abort, { once: true });
+          setLanguageConflict({
+            ...prompt,
+            choose: (value) => {
+              signal.removeEventListener("abort", abort);
+              resolve(value);
+            },
+          });
+        }).finally(() => { if (mountedRef.current) setLanguageConflict(null); });
+      };
+      const keepAudioAfterReview = async () => {
+        if (pendingRecording) {
+          const saved = await updatePersistedPendingAudio(pendingRecording.turnId, { status: "failed" }).catch(() => null);
+          if (!isCurrentProcessing()) return;
+          updatePendingAudio(saved ?? { ...pendingRecording, status: "failed" });
+        }
+        dispatch({ type: "DISCARD_RECORDING" });
+      };
       const result = await requestClassicTranslation({
         realtimeResult,
+        singleUploadAuto: dualSpeaker && direction.sourceLanguage === "auto",
         transcriptionMs,
         getAudioBlob: async () => {
           const recordedAudio = await audioBlobResult;
@@ -2237,38 +2277,74 @@ function OwnedTranslatorView({
         onRetry: ({ failure }) => {
           retryState.failure = failure;
         },
-      });
-      if (!isCurrentProcessing()) return;
-      setProcessingPhase("translation");
-      const detected = dualSpeaker ? getLanguageMismatch(direction.sourceLanguage, result.diagnostics.providerDetectedLanguages, result) : null;
-      if (detected && direction.sourceLanguage !== "auto") {
-        const selected = direction.sourceLanguage;
+      }).catch(async (error: unknown) => {
+        // Terra may return unknown even when the STT result itself is suitable
+        // for a human direction decision. Keep the failed attempt and its STT
+        // evidence; never automatically send the original audio again.
+        if (!dualSpeaker || direction.sourceLanguage !== "auto" ||
+          !(error instanceof TranslatorClientError) || error.failure.apiErrorCode !== "unsupported_language" ||
+          !error.recognizedTranscript || !error.autoRecognitionDiagnostics || !error.transcriptionProvenance) throw error;
+        const transcript = error.recognizedTranscript;
+        const selected = reusableUnknownAutoSource(transcript, error.transcriptAnomaly);
+        if (!selected) throw error;
+        if (!isCurrentProcessing()) return null;
+        setProcessingPhase("translation");
         const decisionStarted = performance.now();
-        const alternative = await new Promise<boolean | null>((resolve, reject) => {
-          const signal = abortController.signal;
-          const abort = () => reject(signal.reason);
-          signal.addEventListener("abort", abort, { once: true });
-          setLanguageConflict({ selected, detected, transcript: result.originalText, choose: (value) => {
-            signal.removeEventListener("abort", abort);
-            resolve(value);
-          } });
-        }).finally(() => { if (mountedRef.current) setLanguageConflict(null); });
-        if (!isCurrentProcessing()) return;
+        const alternative = await requestLanguageDecision({
+          selected, detected: targetForSource(selected), transcript, autoReview: "terra_unknown",
+        });
+        if (!isCurrentProcessing()) return null;
         if (alternative === null) {
-          if (pendingRecording) {
-            const saved = await updatePersistedPendingAudio(pendingRecording.turnId, { status: "failed" }).catch(() => null);
-            if (!isCurrentProcessing()) return;
-            updatePendingAudio(saved ?? { ...pendingRecording, status: "failed" });
-          }
-          dispatch({ type: "DISCARD_RECORDING" });
+          await keepAudioAfterReview();
+          return null;
+        }
+        const decisionMs = Math.round(performance.now() - decisionStarted);
+        const correctionStarted = performance.now();
+        const source = alternative ? targetForSource(selected) : selected;
+        const corrected = await requestTextTranslation(transcript, {
+          sourceLanguage: source, targetLanguage: targetForSource(source),
+        }, 0, { signal: abortController.signal, ownerId: initialFeedbackOwnerId, correlationId: translationCorrelationId });
+        return {
+          ...corrected,
+          originalText: transcript,
+          diagnostics: {
+            ...error.autoRecognitionDiagnostics,
+            ...error.transcriptAnomaly,
+            transcriptionProvenance: error.transcriptionProvenance,
+            autoLanguageDecision: "terra_unknown" as const,
+            languageMismatchResolution: alternative ? "alternative" as const : "keep" as const,
+            languageMismatchDecisionMs: decisionMs,
+            languageMismatchCorrectionMs: Math.round(performance.now() - correctionStarted),
+          },
+        };
+      });
+      if (!result || !isCurrentProcessing()) return;
+      setProcessingPhase("translation");
+      const autoDecision = dualSpeaker && direction.sourceLanguage === "auto"
+        ? result.diagnostics.autoLanguageDecision ?? assessClassicAutoLanguage(result) : undefined;
+      if (autoDecision) result.diagnostics.autoLanguageDecision = autoDecision;
+      const autoReview = autoDecision && autoDecision !== "accepted" ? autoDecision : undefined;
+      const detected = dualSpeaker ? getLanguageMismatch(direction.sourceLanguage, result.diagnostics.providerDetectedLanguages, result) : null;
+      if ((autoReview && autoReview !== "terra_unknown") || detected) {
+        const selected = direction.sourceLanguage === "auto" ? result.sourceLanguage : direction.sourceLanguage;
+        const alternativeLanguage = detected ?? targetForSource(selected);
+        const decisionStarted = performance.now();
+        const alternative = await requestLanguageDecision({
+          selected, detected: alternativeLanguage, transcript: result.originalText,
+          ...(autoReview ? { autoReview, proposedTranslation: result.translatedText } : {}),
+        });
+        if (!isCurrentProcessing()) return;
+        if (alternative === null || (autoReview && !canReuseAutoTranscript(autoReview))) {
+          await keepAudioAfterReview();
           return;
         }
         result.diagnostics.languageMismatchDecisionMs = Math.round(performance.now() - decisionStarted);
         result.diagnostics.languageMismatchResolution = alternative ? "alternative" : "keep";
-        if (alternative) {
+        if (autoReview ? needsAutoTextCorrection(autoReview, alternative, result.originalText) : alternative) {
           const correctionStarted = performance.now();
+          const source = alternative ? alternativeLanguage : selected;
           const corrected = await requestTextTranslation(result.originalText, {
-            sourceLanguage: detected, targetLanguage: selected,
+            sourceLanguage: source, targetLanguage: targetForSource(source),
           }, 0, { signal: abortController.signal, ownerId: initialFeedbackOwnerId, correlationId: translationCorrelationId });
           if (!isCurrentProcessing()) return;
           result.diagnostics.languageMismatchCorrectionMs = Math.round(performance.now() - correctionStarted);
@@ -2278,6 +2354,7 @@ function OwnedTranslatorView({
           result.essenceSummary = corrected.essenceSummary;
         }
       }
+      const shouldAutoplay = state.autoPlay && !autoReview;
       if (qualityRescueAttempted) {
         sttRoutingByTurnRef.current.set(activeTurnId, "audio_rescue_quality");
         turnPerformance.setTranscriptionOutcome("audio_upload_fallback", "stt_transcript_implausible");
@@ -2451,15 +2528,15 @@ function OwnedTranslatorView({
         sourceWasDetected: direction.sourceLanguage === "auto",
         diagnostics: {
           ttsSpeed: speechSpeed,
-          autoplayEnabled: state.autoPlay,
+          autoplayEnabled: shouldAutoplay,
           pendingAudioRetry: Boolean(retryRecording),
           ttsDecisionAt: new Date().toISOString(),
-          ttsRequested: state.autoPlay,
-          ttsRequestReason: state.autoPlay ? "autoplay" : "none",
-          ttsGenerationOutcome: state.autoPlay ? "request_started" : "disabled",
+          ttsRequested: shouldAutoplay,
+          ttsRequestReason: shouldAutoplay ? "autoplay" : "none",
+          ttsGenerationOutcome: shouldAutoplay ? "request_started" : autoReview ? "not_requested" : "disabled",
           ttsPlaybackOutcome: "not_attempted",
-          ttsOutcome: state.autoPlay ? "request_started" : "disabled",
-          ttsSkipReason: state.autoPlay ? null : "autoplay_disabled",
+          ttsOutcome: shouldAutoplay ? "request_started" : autoReview ? "not_requested" : "disabled",
+          ttsSkipReason: shouldAutoplay ? null : autoReview ? "auto_language_review" : "autoplay_disabled",
           ...turnPerformance.getDiagnostics(),
         },
       });
@@ -2682,7 +2759,7 @@ function OwnedTranslatorView({
           "/api/translator/translate",
         );
       }
-      if (state.autoPlay) void handlePlayback(entry, true);
+      if (shouldAutoplay) void handlePlayback(entry, true);
     } catch (error) {
       if (isCurrentProcessing() && !isUserAbort(error)) {
         const recordedAudio = await audioBlobResult;
@@ -3582,17 +3659,32 @@ function OwnedTranslatorView({
             <>
               {dualSpeaker && activeLanguageLabel()}
               {languageConflict ? <div className="flex flex-1 flex-col justify-center gap-3 text-center" role="status">
-                <p className="font-semibold">Sprachwahl prüfen</p>
-                <p>Der erkannte Text oder die Sprachmeldung deutet auf {languageConflict.detected === "de" ? "Deutsch" : "Kiswahili"} hin. Bitte prüfe die Richtung.</p>
+                <p className="font-semibold">{languageConflict.autoReview && !canReuseAutoTranscript(languageConflict.autoReview) ? "Transkript prüfen" : "Sprachwahl prüfen"}</p>
+                <p>{languageConflict.autoReview
+                  ? classicAutoReviewMessage(languageConflict.autoReview)
+                  : `Der erkannte Text oder die Sprachmeldung deutet auf ${languageConflict.detected === "de" ? "Deutsch" : "Kiswahili"} hin. Bitte prüfe die Richtung.`}</p>
                 <p className="break-words text-sm text-muted">{languageConflict.transcript}</p>
-                <button type="button" className="btn btn-primary min-h-12" onClick={() => languageConflict.choose(true)}>{languageConflict.detected === "de" ? "Deutsch → Kiswahili" : "Kiswahili → Deutsch"} übersetzen</button>
-                <button type="button" className="btn btn-secondary min-h-12" onClick={() => languageConflict.choose(false)}>Gewählte Richtung beibehalten</button>
+                {languageConflict.autoReview ? (
+                  canReuseAutoTranscript(languageConflict.autoReview) ? <>
+                    {languageConflict.proposedTranslation ? <>
+                      <p className="text-sm">Übersetzungsvorschlag ({languageConflict.selected === "de" ? "Deutsch → Kiswahili" : "Kiswahili → Deutsch"})</p>
+                      <p className="break-words text-sm text-muted">{languageConflict.proposedTranslation}</p>
+                    </> : null}
+                    <p className="text-sm text-muted">Bestätige nur, wenn der erkannte Text dem Gesagten entspricht. Nach der Prüfung kannst du die Übersetzung manuell abspielen.</p>
+                    <button type="button" className="btn btn-primary min-h-12" onClick={() => languageConflict.choose(false)}>{languageConflict.selected === "de" ? "Deutsch → Kiswahili" : "Kiswahili → Deutsch"} bestätigen</button>
+                    <button type="button" className="btn btn-secondary min-h-12" onClick={() => languageConflict.choose(true)}>{languageConflict.detected === "de" ? "Deutsch → Kiswahili" : "Kiswahili → Deutsch"} übersetzen</button>
+                  </> : null
+                ) : <>
+                  <button type="button" className="btn btn-primary min-h-12" onClick={() => languageConflict.choose(true)}>{languageConflict.detected === "de" ? "Deutsch → Kiswahili" : "Kiswahili → Deutsch"} übersetzen</button>
+                  <button type="button" className="btn btn-secondary min-h-12" onClick={() => languageConflict.choose(false)}>Gewählte Richtung beibehalten</button>
+                </>}
+                {languageConflict.autoReview ? <button type="button" className="btn btn-secondary min-h-12" onClick={() => languageConflict.choose(null)}>Abbrechen (Aufnahme behalten)</button> : null}
               </div> : <div className={dualSpeaker ? "flex flex-1 flex-col justify-center" : ""}><ProcessingIndicator key={processingPhase} stage={processingPhase} /></div>}
               {canDiscardProcessing ? (
                 <div className="mt-3 flex justify-center">
                   <DiscardRecordingButton onClick={handleDiscardRecording} />
                 </div>
-              ) : languageConflict ? <button type="button" className="btn btn-secondary min-h-12" onClick={() => languageConflict.choose(null)}>Abbrechen (Aufnahme behalten)</button> : null}
+              ) : languageConflict && !languageConflict.autoReview ? <button type="button" className="btn btn-secondary min-h-12" onClick={() => languageConflict.choose(null)}>Abbrechen (Aufnahme behalten)</button> : null}
             </>
           ) : null}
 

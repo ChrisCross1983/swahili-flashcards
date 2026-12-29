@@ -6,6 +6,7 @@ import {
   normalizeAudioMimeType,
 } from "@/lib/translator/audioFormats";
 import type {
+  TranslationDiagnostics,
   TranslationLanguage,
   TranslationRequestDirection,
   TranslationResult,
@@ -69,6 +70,7 @@ function errorResponse(
   correlationId: string | null = null,
   transcriptAnomaly: TranscriptAnomalyMetrics | null = null,
   transcriptionProvenance: TranscriptionProvenance | null = null,
+  autoRecognitionDiagnostics: TranslationDiagnostics | null = null,
 ) {
   const response = NextResponse.json({
     error,
@@ -76,6 +78,7 @@ function errorResponse(
     ...(recognizedTranscript ? { recognizedTranscript } : {}),
     ...(transcriptAnomaly ? { transcriptAnomaly } : {}),
     ...(transcriptionProvenance ? { transcriptionProvenance } : {}),
+    ...(autoRecognitionDiagnostics ? { autoRecognitionDiagnostics } : {}),
   }, { status });
   response.headers.set("Cache-Control", "private, no-store");
   if (correlationId) response.headers.set(TRANSLATOR_CORRELATION_HEADER, correlationId);
@@ -492,6 +495,7 @@ async function translationResponse(
         "Ich konnte die Sprache nicht sicher erkennen. Bitte sprich den Satz noch einmal.",
         recognizedTranscript,
         correlationId, anomaly, provenance,
+        error instanceof TranslatorPipelineError ? error.autoRecognitionDiagnostics : null,
       );
     }
     if (code === "stt_transcript_implausible") {

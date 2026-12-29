@@ -439,7 +439,12 @@ describe("translator server pipeline", () => {
         },
         gateway,
       ),
-    ).rejects.toMatchObject({ code: "unsupported_language" });
+    ).rejects.toMatchObject({
+      code: "unsupported_language", recognizedTranscript:"Hello there",
+      autoRecognitionDiagnostics: {transcriptionModel:"gpt-4o-mini-transcribe",transcriptionMs:expect.any(Number),
+        translationModel:"gpt-5.6-terra",autoTranslateMs:expect.any(Number),detectedLanguage:null},
+      transcriptAnomaly:{transcriptionGuardStatus:"clear"}, transcriptionProvenance:{path:"audio_upload"},
+    });
     expect(gateway.autoTranslate).toHaveBeenCalledWith("Hello there");
     expect(gateway.translate).not.toHaveBeenCalled();
   });

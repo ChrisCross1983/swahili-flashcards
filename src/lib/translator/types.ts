@@ -44,6 +44,7 @@ export type TranslationDiagnostics = {
   transcriptionFallbackUsed: boolean;
   detectedLanguage: TranslationLanguage | null;
   providerDetectedLanguages?: string[];
+  autoLanguageDecision?: import("./classicAutoLanguage").ClassicAutoLanguageDecision;
   languageMismatchResolution?: "alternative" | "keep";
   languageMismatchCorrectionMs?: number;
   languageMismatchDecisionMs?: number;

@@ -86,6 +86,8 @@ export async function requestClassicTranslation(
   input: {
     realtimeResult: ClassicRealtimeTranscriptionResult;
     transcriptionMs: number | undefined;
+    /** Experimental Classic AUTO uses one upload attempt; user may retry explicitly. */
+    singleUploadAuto?: boolean;
     getAudioBlob: () => Promise<Blob>;
     direction: TranslationRequestDirection;
     signal: AbortSignal;
@@ -150,7 +152,7 @@ export async function requestClassicTranslation(
 
   const requestPrimary = (requestAttempt: number) => attempt("primary", async (attemptId) => {
     input.signal.throwIfAborted();
-    if (input.realtimeResult.ok && input.transcriptionMs !== undefined) {
+    if (!input.singleUploadAuto && input.realtimeResult.ok && input.transcriptionMs !== undefined) {
       const quality = analyzeTranscriptAnomaly({
         transcript: input.realtimeResult.authoritativeTranscript,
         autoMode: input.direction.sourceLanguage === "auto",
@@ -205,6 +207,8 @@ export async function requestClassicTranslation(
       recordedAudioDiagnostics: input.recordedAudioDiagnostics,
     });
   });
+
+  if (input.singleUploadAuto) return requestPrimary(0);
 
   let primaryError: unknown;
   try {

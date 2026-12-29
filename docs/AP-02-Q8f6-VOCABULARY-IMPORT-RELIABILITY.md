@@ -141,3 +141,7 @@ Alle automatisierten Abnahmeschritte bestanden. Der Test verifiziert reale gehos
 5. Optional im isolierten Preview-Konto zwei selbst eindeutig markierte synthetische Paare importieren und im Trainer nach dem Marker suchen. Erneute Vorschau muss zwei Duplikate melden; anschließend ausschließlich diese eigenen Testkarten entfernen. Der automatisierte Live-Test hat die Speicherung und Bereinigung bereits für drei Paare erbracht.
 
 Feedback an Codex: 204er-Bilanz je Richtung, sichtbare Feldzuordnung, Mischlisten-Review und eventuelle Abweichung mit Zeilennummer. Keine Translator-Vollabnahme erforderlich.
+
+## 7. Abschluss der praktischen Importabnahme (Q8f.7)
+
+Christian meldete für die AUTO-Importvorschau auf Q8f.6.1 **157 importierbare Vokabelpaare, 0 Duplikate und 0 zu prüfende Einträge**. Weitere Nutzerprobleme wurden nicht gemeldet. Die praktische Importvorschau ist damit aus Nutzersicht erfolgreich abgenommen; Q8f.6.1 ist abgeschlossen. Diese Meldung ergänzt den gehosteten synthetischen 204er-Vergleich und die nachgewiesene isolierte Drei-Karten-Speicherprobe. Eine unabhängige sprachliche Einzelprüfung aller 157 Paare oder ein Nachweis ihrer tatsächlichen Speicherung lässt sich aus der gemeldeten Vorschau nicht ableiten. Keine privaten Eingaben oder Diagnosedaten wurden übernommen.

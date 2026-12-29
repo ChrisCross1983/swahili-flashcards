@@ -1,3 +1,5 @@
+import { CLASSIC_AUTO_LANGUAGE_DECISIONS } from "./classicAutoLanguage";
+
 // Every export is a projection. Adding a runtime field cannot silently publish it.
 const reportFields = [
   "reportVersion", "reportRevision", "appVersion", "buildVersion", "gitCommitSha",
@@ -129,6 +131,8 @@ export function projectTranslatorDiagnosticReport(report: unknown, contentTurns?
       const synthesis = object(turn.speechSynthesis ?? turn.speechDiagnostics);
       return {
         ...fields(turn, turnFields),
+        ...(CLASSIC_AUTO_LANGUAGE_DECISIONS.some(decision => decision === turn.autoLanguageDecision)
+          ? { autoLanguageDecision: turn.autoLanguageDecision } : {}),
         ...(Array.isArray(turn.providerDetectedLanguages) ? {
           providerDetectedLanguages: turn.providerDetectedLanguages.filter(
             (code: unknown) => typeof code === "string" && /^[a-z]{2,3}$/.test(code),

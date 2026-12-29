@@ -8,11 +8,12 @@ describe("diagnostic export privacy", () => {
     turns: [{
       turnId: "allowed", speechAudioEligibleForTurn: true, originalText: "private-source",
       providerDetectedLanguages: ["de", "sw", "private-source"],
+      autoLanguageDecision: "provider_conflict",
       translatedText: "private-target", essenceSummary: "private-summary",
       speechSynthesis: { ttsProvider: "azure", ttsVoice: "sw-TZ-DaudiNeural", headers: { key: "secret" },
         ttsParts: [{ ttsProvider: "openai", ttsVoice: "alloy", text: "private-segment" }] },
       diagnosticEvents: [{ endpoint: "https://example.test?a=secret" }],
-    }, { turnId: "blocked", originalText: "private-other", authoritativeTranscript: "private-live" }],
+    }, { turnId: "blocked", originalText: "private-other", authoritativeTranscript: "private-live", autoLanguageDecision: "private-source" }],
     processingAttempts: [{ turnId: "allowed", attemptId: "attempt", transcription: {
       uploadPayload: { sha256: "hash", scope: "file_given_to_gateway" }, secret: "HDR",
     } }],
@@ -25,6 +26,8 @@ describe("diagnostic export privacy", () => {
     expect(report.turns[0].speechSynthesis).toMatchObject({ ttsProvider: "azure", ttsVoice: "sw-TZ-DaudiNeural" });
     expect(report.turns[0].speechAudioEligibleForTurn).toBe(false);
     expect(report.turns[0].providerDetectedLanguages).toEqual(["de", "sw"]);
+    expect(report.turns[0].autoLanguageDecision).toBe("provider_conflict");
+    expect(report.turns[1].autoLanguageDecision).toBeUndefined();
   });
 
   it("exports directed realtime timing and hint without exposing credentials or transcript fields", () => {

@@ -72,6 +72,7 @@ export class TranslatorClientError extends TranslatorOperationError {
     recognizedTranscript: string | null = null,
     transcriptAnomaly: TranscriptAnomalyMetrics | null = null,
     readonly transcriptionProvenance: TranscriptionProvenance | null = null,
+    readonly autoRecognitionDiagnostics: TranslationDiagnostics | null = null,
   ) {
     super(failure);
     this.name = "TranslatorClientError";
@@ -321,7 +322,8 @@ async function readTranslationResponse(
       typeof errorBody.transcriptAnomaly === "object"
       ? errorBody.transcriptAnomaly as TranscriptAnomalyMetrics : null,
     errorBody?.transcriptionProvenance && typeof errorBody.transcriptionProvenance === "object"
-      ? errorBody.transcriptionProvenance as TranscriptionProvenance : null);
+      ? errorBody.transcriptionProvenance as TranscriptionProvenance : null,
+    isTranslationDiagnostics(errorBody?.autoRecognitionDiagnostics) ? errorBody.autoRecognitionDiagnostics : null);
   }
 
   if (!isTranslationResult(body)) {

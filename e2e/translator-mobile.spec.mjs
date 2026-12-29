@@ -143,6 +143,7 @@ async function installMediaMocks(page, { delayedPermission = false } = {}) {
 async function mockTranslatorApis(page, { failTranslation = false, delaySecondTranslation = false, reverseSecond = false } = {}) {
   const speechRequests = [];
   const translationRequests = [];
+  let autoScenario = null;
   const delayedResponse = delaySecondTranslation ? Promise.withResolvers() : null;
   if (delayedResponse) {
     await page.exposeBinding("waitForTestTranslationResponse", () => delayedResponse.promise);
@@ -200,7 +201,9 @@ async function mockTranslatorApis(page, { failTranslation = false, delaySecondTr
       await route.fulfill({ json: { ...autoAudioResponse, originalText: body.authoritativeTranscript,
         ...(body.authoritativeTranscript === "Guten Morgen, bitte bring mir drei Flaschen Wasser."
           ? { translatedText: "Habari za asubuhi, tafadhali niletee chupa tatu za maji." }
-          : body.sourceLanguage === "sw" ? { translatedText: "Guten Morgen." } : {}),
+          : body.authoritativeTranscript === "Nipe ndizi nne na maembe mawili tafadhali."
+            ? { translatedText: "Gib mir bitte vier Bananen und zwei Mangos." }
+            : body.sourceLanguage === "sw" ? { translatedText: "Guten Morgen." } : {}),
         sourceLanguage: body.sourceLanguage, targetLanguage: body.targetLanguage,
         diagnostics: { ...autoAudioResponse.diagnostics, autoTranslateMs: undefined, translationMs: 100 } } });
       return;
@@ -214,6 +217,43 @@ async function mockTranslatorApis(page, { failTranslation = false, delaySecondTr
       sourceLanguage: "sw", targetLanguage: "de",
       diagnostics: { ...autoAudioResponse.diagnostics, detectedLanguage: "sw" },
     } : { ...autoAudioResponse, diagnostics: { ...autoAudioResponse.diagnostics } };
+    if (dualSpeaker && upload?.sourceLanguage === "auto") {
+      // Use strong bilingual sentence evidence for regular autoplay tests.
+      const de = "Guten Morgen. Bitte bring mir Wasser.";
+      const sw = "Habari za asubuhi. Tafadhali niletee maji.";
+      response.originalText = response.sourceLanguage === "de" ? de : sw;
+      response.translatedText = response.sourceLanguage === "de" ? sw : de;
+      response.diagnostics.transcriptionModel = "gpt-transcribe";
+      response.diagnostics.transcriptionGuardStatus = "clear";
+      response.diagnostics.providerDetectedLanguages = [response.sourceLanguage];
+      if (autoScenario === "provider-conflict") {
+        Object.assign(response, {originalText:"Nipe ndizi nne na maembe mawili tafadhali.",
+          translatedText:"Gib mir bitte vier Bananen und zwei Mangos.",sourceLanguage:"sw",targetLanguage:"de"});
+        response.diagnostics.providerDetectedLanguages = ["de"];
+      }
+      if (autoScenario === "terra-conflict") {
+        Object.assign(response, {originalText:"Nipe ndizi nne na maembe mawili tafadhali.",
+          translatedText:sw,sourceLanguage:"de",targetLanguage:"sw"});
+        response.diagnostics.providerDetectedLanguages = ["sw"];
+      }
+      if (autoScenario === "short") {
+        Object.assign(response, {originalText:"Guten Morgen.",translatedText:"Habari za asubuhi.",sourceLanguage:"de",targetLanguage:"sw"});
+        response.diagnostics.providerDetectedLanguages = ["de"];
+      }
+      if (autoScenario === "terra-unknown") {
+        await route.fulfill({status:422,json:{
+          code:"unsupported_language",recognizedTranscript:"Nipe ndizi nne na maembe mawili tafadhali.",
+          autoRecognitionDiagnostics:{...response.diagnostics,detectedLanguage:null},
+          transcriptAnomaly:{transcriptionGuardStatus:"clear",transcriptionAudioEvidence:"measured",transcriptAnomalyDetected:false},
+          transcriptionProvenance:{path:"audio_upload",uploadPayload:null,models:[{requestedModel:"gpt-transcribe",providerReportedModel:null}],recoveryReason:null,recoveryOutcome:null},
+        }});
+        return;
+      }
+      if (autoScenario === "suspect") {
+        response.diagnostics.transcriptionGuardStatus = "suspect";
+        response.diagnostics.transcriptAnomalyReason = "possible_incomplete_transcript";
+      }
+    }
     if (upload?.sourceLanguage === "de" || upload?.sourceLanguage === "sw") {
       response.diagnostics.translationMs = response.diagnostics.autoTranslateMs;
       delete response.diagnostics.autoTranslateMs;
@@ -253,7 +293,7 @@ async function mockTranslatorApis(page, { failTranslation = false, delaySecondTr
         ttsRequestedModel: "fixture-tts" }) },
     });
   });
-  return { speechRequests, translationRequests, releaseDelayedResponse: delayedResponse?.resolve };
+  return { speechRequests, translationRequests, releaseDelayedResponse: delayedResponse?.resolve, setAutoScenario: value => { autoScenario = value; } };
 }
 
 async function expectDelayedTranslationEvent(page, event) {
@@ -594,9 +634,10 @@ test("translator controls fit at mobile and desktop widths", async ({ page }, te
 test("AUTO recording result exposes entry-bound play pause and stop", async ({
   page,
 }) => {
+  if (dualSpeaker) test.setTimeout(90_000);
   await login(page);
   await installMediaMocks(page);
-  const { speechRequests, translationRequests } = await mockTranslatorApis(page, { reverseSecond: azurePreview });
+  const { speechRequests, translationRequests, setAutoScenario } = await mockTranslatorApis(page, { reverseSecond: azurePreview });
   await page.setViewportSize({ width: 320, height: 800 });
   await page.goto("/translator");
 
@@ -717,6 +758,68 @@ test("AUTO recording result exposes entry-bound play pause and stop", async ({
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
   ).toBe(true);
+  if (dualSpeaker) {
+    const previousEntries = await entry.count();
+    const previousSpeech = speechRequests.length;
+    const previousRequests = translationRequests.length;
+
+    setAutoScenario("provider-conflict");
+    await recordAndTranslate(page);
+    await expect(page.getByText("Sprachwahl prüfen")).toBeVisible();
+    expect(await entry.count()).toBe(previousEntries);
+    expect(speechRequests).toHaveLength(previousSpeech);
+    await page.getByRole("button", {name:"Kiswahili → Deutsch bestätigen"}).click();
+    await expect(entry).toHaveCount(previousEntries + 1);
+    await expect(entry.first()).toContainText("Kiswahili bestätigt → Deutsch");
+    expect(translationRequests).toHaveLength(previousRequests + 1);
+    expect(speechRequests).toHaveLength(previousSpeech);
+
+    setAutoScenario("terra-conflict");
+    await recordAndTranslate(page);
+    await expect(page.getByText("Sprachwahl prüfen")).toBeVisible();
+    expect(speechRequests).toHaveLength(previousSpeech);
+    await page.getByRole("button", {name:"Kiswahili → Deutsch übersetzen"}).click();
+    await expect(entry).toHaveCount(previousEntries + 2);
+    await expect(entry.first()).toContainText("Gib mir bitte vier Bananen und zwei Mangos.");
+    expect(translationRequests.at(-1).postDataJSON()).toMatchObject({
+      sourceLanguage:"sw",targetLanguage:"de",authoritativeTranscript:"Nipe ndizi nne na maembe mawili tafadhali.",
+    });
+    expect(translationRequests).toHaveLength(previousRequests + 3);
+    expect(speechRequests).toHaveLength(previousSpeech);
+
+    setAutoScenario("short");
+    await recordAndTranslate(page);
+    await expect(page.getByText("Sprachwahl prüfen")).toBeVisible();
+    await page.getByRole("button",{name:"Deutsch → Kiswahili bestätigen"}).click();
+    await expect(entry).toHaveCount(previousEntries + 3);
+    expect(translationRequests).toHaveLength(previousRequests + 4);
+    expect(speechRequests).toHaveLength(previousSpeech);
+
+    setAutoScenario("terra-unknown");
+    await recordAndTranslate(page);
+    await expect(page.getByText("Sprachwahl prüfen")).toBeVisible();
+    await expect(page.getByText("Terra konnte keine Übersetzungsrichtung bestimmen.", {exact:false})).toBeVisible();
+    expect(speechRequests).toHaveLength(previousSpeech);
+    expect(translationRequests).toHaveLength(previousRequests + 5);
+    await page.getByRole("button",{name:"Kiswahili → Deutsch bestätigen"}).click();
+    await expect(entry).toHaveCount(previousEntries + 4);
+    await expect(entry.first()).toContainText("Gib mir bitte vier Bananen und zwei Mangos.");
+    expect(translationRequests.at(-1).postDataJSON()).toMatchObject({sourceLanguage:"sw",targetLanguage:"de",authoritativeTranscript:"Nipe ndizi nne na maembe mawili tafadhali."});
+    expect(translationRequests).toHaveLength(previousRequests + 6);
+    expect(speechRequests).toHaveLength(previousSpeech);
+
+    setAutoScenario("suspect");
+    await recordAndTranslate(page);
+    await expect(page.getByText("Transkript prüfen")).toBeVisible();
+    await expect(page.getByRole("button",{name:/Deutsch → Kiswahili bestätigen|Kiswahili → Deutsch bestätigen/})).toHaveCount(0);
+    await page.getByRole("button",{name:"Abbrechen (Aufnahme behalten)"}).click();
+    await expect(page.getByText("Transkript prüfen")).toHaveCount(0);
+    await expect(entry).toHaveCount(previousEntries + 4);
+    expect(translationRequests).toHaveLength(previousRequests + 7);
+    expect(speechRequests).toHaveLength(previousSpeech);
+    await expect.poll(async()=> (await readPendingAudioRows(page)).some(row=>row.status === "failed")).toBe(true);
+  }
+
 });
 
 test("discard during microphone setup and capture permits immediate restart", async ({ page }) => {

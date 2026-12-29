@@ -61,7 +61,7 @@ export default function TranslationCard({
   );
   const isActive = playbackState !== "idle";
   const directionLabel = `${LANGUAGE_LABELS[entry.sourceLanguage]}${
-    entry.sourceWasDetected ? " erkannt" : ""
+    entry.sourceWasDetected ? entry.diagnostics?.autoLanguageDecision && entry.diagnostics.autoLanguageDecision !== "accepted" ? " bestätigt" : " erkannt" : ""
   } → ${LANGUAGE_LABELS[entry.targetLanguage]}`;
   const collapsibleTranslation = Boolean(
     entry.essenceSummary && entry.translatedText.length > 700,
@@ -92,6 +92,9 @@ export default function TranslationCard({
       </div>
 
       <p className="mt-3 text-sm font-semibold text-primary">{directionLabel}</p>
+      {entry.diagnostics?.autoLanguageDecision && entry.diagnostics.autoLanguageDecision !== "accepted" ? (
+        <p className="status-note status-warning mt-2" role="status">AUTO-Richtung manuell bestätigt. Bitte prüfe den übersetzten Text vor der Wiedergabe.</p>
+      ) : null}
       {entry.diagnostics?.transcriptionGuardStatus === "suspect" ? (
         <p className="status-note status-warning mt-2" role="status">
           Das Transkript kann unvollständig oder fehlerhaft sein. Bitte prüfe den erkannten Text.

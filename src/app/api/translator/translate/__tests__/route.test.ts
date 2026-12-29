@@ -425,6 +425,8 @@ describe("POST /api/translator/translate", () => {
       error:
         "Ich konnte die Sprache nicht sicher erkennen. Bitte sprich den Satz noch einmal.",
       recognizedTranscript: "Hello there",
+      autoRecognitionDiagnostics: {transcriptionModel:"gpt-4o-mini-transcribe",transcriptionMs:expect.any(Number),autoTranslateMs:expect.any(Number),detectedLanguage:null},
+      transcriptAnomaly:{transcriptionGuardStatus:"clear"},
     });
     expect(translateMock).not.toHaveBeenCalled();
     expect(autoTranslateMock).toHaveBeenCalledOnce();

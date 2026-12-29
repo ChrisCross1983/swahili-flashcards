@@ -18,6 +18,7 @@ export class TranslatorPipelineError extends Error {
     recognizedTranscript: string | null = null,
     transcriptAnomaly: import("@/lib/translator/transcriptAnomaly").TranscriptAnomalyMetrics | null = null,
     readonly transcriptionProvenance: import("@/lib/translator/transcriptionProvenance").TranscriptionProvenance | null = null,
+    readonly autoRecognitionDiagnostics: import("@/lib/translator/types").TranslationDiagnostics | null = null,
   ) {
     super(message);
     this.name = "TranslatorPipelineError";

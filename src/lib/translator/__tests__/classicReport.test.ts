@@ -1666,7 +1666,7 @@ describe("Classic processing latency attribution", () => {
       Object.assign(turn.diagnostics!, {autoplayEnabled: true, fallbackReason: "realtime_disabled",
         initialAutoplayDiagnostics: {stopToPlaybackStartedMs: 6000}, translationRequestMs: 4000});
     }
-    Object.assign(conflict.diagnostics!, {languageMismatchResolution:"alternative",languageMismatchDecisionMs:2000,
+    Object.assign(conflict.diagnostics!, {languageMismatchResolution:"alternative",languageMismatchDecisionMs:2000, autoLanguageDecision:"source_conflict",
       initialAutoplayDiagnostics:{stopToPlaybackStartedMs:8000},translationRequestMs:6000});
     Object.assign(recovered.diagnostics!, {pendingAudioRetry:true,initialAutoplayDiagnostics:{stopToPlaybackStartedMs:9000}});
     Object.assign(manual.diagnostics!, {initialAutoplayDiagnostics: undefined,stopToPlaybackStartedMs:2000});
@@ -1674,7 +1674,7 @@ describe("Classic processing latency attribution", () => {
     const report=buildClassicTranslatorReport({startedAt:new Date(0).toISOString(),userAgent:"test",platform:"test",currentMode:"de-to-sw",ttsSpeed:.9,entries:[normal,conflict,recovered,manual,missing],failedTurns:[]});
     const rows=Object.fromEntries(report.turns.map(turn=>[turn.turnId,turn]));
     expect(rows.normal).toMatchObject({processingKind:"normal",userDecisionMs:0,systemStopToPlaybackMs:6000});
-    expect(rows.conflict).toMatchObject({stopToPlaybackStartedMs:8000,userDecisionMs:2000,systemStopToPlaybackMs:6000,systemTranslationRequestMs:4000});
+    expect(rows.conflict).toMatchObject({stopToPlaybackStartedMs:8000,userDecisionMs:2000,systemStopToPlaybackMs:6000,systemTranslationRequestMs:4000,autoLanguageDecision:"source_conflict"});
     expect(rows.conflict.performanceBudgetViolations).toContainEqual({metric:"systemStopToPlaybackMs",budgetMs:5000,actualMs:6000});
     expect(rows.conflict.performanceBudgetViolations.some(item=>item.metric==="stopToPlaybackStartedMs")).toBe(false);
     expect(rows.recovery).toMatchObject({processingKind:"recovery",systemStopToPlaybackMs:9000});

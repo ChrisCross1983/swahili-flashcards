@@ -209,6 +209,17 @@ describe("translator client", () => {
     });
   });
 
+  it("preserves actual recognition timings on an unknown AUTO response for an explicit text retry", async () => {
+    const autoRecognitionDiagnostics = {transcriptionModel:"gpt-transcribe",translationModel:"gpt-5.6-terra",
+      transcriptionMs:750,autoTranslateMs:240,serverTranslationTotalMs:990,transcriptionFallbackUsed:false,
+      detectedLanguage:null,providerDetectedLanguages:["de"]};
+    await expect(requestAudioTranslation(new Blob([new Uint8Array(256)],{type:"audio/webm"}),
+      {sourceLanguage:"auto",targetLanguage:"auto"},{fetcher:vi.fn(async()=>Response.json({
+        code:"unsupported_language",recognizedTranscript:"Nipe ndizi nne na maembe mawili tafadhali.",
+        autoRecognitionDiagnostics,
+      },{status:422}))})).rejects.toMatchObject({recognizedTranscript:"Nipe ndizi nne na maembe mawili tafadhali.",autoRecognitionDiagnostics});
+  });
+
   it("preserves a client abort while reading a translation response", async () => {
     const abortError = new DOMException("request stopped", "AbortError");
     const fetcher = vi.fn(async () =>

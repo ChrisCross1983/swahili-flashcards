@@ -207,6 +207,48 @@ describe("OpenAI translator diagnostics", () => {
     });
   });
 
+  describe("experimental Classic dual-speaker AUTO upload", () => {
+    function classicGateway() {
+      vi.stubEnv("VERCEL", "1");
+      vi.stubEnv("VERCEL_ENV", "preview");
+      vi.stubEnv("TRANSLATOR_STT_PREVIEW_PROFILE", "gpt-transcribe-dual-speaker");
+      return createOpenAITranslatorGateway("server-test");
+    }
+
+    it("makes a single bilingual hinted GPT Transcribe request and preserves actual provider labels", async () => {
+      const gateway = classicGateway();
+      openAiMocks.transcriptionCreate.mockResolvedValue({ text: "Nipe ndizi nne.", languages: [{ code: "de" }] });
+      await expect(gateway.transcribe({ ...transcriptionInput, language: null })).resolves.toMatchObject({
+        model: "gpt-transcribe", detectedLanguage: null, providerDetectedLanguages: ["de"], fallbackUsed: false,
+      });
+      expect(openAiMocks.transcriptionCreate).toHaveBeenCalledOnce();
+      expect(openAiMocks.transcriptionCreate).toHaveBeenCalledWith({
+        file: expect.anything(), model: "gpt-transcribe", languages: ["de","sw"],
+      }, { maxRetries: 0, timeout: 25_000 });
+    });
+
+    it("retains conflicting scalar provider evidence only on AUTO, never substitutes the request hint", async () => {
+      const gateway = classicGateway();
+      openAiMocks.transcriptionCreate.mockResolvedValue({ text: "Nipe ndizi nne.", language: "German", languages: [{ code: "sw" }] });
+      await expect(gateway.transcribe({ ...transcriptionInput, language: null })).resolves.toMatchObject({
+        providerDetectedLanguages: ["sw","de"],
+      });
+      openAiMocks.transcriptionCreate.mockResolvedValue({ text: "Nipe ndizi nne." });
+      const missing = await gateway.transcribe({ ...transcriptionInput, language: null });
+      expect(missing.providerDetectedLanguages).toBeUndefined();
+    });
+
+    it.each(["de","sw"] as const)("keeps the single explicit hint for %s", async language => {
+      const gateway = classicGateway();
+      openAiMocks.transcriptionCreate.mockResolvedValue({ text: "Test." });
+      await gateway.transcribe({ ...transcriptionInput, language });
+      expect(openAiMocks.transcriptionCreate).toHaveBeenCalledOnce();
+      expect(openAiMocks.transcriptionCreate).toHaveBeenCalledWith({
+        file: expect.anything(), model: "gpt-transcribe", languages: [language],
+      }, { maxRetries: 0, timeout: 25_000 });
+    });
+  });
+
   describe("with the consolidated Preview upload profile", () => {
     function gatewayFor(source: "de" | "sw" | "auto", signal?: AbortSignal) {
       vi.stubEnv("VERCEL", "1");

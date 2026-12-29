@@ -23,6 +23,28 @@ const result = {
 
 describe("classic post-stop translation path", () => {
   afterEach(() => vi.unstubAllGlobals());
+  it("makes only one upload for experimental Classic AUTO, even with a stale realtime result or retryable failure", async () => {
+    const audio = new Blob([new Uint8Array(4096)], {type:"audio/webm"});
+    const requestText = vi.fn();
+    const requestAudio = vi.fn().mockResolvedValueOnce(result);
+    const input = {
+      realtimeResult: {ok:true,authoritativeTranscript:"Test."} as const,
+      transcriptionMs: 200, getAudioBlob: async () => audio, direction,
+      signal: new AbortController().signal, singleUploadAuto: true,
+    };
+    await expect(requestClassicTranslation(input,{requestText,requestAudio})).resolves.toEqual(result);
+    expect(requestText).not.toHaveBeenCalled();
+    expect(requestAudio).toHaveBeenCalledOnce();
+    const failure = new TranslatorOperationError({
+      category:"SERVICE_UNAVAILABLE",message:"temporary",healthStatus:"offline",
+      httpStatus:503,apiErrorCode:"service_unavailable",retryable:true,retryAfterMs:0,authFailureType:null,
+    });
+    requestAudio.mockRejectedValue(failure);
+    await expect(requestClassicTranslation(input,{requestText,requestAudio})).rejects.toBe(failure);
+    expect(requestAudio).toHaveBeenCalledTimes(2);
+    expect(requestText).not.toHaveBeenCalled();
+  });
+
   it.each([
     { sourceLanguage: "de", targetLanguage: "sw" },
     { sourceLanguage: "sw", targetLanguage: "de" },
