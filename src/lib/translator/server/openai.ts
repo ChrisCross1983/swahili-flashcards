@@ -1,3 +1,5 @@
+import { classicReleaseEnabled } from "../releaseProfile";
+import { speechRouteProfile } from "./speechProvider";
 import { reportedTranscriptionModel } from "../transcriptionProvenance";
 import { synthesizeRealtime } from "./realtimeSpeech";
 import { legacySpeech, type SpeechVoice } from "../speechConfig";
@@ -12,7 +14,7 @@ import {
   SPEECH_MODEL,
   TRANSLATION_MODEL,
 } from "@/lib/translator/server/models";
-import { dualSpeakerPreviewEnabled, resolveUploadSttPolicy } from "./sttPolicy";
+import { dualSpeakerEnabled, resolveUploadSttPolicy } from "./sttPolicy";
 import {
   buildAutoInterpreterPrompt,
   buildInterpreterPrompt,
@@ -262,6 +264,13 @@ export function createOpenAITranslatorGateway(
     );
   }
 
+  if (classicReleaseEnabled()) {
+    const de = speechRouteProfile("de");
+    const sw = speechRouteProfile("sw");
+    if (de.provider !== "azure" || !de.valid || sw.provider !== "azure" || !sw.valid) {
+      throw new TranslatorPipelineError("configuration", "Classic release speech configuration is incomplete");
+    }
+  }
   if (options.benchmark && !options.signal) throw new Error("Benchmark requires an abort signal");
   const client = options.benchmark?.fetch
     ? new OpenAI({
@@ -273,7 +282,7 @@ export function createOpenAITranslatorGateway(
       })
     : getSharedOpenAiClient(apiKey);
   const uploadSttPolicy = resolveUploadSttPolicy(process.env, options.uploadSourceLanguage);
-  const bilingualAuto = dualSpeakerPreviewEnabled();
+  const bilingualAuto = dualSpeakerEnabled();
 
   return {
     uploadSttPolicy,

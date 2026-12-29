@@ -4,7 +4,7 @@ const { requireUserMock } = vi.hoisted(() => ({ requireUserMock: vi.fn() }));
 vi.mock("@/lib/api/auth", () => ({ requireUser: requireUserMock }));
 
 import { POST } from "../route";
-import { dualSpeakerPreviewEnabled, directedRealtimePreviewEnabled, resolveUploadSttPolicy } from "@/lib/translator/server/sttPolicy";
+import { dualSpeakerEnabled, directedRealtimePreviewEnabled, resolveUploadSttPolicy } from "@/lib/translator/server/sttPolicy";
 
 const sessionRequest = (sourceLanguage?: string) => new Request("http://localhost/api/translator/live/v2/session", { method: "POST", ...(sourceLanguage ? {headers: {"Content-Type": "application/json"}, body: JSON.stringify({sourceLanguage})} : {}) });
 
@@ -14,6 +14,28 @@ describe("POST /api/translator/live/v2/session", () => {
     requireUserMock.mockResolvedValue({ user: { id: "user-1" }, response: null });
     process.env.OPENAI_API_KEY = "server-test-key";
     vi.unstubAllGlobals();
+  });
+
+  it("blocks both undirected and directed session secrets after Classic release activation", async () => {
+    vi.stubEnv("VERCEL", "1");
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("TRANSLATOR_CLASSIC_RELEASE_ENABLED", "true");
+    vi.stubEnv("TRANSLATOR_STT_PREVIEW_PROFILE", "gpt-transcribe-dual-speaker-realtime");
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    expect((await POST(sessionRequest())).status).toBe(404);
+    expect((await POST(sessionRequest("de"))).status).toBe(404);
+    const legacy = await import("../../../session/route");
+    const legacyDetect = await import("../../../detect/route");
+    const detect = await import("../../detect/route");
+    const translate = await import("../../translate/route");
+    expect((await legacy.POST()).status).toBe(404);
+    for (const route of [legacyDetect, detect, translate]) {
+      expect((await route.POST(new Request("http://localhost/api/translator/live", {
+        method: "POST", body: JSON.stringify({ text: "Hallo", authoritativeTranscript: "Hallo", sourceLanguage: "de", targetLanguage: "sw" }),
+      }))).status).toBe(404);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("creates exactly one gpt-live-transcribe client secret with supported hints", async () => {
@@ -120,14 +142,14 @@ describe("directed Classic realtime preview", () => {
   });
 
   it("preserves consolidated rescue policy and keeps production gated", () => {
-    expect(dualSpeakerPreviewEnabled()).toBe(true);
+    expect(dualSpeakerEnabled()).toBe(true);
     expect(directedRealtimePreviewEnabled()).toBe(true);
     expect(resolveUploadSttPolicy(process.env, "de")).toMatchObject({primary: "gpt-transcribe", alternative: null});
     expect(resolveUploadSttPolicy(process.env, "sw")).toMatchObject({primary: "gpt-transcribe", alternative: null});
     expect(resolveUploadSttPolicy(process.env, "auto")).toMatchObject({primary: "gpt-transcribe", alternative: null});
     vi.stubEnv("VERCEL_ENV", "production");
     expect(directedRealtimePreviewEnabled()).toBe(false);
-    expect(dualSpeakerPreviewEnabled()).toBe(false);
+    expect(dualSpeakerEnabled()).toBe(false);
     expect(resolveUploadSttPolicy().primary).toBe("gpt-4o-mini-transcribe");
   });
 });

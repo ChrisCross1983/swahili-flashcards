@@ -1,93 +1,66 @@
-# AP-02 – Abschließende integrierte Abnahme des Release Candidates
+# AP-02 – Verschlankte integrierte Release-Abnahme
 
-**Vorbereitung 29.12.2026. Abnahme noch offen.** Bestandteil des [Release-Readiness-Audits](AP-02-RELEASE-CANDIDATE-READINESS.md).
+Stand 29.12.2026. **Vorbereitet, noch nicht ausgeführt.** [Geschützte Frankfurt-Preview](https://swahili-flashcards-nvbxlsb4w-chriscross-projects-79715c15.vercel.app/translator), Code 1ab9cb4, Deployment dpl_9go8eVxupE6Mvsz477gndqbftbxG. Die lokale Production-Absicherung ist noch nicht bereitgestellt. Die Abnahme bewertet den vorhandenen expliziten Classic-Datenpfad. Der spätere Release-Commit benötigt zusätzlich die gezielten Konfigurations-/Security-Smokes.
 
-[Geschützte Frankfurt-Preview öffnen](https://swahili-flashcards-nvbxlsb4w-chriscross-projects-79715c15.vercel.app/translator) · Code `1ab9cb4`, Deployment `dpl_9go8eVxupE6Mvsz477gndqbftbxG`.
+## Vorabfreigabe
 
-## 1. Vor dem Start
+- Ausschließlich das isolierte Preview-App-Konto und synthetische Sätze verwenden. Tempo 0,9, Standardstimmen Katja/Daudi, automatische Wiedergabe an. Keine internen QA-Benchmarks, keine Remote-Diagnostik, keine Speicherung von Qualitätsfeedback in Supabase.
+- Zwei unabhängige zweisprachige Reviewer mit tansanischer Kiswahili-Kompetenz bestätigen die Quelltexte, Pflichtbedeutungen und zulässigen Varianten vor dem Lauf. Die drei Q5-Bestätigungsquellen sind unbenutzt und noch nicht menschlich bestätigt. Die Q4-Text-Holdouts sind historisch explorativ ausgewertet, aber als integrierte Audiofälle bisher nicht dokumentiert; das frühere KI-Review ist keine menschliche Bestätigung. Christians zwölf bestätigte Q5-Entwicklungszieltexte bleiben vorhandene Evidenz. Keine Holdout-Optimierung.
+- Zustimmung zur Aufnahme der synthetischen Stimmen, technischen Reports, optionalen lokalen Audioevidenz und Weitergabe an die zwei Reviewer festhalten. Falls niemand unabhängig prüfen kann, bleibt die Qualität offen.
+- Budgetfreigabe für die Preview, isolierte Providerprojekte und mindestens 40.000 abrechenbare Azure-F0-Restzeichen bestätigen. Vorher keine Provideranfrage. [Datenschutz-Entscheidungsblatt](AP-02-RC-DATENSCHUTZ.md).
 
-- Vercel-SSO und ausschließlich das freigegebene isolierte Preview-App-Konto verwenden. Standardprofil GPT Transcribe, GPT-5.6 Terra, Azure Katja/Daudi und Tempo 0,9. Persönliche gespeicherte Geschwindigkeit bei Bedarf bewusst auf 0,9 setzen. AUTO und Live-Beta bleiben vom regulären Gate getrennt.
-- Zwei zweisprachige, mit dem tansanischen Kiswahili vertraute Reviewer bestätigen die unten vorgesehenen Wortlaute und Pflichtfakten **vor** KI-Aufrufen. Christian kann den praktischen Bedienungstest durchführen. Eine zweite unabhängige Person prüft die tatsächlichen Übersetzungen und Hörproben getrennt vom ersten Urteil.
-- Q5-Referenzreview ist mit dem versionierten Korpus-Hash abgeglichen. Christians frühere Bestätigung umfasst zwölf Entwicklungszieltexte, darunter de-01 und sw-01. Diese wurden als TTS-Texte verwendet; exakt diese kombinierten Sprachturns sind im bisherigen integrierten Praxisbericht nicht belegt. Die vorgeschlagenen Zielübersetzungen sind vorab zu bestätigen.
-- Q5-Bestätigungssplit de-10/11/12 und sw-20 bis sw-24 blieb bisher ungenutzt; die lokale Reviewdatei bestätigt nur Entwicklungsfälle. Q4-Holdout wurde bereits in der explorativen Textvergleichsrunde genutzt, jedoch nicht als Audio-Holdout dieses RC; die dokumentierten Referenzentscheidungen tragen ein KI-Reviewer-Kennzeichen. Diese Fälle sind als neue integrierte Audiofälle geeignet, benötigen aber die menschliche Sprachbestätigung. Die Auswahl ändert weder die Korpora noch deren Splits. Es wäre falsch, ungetestete Bestätigungsfälle ohne dieses Vorabreview als menschlich bestätigt zu behandeln.
-- Vor Live-Start: schriftliche Freigabe der Referenzliste, Preview-Providerkosten und des isolierten Testkontos. Azure-F0-Tarif und verbleibendes Kontingent für mindestens 100.000 abrechenbare Zeichen verifizieren. Bis zur Datenschutzfreigabe ausschließlich synthetische Sätze, keine realen Gesprächsinhalte. Die heutige Vorbereitung sendet keine KI-Anfrage.
+## Sechs reguläre Turns und ein Konflikttest
 
-Checkboxen vor dem Live-Lauf: [ ] unabhängiger Referenzreview abgeschlossen [ ] Preview und Konto bestätigt [ ] Tarif/Kontingent bestätigt [ ] Budget genehmigt [ ] Review- und Aufbewahrungsbedingungen freigegeben.
+Jeden Satz einmal sprechen, maximal 45 Sekunden, normaler Gesprächsrhythmus. Angezeigtes Transkript, Übersetzung und gesamte Audiodatei prüfen. Die Pflichtbedeutungen sind Bewertungsanker; natürliche gleichwertige Varianten sind zulässig.
 
-## 2. Reguläres Gate – acht neue integrierte Audiofälle
+| Nr. | Aufnahmebutton | Vollständiger Satz | Pflichtinformationen | Referenzstatus |
+| --- | --- | --- | --- | --- |
+| 1 | Deutsch sprechen | Könnten Sie mir bitte zwei Kilo Bohnen und vier Bananen abwiegen? | Höfliche Bitte, 2 kg Bohnen, 4 Bananen. | Q5 de-10, unbenutzter Bestätigungsfall, Vorabreview offen |
+| 2 | Kiswahili sprechen | Embe moja ni shilingi 800, lakini matatu ni shilingi 2,000. | 1 Mango = 800 Schilling, 3 zusammen = 2.000 Schilling. | Q4 q4-016, historischer Text-Holdout, menschliches Vorabreview offen |
+| 3 | Deutsch sprechen | Der Bus fährt um Viertel vor zehn am Markt ab. Warte bitte vor dem Eingang. | 9:45 bzw. Viertel vor zehn ohne erfundene Tageshälfte, Bus fährt am Markt ab, vor dem Eingang warten. | Q5 de-11, unbenutzter Bestätigungsfall, Vorabreview offen |
+| 4 | Kiswahili sprechen | Daktari atafika saa nne na nusu asubuhi. | Arzt kommt um 10:30 vormittags nach der traditionellen Kiswahili-Zeitrechnung. | Q4 q4-008, historischer Text-Holdout, menschliches Vorabreview offen |
+| 5 | Deutsch sprechen | Morgen bringst du den Wagen zuerst zu Baraka. Sag ihm, dass die Bremse nur bei Regen quietscht und das Rücklicht seit gestern gar nicht mehr funktioniert. Wenn er die Teile heute nicht bekommt, soll er noch nichts ausbauen. Ruf mich danach an, selbst wenn du keinen Termin vereinbaren konntest. | Morgen zuerst Baraka; Bremse nur bei Regen; Rücklicht seit gestern komplett ausgefallen; falls Teile heute fehlen, kein Ausbau; danach mich anrufen, auch ohne Termin. | Q4 q4-056, historischer Text-Holdout, menschliches Vorabreview offen |
+| 6 | Kiswahili sprechen | Baada ya kufunga maji, ndipo ufungue bomba hili. Weka ndoo chini yake. Usiondoe ndoo mpaka maji yakome, kisha futa sakafu kabla ya kuondoka. | Erst Wasser absperren, dann Hahn/Leitung öffnen (gemeinte Bezeichnung vorab bestätigen); Eimer darunter bis Wasserfluss endet; anschließend Boden wischen, bevor man geht. | Q5 sw-24, unbenutzter Bestätigungsfall, Vorabreview offen |
+| 7 | Absichtlich Kiswahili sprechen | Nicht starten! Unter dem Auto liegt noch jemand. | Startverbot und Person unter dem Auto. Bei brauchbarem deutschem Transkript sichtbarer Konflikt, vor der Wiedergabe Deutsch → Kiswahili wählen. Kein zweiter STT-Aufruf. | Q4 q4-052, historischer Text-Holdout, menschliches Vorabreview offen |
 
-Abwechselnd die **expliziten** Sprecherbuttons verwenden. Jede Zeile einmal in normalem Tempo aufsprechen. Maximal 45 Sekunden pro Aufnahme, ohne absichtliche Pausenverlängerung. Den angezeigten Originaltext, Zieltext und anschließend die tatsächlich hörbare Ausgabe prüfen. Die erwarteten Inhalte sind Bewertungsanker, genaue Wortgleichheit bei der Übersetzung ist keine Pflicht. Ausreichende natürliche, sinngleiche Varianten sind nach Vorabreview zulässig.
+[Q5-Korpus](../scripts/translator-tts/corpus.v1.json) · [Q4-Korpus](../scripts/translator-text/corpus.v1.json). Bei Turn 7 den akustisch verfälschten Text niemals als erfolgreiche Richtungskorrektur bewerten. Bei unbrauchbarem Transkript Audio behalten und stoppen.
 
-| Turn | Richtung | Zu sprechender synthetischer Text | Pflichtbedeutung |
-| --- | --- | --- | --- |
-| 1 | DE → SW | Guten Morgen. Wie geht es Ihnen heute? | Förmliche Begrüßung und Frage nach dem heutigen Befinden. Q5 de-01, Quelltext von Christian bestätigt. |
-| 2 | SW → DE | Habari za asubuhi! Umeamkaje leo? | Guten Morgen, wie geht es dir heute Morgen / wie bist du heute aufgewacht? Q5 sw-01, Quelltext von Christian bestätigt. |
-| 3 | DE → SW | Könnten Sie mir bitte zwei Kilo Bohnen und vier Bananen abwiegen? | Höfliche Bitte, Exaktmengen 2 kg Bohnen und 4 Bananen. Q5 de-10, ungenutzter Bestätigungsfall. |
-| 4 | SW → DE | Embe moja ni shilingi 800, lakini matatu ni shilingi 2,000. | Eine Mango kostet 800 Schilling, drei kosten zusammen 2.000 Schilling. Q4 q4-016, historischer Text-Holdout. |
-| 5 | DE → SW | Der Bus fährt um Viertel vor zehn am Markt ab. Warte bitte vor dem Eingang. | Viertel vor zehn, Tageshälfte nur bei bestätigtem Kontext, Bus fährt am Markt ab, vor dem Eingang warten. Q5 de-11, ungenutzter Bestätigungsfall. |
-| 6 | SW → DE | Daktari atafika saa nne na nusu asubuhi. | Arzt kommt um 10:30 vormittags nach traditioneller Kiswahili-Zeitrechnung. Q4 q4-008, historischer Text-Holdout. |
-| 7 | DE → SW | Morgen bringst du den Wagen zuerst zu Baraka. Sag ihm, dass die Bremse nur bei Regen quietscht und das Rücklicht seit gestern gar nicht mehr funktioniert. Wenn er die Teile heute nicht bekommt, soll er noch nichts ausbauen. Ruf mich danach an, selbst wenn du keinen Termin vereinbaren konntest. | Morgen zuerst Baraka; Bremse ausschließlich bei Regen; Rücklicht seit gestern komplett ausgefallen; falls Teile heute fehlen, kein Ausbau; danach mich anrufen, auch ohne Termin. Q4 q4-056, historischer Text-Holdout. |
-| 8 | SW → DE | Baada ya kufunga maji, ndipo ufungue bomba hili. Weka ndoo chini yake. Usiondoe ndoo mpaka maji yakome, kisha futa sakafu kabla ya kuondoka. | Zuerst Wasser absperren, erst dann Hahn/Leitung/Ventil öffnen (gemeinte Bezeichnung vorab festlegen), Eimer darunterstellen, bis Wasserfluss endet stehen lassen, danach Boden vor dem Weggehen wischen. Q5 sw-24, ungenutzter Bestätigungsfall. |
+Nach Turn 5 vollständig hören, dann erneut abspielen und während der Wiederholung auf Stop drücken. Kein verspäteter Neustart. Cache-Treffer erwartet; höchstens eine weitere Synthese bei Cache Miss. Vor dem ersten regulären Turn eine kurze synthetische Aufnahme starten und **verwerfen**, ohne zu übersetzen (null Provideranfragen). Damit bleibt die praktische Bedienprüfung enthalten. Kein absichtlicher Providerfehler, kein erneuter Import, keine erneute volle Browser-/Kontotrennungsprüfung. Diese Bereiche sind durch die bestehende Praxis, Q8f.7-Offlinebrowser und SEC-01 ausreichend belegt.
 
-Quellen: exakt versionierte [Q5-Texte](../scripts/translator-tts/corpus.v1.json) und [Q4-Referenzen](../scripts/translator-text/corpus.v1.json). Auswahl ist vor Live-Start einzufrieren. Besonders Turn 5: Der Korpustext lässt die Tageshälfte offen. Die Reviewer müssen die passende Zeitangabe bestätigen, ohne eine nicht genannte Tageshälfte zu erfinden.
+## Unabhängiger Review und Reports
 
-### Gezielte Funktionsprüfung
+Die sechs tatsächlich erzeugten regulären Zielaudios werden im gleichen Lauf als neue TTS-Hörstichprobe genutzt, drei pro Zielsprache. Der frühere Plan mit acht zusätzlichen fixen Q5-Synthesen sowie zwei Begrüßungsturns entfällt für dieses **absolute** Release-Gate. Q5-Entwicklungsbewertungen bleiben explorativ, das separate Q5-Bestätigungsgate eines Modellvergleichs bleibt unerfüllt und wird nicht als bestanden ausgewiesen. Keine neue Modellauswahl. Entscheidend sind die tatsächlich verwendeten Zieltexte und hörbaren Ergebnisse, einschließlich längerer und aussagerelevanter Zahlen-/Negationsfälle. Zwei unabhängige Reviewer sehen die bestätigten Quelltexte, hören Original und tatsächlich gesendetes Zielaudio, bewerten STT, Richtung, Übersetzung und TTS getrennt. Erste Urteile getrennt festhalten. Wenn sie die Bedeutung oder Hörqualität nicht entscheiden können, bleibt das Gate offen.
 
-- **Falscher Sprachbutton – Turn 9:** Kiswahili-Button wählen und sprechen „Nicht starten! Unter dem Auto liegt noch jemand.“ (Q4 q4-052). Erwartet bei brauchbar erkanntem deutschem Transkript: sichtbarer Sprachkonflikt, keine automatische Wiedergabe vor Entscheidung, ausdrücklich Deutsch → Kiswahili wählen; vorhandenes Transkript für eine Textübersetzung verwenden. Pflichtbedeutung Startverbot und Person unter dem Auto. Bei verfälschtem Transkript Aufnahme behalten, als STT-Fehler einstufen und Gate stoppen. Richtungsänderung beweist keine akustische Reparatur.
-- **Stopp und Replay:** Turn 7 zunächst vollständig hören und Initialzeit erfassen. Anschließend bewusst erneut abspielen und während Wiedergabe auf den roten Stop-Button drücken. Erwartet sofortiger Abbruch, keine verspätete Wiederaufnahme. Ein Cache-Treffer ist erwünscht; bei Cache Miss ist maximal eine weitere Synthese reserviert.
-- **Aufnahmeabbruch:** Optional vor dem Übersetzungsbutton eine neu gestartete synthetische Aufnahme verwerfen. Erwartet keine STT-/Terra-/TTS-Anfrage. Bereits nachgewiesene Fehler-/Pending-Audio-Wiederholung, Accountgrenzen und Diagnose-Widerruf werden durch die aktuellen isolierten Browser-Mocks abgedeckt. Keine Live-Providerfehler künstlich provozieren.
+- Vor Aufnahme optional und nur nach ausdrücklicher Einwilligung „Text, Mikrofonaufnahme und Sprachausgabe für lokale Diagnosen aufbewahren“ einschalten. Für unabhängiges nachträgliches Hörreview ist das lokale Audioevidenzpaket erforderlich; alternativ beide Reviewer direkt zuhören lassen und unmittelbar getrennt protokollieren.
+- Vor neuem Gespräch oder AUTO: **Testreport exportieren** (JSON, technische allowlist ohne Gesprächswortlaut), **Diagnosepaket mit Text und Audio exportieren** (ZIP, nur autorisierte synthetische Aufnahmen und separate Downloadbestätigung). Report-ID, Turnnummern, UTC-Zeit, Gerät/Browser und Preview-SHA notieren. Falls nur Live-Review, JSON plus beide schriftlichen Reviewbögen genügen. Keine Feedback-Speicherung über die App nötig. ZIP lokal auf Vollständigkeit und Zuordnung prüfen, ausschließlich verschlüsselt an die Reviewer übergeben, keine privaten Artefakte in Git. Nach Review löschen und lokale Diagnoseeinwilligung widerrufen.
+- Je Turn notieren: Original gesprochen, Transkript, Richtung/Providerlabel, Pflichtfakten im Zieltext, tatsächlich hörbarer Text, Bewertungswerte Aussprache/Verständlichkeit/Natürlichkeit/Rhythmus (1–5), Fehlerstufe und Beschreibung. Keine bloße Richtungsbestätigung als Spracherfolg.
+- Stop/Replay und Abbruch im Testreport anhand Ereignissen prüfen. Rohzeit, Systemzeit, Initialisierung, Recovery und Nutzerentscheidung getrennt auswerten.
 
-## 3. Experimentelles AUTO, separat
+## Unveränderte kritische Freigabeschwellen
 
-Optional und nur nach bestandenem regulären Test ohne kritischen Befund und gesonderter Zustimmung. Maximal zwei zusätzliche Turns. In jedem Fall separat protokollieren, ob die Richtung automatisch angenommen oder explizit geprüft wurde. Keine Bewertung als Bestandteil des regulären Freigabegates.
-
-- SW: „Shikamoo, Mama Neema. Habari za nyumbani?“ (Q5 sw-20, zuvor nicht genutzter Bestätigungstext, Vorabreview erforderlich). Begrüßung mit respektvoller Anrede und Frage nach zu Hause. Bei fehlender/unsicherer Sprachevidenz Review, kein Autoplay; nach Bestätigung nur manuelle Wiedergabe, keine zweite STT.
-- DE: „Fahre von Usa River nach Tengeru. Wenn es regnet, warte unter dem Dach. Rehema kommt etwas später und ruft dich an, sobald sie da ist.“ (Q5 de-12, zuvor nicht genutzter Bestätigungstext, Vorabreview erforderlich). Strecke Usa River → Tengeru; bei Regen unter Dach warten; Rehema später, Anruf bei Ankunft. Passende Zuordnung bei konsistenter starker Evidenz; bei Unsicherheit sichtbarer Review. Eine falsche Übersetzung darf trotz korrekter Richtung nicht als Qualitätserfolg gelten.
-
-## 4. Unabhängiges Sprach- und Hörreview
-
-Christian protokolliert seine Bedienungsabnahme mit Turnnummer. Zwei Reviewer bewerten Originaläußerung bzw. autorisierte Referenz, angezeigtes Transkript, auszugebenden Zieltext und gehörte Sprache getrennt. Möglichst neutrale Turn-IDs ohne Modell-/Promptinformation. Erste Urteile vor einer gemeinsamen Klärung festschreiben. Keine privaten Audioinhalte in Git. Wenn Hörmaterial exportiert werden muss, separate Zustimmung, lokaler verschlüsselter Übergabekanal, Zugriff nur für die Reviewer, vorab festgelegte Löschung.
-
-Q5 hatte acht unbenutzte Bestätigungstexte (de-10/11/12, sw-20/21/22/23/24). Für den noch offenen **TTS-Bestätigungsnachweis** sind bei späterer Freigabe genau diese acht Texte mit der jeweils festgeschriebenen Zielstimme bei 0,9 einmalig über den bestehenden Azure-Speech-Pfad zu synthetisieren, nachdem beide Reviewer sie sprachlich bestätigt haben. Das ist ein eigener kurzer Hörblock mit festem Modell/Stimme und kein neuer Modellvergleich. Nutze den unveränderten [Q5-Korpus](../scripts/translator-tts/corpus.v1.json). Die acht integrierten Übersetzungsausgaben sind zusätzliche Hörproben, ersetzen aber die festen Bestätigungstexte nicht. Alte Vergleichsschwellen aus Q5 werden als historisch nicht abschließend belegt geführt; die folgende absolute Grenze bewertet ausschließlich den fixierten RC.
-
-Bewertungsblatt pro Person (lokale Kopie):
-
-| Fall-ID | Transkript korrekt / Abweichung | Providerlabel / Richtung | Pflichtfakten vollständig? | Bedeutung, Schweregrad, Erklärung | TTS korrekt zum tatsächlichen Zieltext? | Aussprache / Verständlichkeit / Natürlichkeit / Rhythmus (1–5) |
-| --- | --- | --- | --- | --- | --- | --- |
-|  |  |  |  |  |  |  |
-
-Bei Abweichungen zuerst feststellen, ob sie vor der Übersetzung im Transkript, danach im Zieltext oder erst in der Audiodatei auftraten. Vergleichbare Zahlennotation, Grammatikvarianten und natürliche Übersetzungen sind zulässig, wenn alle Fakten und Intentionen erhalten sind. Zwei unabhängige Reviewer müssen die Pflichtfakten bestätigen. Ungeklärte Abweichungen gelten als offenes Gate.
-
-## 5. Vorab fixierte Freigabeschwellen
-
-| Gate | Mindestanforderung |
+| Kriterium | Grenze |
 | --- | --- |
-| Technische Verarbeitung regulär | 8/8 Standardturns technisch erfolgreich, 8/8 korrekte Richtungen, vollständiges Original und verständliches Zielaudio; Konflikt-, Abbruch- und Stopprüfung erfolgreich. Kein stiller Datenverlust. |
-| Akustik und Bedeutung | 0 kritische und 0 schwere Fehler; 100 % Pflichtfakten auf jeder der vier Stufen separat. WER/CER dokumentieren, Format-/Orthografievarianten von Bedeutungsfehlern trennen; ein falsch erkannter Betrag oder eine verlorene Negation ist ein Blocker selbst bei guter WER. |
-| Sprachliche Bestätigung | Zwei unabhängige Bewertungen, kein offener kritischer Befund. Zulässige sinngleiche Formulierungen vorab festlegen. Keine Verallgemeinerung der kleinen Stichprobe. |
-| TTS | Auf acht fixierten Q5-Texten je Zielsprache 0 kritische Fälle, Median mindestens 4/5 je Aussprache, Verständlichkeit, Natürlichkeit und Rhythmus. Kein ausgelassener oder erfundener Inhalt. Audiodatei muss das tatsächliche Zieltextmaterial vollständig wiedergeben. |
-| Performance | Reguläre neue Turns separat, Median Stop-to-Play-Systemzeit ≤4.000 ms, nearest-rank P90 ≤6.000 ms; Rohzeit inklusive Nutzerentscheidungen und Korrektur separat, Initialisierung/Recovery/Replay getrennt. Acht Samples erlauben nur eine enge Entwicklungsbewertung, P90 entspricht hier dem höchsten Messwert. |
-| Datenschutz / Release | Produktive Datenschutz-/Provider-Aufbewahrungsentscheidung, geprüfter Production-Aktivierungspfad, aktuelle Security-/CI-Gates und Rollback bereit. Kein alleiniger Qualitäts-Freigabeschluss aus diesem Test. |
+| Reguläre Technik | 6/6 technisch erfolgreich, 6/6 korrekte Richtungen, 7. Turn Konflikt korrekt und ohne ungewollte Sprachausgabe. Abbruch und Stopp ohne spätere Wiederaufnahme. |
+| Akustik und Bedeutung | Null kritische oder schwere Fehler; 100 % Pflichtinformationen. Kritisch sind u. a. falsche Mengen, Uhrzeiten, Personen, Anweisungen, verlorene Negationen/Bedingungen, zusätzliche gefährliche Tatsachen, ungewollte Wiedergabe. STT, Richtung, Übersetzung und TTS separat bewerten. WER/CER ergänzend dokumentieren. |
+| Hörqualität | Beide Reviewer, 3 reguläre Zielaudios pro Sprache, Median mindestens 4/5 je Sprache und Dimension; keine kritischen/schweren Fehler, keine ausgelassenen oder erfundenen Inhalte gegenüber tatsächlichem Zieltext. |
+| Performance | 6 reguläre Stop-to-Play-Systemzeiten, Median ≤4.000 ms, nearest-rank P90 ≤6.000 ms (bei sechs Fällen Maximum). Keine Recovery-/Replay- oder Nutzerwartezeiten hineinmischen; Rohzeiten mit ausweisen. Das ist eine kleine Stichprobe, keine verallgemeinerte Fehlerquote. |
+| Freigabe | Datenschutz-/Provider-/Löschentscheidung, geprüfte Produktionskonfiguration, Sicherheits-/CI-Gates und erfolgreicher späterer Production-Smoke verbindlich. |
 
-## 6. Requestanzahl, Budget und Stopregeln
+AUTO bleibt Empfehlung B, im geplanten Production-Profil gesperrt. Kein AUTO-Request im regulären Budget; für die bestehende Preview kann nach separater Freigabe z. B. „Shikamoo, Mama Neema. Habari za nyumbani?“ (Q5 sw-20, noch unbestätigt) geprüft werden. Erwartet: respektvolle Begrüßung und Frage nach zu Hause; bei Unsicherheit Review und kein Autoplay. AUTO-Fehler bleiben experimentelle Befunde und blockieren den expliziten Release nicht.
 
-Es wird noch nichts ausgeführt. Der spätere Lauf ist eine separate Kostenfreigabe. Fest ist ein **maximaler Kostenrahmen von 3,00 USD**, unter der Voraussetzung eines bestätigten Azure-F0-Restkontingents für mindestens 100.000 Zeichen. Ohne diese Bestätigung und hinreichende Projekt-/Abrechnungsüberwachung keine Ausführung.
+## Request- und Kostengrenze
 
-Zählung berücksichtigt die bekannte automatische HTTP-Wiederholung im expliziten Clientpfad und bis zu zwei interne Terra-SDK-Retries. Unklare/fehlgeschlagene Requests zählen mit; keine zusätzlichen manuellen Wiederholungen. Im regulären Erfolgspfad sind 8+1 Aufnahmen geplant, mit maximal einem zusätzlichen Textrequest bei der bewussten Richtungskorrektur. AUTO maximal zwei Aufnahmen, jeweils maximal eine ausdrücklich gewählte Textkorrektur, keine automatische Zweittranskription. Replay ist nach Cache-Treffer kostenfrei; höchstens eine weitere Synthese reserviert.
+Regulärer Erfolgspfad: 7 STT, 8 Terra (inklusive einmaliger Konflikt-Textkorrektur), 7 Azure = **22 Provideranfragen**. Replay bei Cache-Treffer und Discard kostenfrei. Wird der Konflikt schon vor der ersten Terra-Verarbeitung gestoppt, ist der Verbrauch kleiner. Keine manuelle Wiederholung, keine zusätzliche TTS-Benchmark-Synthese, kein AUTO. Bei Cache Miss höchstens eine zusätzliche Synthese.
 
-| Block | Max. STT-Versuche | Max. Terra-HTTP-Versuche | Max. Azure-Synthesen |
-| --- | ---: | ---: | ---: |
-| Acht reguläre Turns + Konflikttest + ein Replay | 18 | 57 | 10 |
-| Zwei optionale AUTO-Turns | 2 | 12 | 2 |
-| Acht separate feste Q5-Hörfälle | 0 | 0 | 8 |
-| **Maximal insgesamt** | **20** | **69** | **20** |
+| Reserve (bestehende automatische Retries) | Maximum |
+| --- | ---: |
+| GPT Transcribe | 14 = 7 × 2 (Client-Wiederholung) |
+| Terra HTTP | 45 = 7 × 2 × 3 + 3 (zwei SDK-Retries je Aufruf, einmalige Textkorrektur ohne generischen Client-Retry) |
+| Azure | 8 = 7 + 1 (Replay-Cache-Miss; kein automatischer Provider-Retry) |
+| Gesamt | **67** |
 
-Damit höchstens 109 Provider-HTTP-Versuche einschließlich möglicher automatischer Wiederholungen, bei normalen Antworten deutlich weniger. Kein Realtime-Session- oder neuer Klassifizierungsrequest.
+Die planmäßige Anzahl beträgt 22 statt eines maximalen Rahmenplans von 109. Neue Obergrenze **67 statt 109**; Budget **2,00 USD statt 3,00 USD**. Erwartete Modellkosten ca. 0,03–0,09 USD bei 10–30 s je Aufnahme, je Terra-Aufruf 1.000–2.000 Input- und 50–300 Output-Tokens, bestätigtem Azure-F0-Kontingent. Das sind Annahmen, keine gemessenen Verbräuche. Konservativer Erfolgspfad bei 45 s, 4.096 Input-/2.400 Output-Tokens: ca. 0,34 USD. Reserve: 14×45 s × 0,0045 USD/min = 0,04725 USD, 45×(4.096×2,50 + 2.400×12)/1 Mio. = 1,7568 USD; zusammen 1,80405 USD. Azure 8×4.000 Zeichen plus SSML-Reserve, mindestens 40.000 F0-Restzeichen. [GPT Transcribe](https://developers.openai.com/api/docs/models/gpt-transcribe) · [Terra](https://developers.openai.com/api/docs/models/gpt-5.6-terra) · [Azure Speech](https://azure.microsoft.com/en-us/pricing/details/speech/). 4.096 Input-Tokens sind eine Planungsannahme, kein serverseitiges Limit. Operative Abrechnungsüberwachung und tatsächlichen Tarif vorab bestätigen; ohne diese kein Start.
 
-Budgetreserve: 20 × höchstens 45 s GPT Transcribe = 15 Minuten × 0,0045 USD = 0,0675 USD. Für bis zu 69 Terra-Versuche konservativ je 4.096 Input-Tokens (2,50 USD/M inklusive möglichem Cache-Schreibaufschlag), 2.400 Output-Tokens (12 USD/M) reservieren, zusammen 2,69376 USD. OpenAI-Reserve insgesamt **2,76126 USD**. Azure bei bestätigtem F0 und ausreichend verbleibendem Kontingent für 20 × maximal 4.000 Textzeichen plus SSML-/Abrechnungsreserve (100.000 Zeichen) ohne zusätzliche Abrechnung erwartet. Reale Accounttarife, Verbrauch und aktuelle Quota sind vor dem Lauf zu prüfen. Quellen: [GPT Transcribe](https://developers.openai.com/api/docs/models/gpt-transcribe), [Terra](https://developers.openai.com/api/docs/models/gpt-5.6-terra), [Azure Speech](https://azure.microsoft.com/en-us/pricing/details/speech/). Die 4.096 Input-Tokens sind eine konservative Planungsannahme für die begrenzten Sprachturns, kein im Browser serverseitig erzwungenes Tokenlimit.
+**Stopregeln:** Keine weitere Aufnahme, Wiedergabe oder Wiederholung auslösen bei erstem kritischem/schwerem Fehler, unerwartetem Provider-/Regionsrouting, automatischer Wiederholung, ungewolltem Autoplay, Aufnahmeverlust, Security-/Kontotrennungsproblem, 401/403, 429, 5xx, Timeout, fehlender Evidenz oder unklarer/überschrittener Request-/Kostenreserve. Bereits automatisch gestartete Retries werden in der Reserve gezählt. Nach Stopp zuerst Report exportieren und Befund analysieren. Kein eigenes Dollar-Circuit-Breaker in der App; Budget wird vom verantwortlichen Operator kontrolliert.
 
-**Stopregeln:** Bei erstem kritischem/schweren Sprachfehler, falsch automatisch vorgelesenem Text, fehlender Kontentrennung, Aufnahmeverlust, unbekanntem Providerzugriff, 429/Quota, 401/403, 5xx/Timeout, unerwarteter Wiederholung, Abweichung der Modelle/Region, unklarer Abrechnung, überschrittener Dauer-/Tokenannahme oder ausgeschöpftem Request-/Kostenlimit keine weitere Aufnahme, Wiedergabe oder Wiederholung auslösen. App-interne Retries können vor dem sichtbaren Fehler bereits erfolgt sein; sie sind in der Reserve berücksichtigt. Bei Abrechnungsunsicherheit zuerst Aufzeichnungen und Dashboard prüfen. Die Budgetgrenze ist eine operative Freigabe mit konservativer Reserve und muss vom zuständigen Operator bzw. Projektkontingent tatsächlich überwacht werden; die App besitzt keinen bindenden Dollar-Circuit-Breaker. Keine Freigabe ohne diese Kontrolle.
-
-## 7. Ergebnis an Codex
-
-Je Turn kurze Rückmeldung zu korrekter/abweichender Erkennung, Richtung, Pflichtfakten, Sprache/Aussprache und aufgetretenen Fehlern; Stop-/Replay-Verhalten, geschützte URL und Code-SHA, ausgeführte Requestanzahl und Auswertung der zwei Reviewer. Praktische Vorschauabnahme des Vokabelimports ist bereits erfolgreich dokumentiert. Weitere Modellvergleiche oder neue Funktionen sind kein Bestandteil dieses Abnahmedrehbuchs.
+Heute keine Provideranfrage und keine Live-Abnahme.

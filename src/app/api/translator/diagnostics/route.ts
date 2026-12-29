@@ -1,3 +1,4 @@
+import { classicReleaseEnabled } from "@/lib/translator/releaseProfile";
 import { NextResponse } from "next/server";
 import { readBoundedJson, sameOrigin } from "@/lib/diagnostics/validation";
 import { requireUser } from "@/lib/api/auth";
@@ -9,7 +10,7 @@ export const runtime = "nodejs";
 export async function POST(request: Request) {
   const { user, response } = await requireUser();
   if (response) return response;
-  if (process.env.NEXT_PUBLIC_TRANSLATOR_REMOTE_DIAGNOSTICS_ENABLED !== "true" || !sameOrigin(request)) {
+  if (classicReleaseEnabled() || process.env.NEXT_PUBLIC_TRANSLATOR_REMOTE_DIAGNOSTICS_ENABLED !== "true" || !sameOrigin(request)) {
     return NextResponse.json({ error: "Diagnoseübertragung deaktiviert." }, { status: 403 });
   }
   let body: unknown;

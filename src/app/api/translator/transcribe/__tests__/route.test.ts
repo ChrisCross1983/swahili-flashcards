@@ -46,6 +46,19 @@ describe("POST /api/translator/transcribe", () => {
     });
   });
 
+  it("blocks the internal benchmark in the activated release despite an enabled QA flag", async () => {
+    vi.stubEnv("VERCEL", "1");
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("TRANSLATOR_CLASSIC_RELEASE_ENABLED", "true");
+    try {
+      const { POST } = await import("../route");
+      expect((await POST(request())).status).toBe(404);
+      expect(transcribeMock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("requires the explicit internal benchmark phase", async () => {
     const { POST } = await import("../route");
     const response = await POST(request(false));

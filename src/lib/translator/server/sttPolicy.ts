@@ -1,3 +1,4 @@
+import { classicReleaseEnabled } from "../releaseProfile";
 import {
   FALLBACK_TRANSCRIPTION_MODEL,
   PREVIEW_UPLOAD_TRANSCRIPTION_MODEL,
@@ -27,8 +28,8 @@ export function resolveUploadSttPolicy(
   sourceLanguage?: TranslationRequestDirection["sourceLanguage"],
 ): UploadSttPolicy {
   const profile = env.TRANSLATOR_STT_PREVIEW_PROFILE;
-  if (env.VERCEL === "1" && env.VERCEL_ENV === "preview" &&
-    (profile === "gpt-transcribe-upload-consolidated" || profile === "gpt-transcribe-dual-speaker" || profile === "gpt-transcribe-dual-speaker-realtime")) {
+  if (classicReleaseEnabled(env) || (env.VERCEL === "1" && env.VERCEL_ENV === "preview" &&
+    (profile === "gpt-transcribe-upload-consolidated" || profile === "gpt-transcribe-dual-speaker" || profile === "gpt-transcribe-dual-speaker-realtime"))) {
     return { primary: PREVIEW_UPLOAD_TRANSCRIPTION_MODEL, alternative: null, timeoutMs: 25_000 };
   }
   if (env.VERCEL === "1" && env.VERCEL_ENV === "preview" &&
@@ -39,10 +40,10 @@ export function resolveUploadSttPolicy(
   return DEFAULT_UPLOAD_STT_POLICY;
 }
 
-export function dualSpeakerPreviewEnabled(env: Readonly<Record<string, string | undefined>> = process.env) {
-  return env.VERCEL === "1" && env.VERCEL_ENV === "preview" &&
+export function dualSpeakerEnabled(env: Readonly<Record<string, string | undefined>> = process.env) {
+  return classicReleaseEnabled(env) || (env.VERCEL === "1" && env.VERCEL_ENV === "preview" &&
     (env.TRANSLATOR_STT_PREVIEW_PROFILE === "gpt-transcribe-dual-speaker" ||
-      env.TRANSLATOR_STT_PREVIEW_PROFILE === "gpt-transcribe-dual-speaker-realtime");
+      env.TRANSLATOR_STT_PREVIEW_PROFILE === "gpt-transcribe-dual-speaker-realtime"));
 }
 
 /** Explicit per-turn WebRTC experiment; existing upload and Live profiles stay unchanged. */

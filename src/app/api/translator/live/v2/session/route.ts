@@ -1,3 +1,4 @@
+import { classicReleaseEnabled } from "@/lib/translator/releaseProfile";
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/api/auth";
@@ -16,6 +17,7 @@ type ClientSecretResponse = {
 export async function POST(request: Request) {
   const { user, response } = await requireUser();
   if (response) return response;
+  if (classicReleaseEnabled()) return NextResponse.json({ error: "Nicht verfügbar." }, { status: 404 });
 
   let sourceLanguage: "de" | "sw" | undefined;
   if (request.headers.get("content-type")?.includes("application/json")) {

@@ -123,6 +123,19 @@ describe("POST /api/translator/translate", () => {
     translateMock.mockResolvedValue("Wir kommen morgen früh.");
   });
 
+  it("rejects AUTO uploads and text requests during the explicit Classic release", async () => {
+    vi.stubEnv("VERCEL", "1");
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("TRANSLATOR_CLASSIC_RELEASE_ENABLED", "true");
+    try {
+      expect((await post(createFormData({ sourceLanguage: "auto", targetLanguage: "auto" }))).status).toBe(400);
+      expect((await postJson({ sourceLanguage: "auto", targetLanguage: "auto", authoritativeTranscript: "Hallo", transcriptionMs: 0 })).status).toBe(400);
+      expect(createGatewayMock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("returns 401 before parsing an unauthenticated request", async () => {
     requireUserMock.mockResolvedValue({
       user: null,

@@ -4,7 +4,7 @@ export type LivePipeline = "v1" | "v2";
 export const LIVE_PIPELINE: LivePipeline = "v2";
 
 export const LIVE_TRANSLATOR_BETA = {
-  enabled: true,
+  enabled: process.env.NEXT_PUBLIC_TRANSLATOR_CLASSIC_RELEASE !== "true",
   model: "gpt-realtime-translate",
   transcriptionModel: "gpt-realtime-whisper",
   languageDetectionModel: "gpt-5.6-terra",

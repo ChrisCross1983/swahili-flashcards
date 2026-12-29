@@ -10,14 +10,18 @@ export class AzureSpeechFailure extends TranslatorPipelineError {
   }
 }
 
+export function azureSpeechConfigured(env = process.env) {
+  return Boolean(env.AZURE_SPEECH_KEY && /^[!-~]{16,512}$/.test(env.AZURE_SPEECH_KEY) &&
+    env.AZURE_SPEECH_REGION === azureRegion && env.TRANSLATOR_TTS_DISABLED !== "true");
+}
+
 export function createAzureSpeechGateway(options: {
   voice: string;
   model: string;
   onSpeechRequestStarted: () => void;
 }, env = process.env): TranslatorSpeechGateway {
   const key = env.AZURE_SPEECH_KEY;
-  if (!key || !/^[!-~]{16,512}$/.test(key) || env.AZURE_SPEECH_REGION !== azureRegion ||
-      env.TRANSLATOR_TTS_DISABLED === "true") {
+  if (!key || !azureSpeechConfigured(env)) {
     throw new TranslatorPipelineError("configuration", "Azure speech unavailable");
   }
   return {

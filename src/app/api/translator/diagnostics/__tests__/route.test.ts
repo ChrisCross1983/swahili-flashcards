@@ -44,6 +44,17 @@ describe("translator diagnostics route", () => {
 
   afterEach(() => vi.unstubAllEnvs());
 
+  it("refuses remote diagnostics in the activated Classic release despite an enabled legacy flag", async () => {
+    vi.stubEnv("VERCEL", "1");
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("TRANSLATOR_CLASSIC_RELEASE_ENABLED", "true");
+    const response = await POST(new Request("http://test/api/translator/diagnostics", {
+      method: "POST", body: JSON.stringify({ ownerId: "user-1", events: [event] }),
+    }));
+    expect(response.status).toBe(403);
+    expect(from).not.toHaveBeenCalled();
+  });
+
   it("keeps auth active and stores only a validated batch", async () => {
     const response = await POST(new Request("http://test/api/translator/diagnostics", {
       method: "POST", headers: { "Content-Type": "application/json" },

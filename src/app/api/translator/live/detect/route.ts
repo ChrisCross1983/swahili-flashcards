@@ -1,3 +1,4 @@
+import { classicReleaseEnabled } from "@/lib/translator/releaseProfile";
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/api/auth";
 import { detectLiveLanguageOnServer } from "@/lib/translator/live/server/languageDetector";
@@ -14,6 +15,7 @@ function invalidRequest(code: string, reason: string) {
 export async function POST(request: Request) {
   const { response } = await requireUser();
   if (response) return response;
+  if (classicReleaseEnabled()) return NextResponse.json({ error: "Nicht verfügbar." }, { status: 404 });
 
   let text: unknown;
   try {

@@ -3495,11 +3495,13 @@ function OwnedTranslatorView({
   }
 
   function speakerButtons(fillAvailableHeight = false) {
+    const autoAvailable = process.env.NEXT_PUBLIC_TRANSLATOR_CLASSIC_RELEASE !== "true";
     return (
       <div className={`mt-4 w-full ${fillAvailableHeight ? "flex flex-1 flex-col gap-2" : "space-y-2"}`}>
         <div className={`grid grid-cols-[repeat(auto-fit,minmax(min(100%,6.5rem),1fr))] gap-2 ${fillAvailableHeight ? "flex-1" : ""}`}>
           {(["de-to-sw", "sw-to-de"] as const).map((mode) => (
             <button key={mode} type="button"
+              ref={!autoAvailable && mode === "de-to-sw" ? startRecordingButtonRef : undefined}
               className={`btn translator-speaker-button translator-speaker-${mode === "de-to-sw" ? "de" : "sw"} min-h-36 min-w-0 flex-col gap-2 px-2 touch-manipulation`}
               aria-label={mode === "de-to-sw" ? "Deutsch sprechen" : "Kiswahili sprechen"}
               disabled={recorderStatus !== "idle"}
@@ -3516,12 +3518,12 @@ function OwnedTranslatorView({
             </button>
           ))}
         </div>
-        <button type="button" ref={startRecordingButtonRef}
+        {autoAvailable && <button type="button" ref={startRecordingButtonRef}
           className="btn btn-secondary min-h-12 w-full touch-manipulation font-medium"
           aria-label="Aufnahme starten – AUTO experimentell"
           disabled={recorderStatus !== "idle"} onClick={() => void handleStartRecording("auto")}>
           AUTO · Experimentell
-        </button>
+        </button>}
       </div>
     );
   }
@@ -3902,7 +3904,7 @@ function OwnedTranslatorView({
           <p className="mt-2 text-sm text-muted">
             Die Übersetzerfunktion verarbeitet Aufnahmen und Texte für Erkennung, Übersetzung und Sprachausgabe.
             Die Diagnoseschalter steuern davon getrennte, freiwillige Funktionen.
-            {speechProfiles ? " In freigegebenen Previews kann Azure Speech den Zieltext in Germany West Central vorlesen. Die Spracherkennung und Übersetzung erfolgen weiterhin über OpenAI." : " Die Übersetzung nutzt OpenAI."}
+            {speechProfiles ? " Azure Speech kann den Zieltext in Germany West Central vorlesen. Die Spracherkennung und Übersetzung erfolgen über OpenAI." : " Die Übersetzung nutzt OpenAI."}
           </p>
           <div className="mt-4 flex items-start justify-between gap-4">
             <div>

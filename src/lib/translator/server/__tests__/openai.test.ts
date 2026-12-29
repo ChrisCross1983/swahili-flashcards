@@ -46,7 +46,7 @@ import {
   PRIMARY_TRANSCRIPTION_MODEL,
 } from "@/lib/translator/server/models";
 
-import { dualSpeakerPreviewEnabled, resolveUploadSttPolicy } from "@/lib/translator/server/sttPolicy";
+import { dualSpeakerEnabled, resolveUploadSttPolicy } from "@/lib/translator/server/sttPolicy";
 
 const transcriptionInput = {
   bytes: new Uint8Array([1, 2, 3]),
@@ -67,6 +67,29 @@ describe("OpenAI translator diagnostics", () => {
     openAiMocks.responseParse.mockReset();
     openAiMocks.toFile.mockClear();
     openAiMocks.clientConstruct.mockClear();
+  });
+
+  it("requires both providers before activating the Classic release gateway", async () => {
+    vi.stubEnv("VERCEL", "1");
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("TRANSLATOR_CLASSIC_RELEASE_ENABLED", "true");
+    vi.stubEnv("AZURE_SPEECH_REGION", "germanywestcentral");
+    vi.stubEnv("AZURE_SPEECH_KEY", "");
+    expect(() => createOpenAITranslatorGateway("server-test")).toThrow("Classic release speech configuration");
+    vi.stubEnv("AZURE_SPEECH_KEY", "synthetic-test-key-12345");
+    vi.stubEnv("OPENAI_API_KEY", "");
+    expect(() => createOpenAITranslatorGateway()).toThrow("OPENAI_API_KEY");
+    expect(openAiMocks.clientConstruct).not.toHaveBeenCalled();
+    openAiMocks.transcriptionCreate.mockResolvedValue({ text: "Hallo." });
+    const gateway = createOpenAITranslatorGateway("server-test");
+    await gateway.transcribe(transcriptionInput);
+    expect(openAiMocks.transcriptionCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ model: "gpt-transcribe", languages: ["de"] }),
+      expect.objectContaining({ maxRetries: 0 }),
+    );
+    openAiMocks.transcriptionCreate.mockRejectedValueOnce(new Error("unavailable"));
+    await expect(gateway.transcribe(transcriptionInput)).rejects.toThrow();
+    expect(openAiMocks.transcriptionCreate).toHaveBeenCalledTimes(2);
   });
 
   it("keeps benchmark prompts scoped to a gateway and sends only the current turn", async () => {
@@ -128,9 +151,9 @@ describe("OpenAI translator diagnostics", () => {
 
   it.each(["preview", "production", "development"])("scopes dual-speaker and consolidated upload to Vercel %s", (target) => {
     const env = { VERCEL: "1", VERCEL_ENV: target, TRANSLATOR_STT_PREVIEW_PROFILE: "gpt-transcribe-dual-speaker" };
-    expect(dualSpeakerPreviewEnabled(env)).toBe(target === "preview");
+    expect(dualSpeakerEnabled(env)).toBe(target === "preview");
     expect(resolveUploadSttPolicy(env, "sw").primary).toBe(target === "preview" ? "gpt-transcribe" : PRIMARY_TRANSCRIPTION_MODEL);
-    expect(dualSpeakerPreviewEnabled({ ...env, VERCEL: undefined })).toBe(false);
+    expect(dualSpeakerEnabled({ ...env, VERCEL: undefined })).toBe(false);
   });
 
   describe("with the server-side Preview upload profile", () => {

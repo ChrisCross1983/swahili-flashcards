@@ -1,3 +1,5 @@
+import { classicReleaseEnabled } from "../releaseProfile";
+import { azureSpeechConfigured } from "./azureSpeech";
 import { createHash } from "node:crypto";
 import { legacySpeech, speechModel, speechProfile, type SpeechVoice } from "../speechConfig";
 import type { TranslationLanguage } from "../types";
@@ -7,14 +9,19 @@ const azureModel = "azure-speech-standard-neural";
 
 export function speechRouteProfile(language: TranslationLanguage, env = process.env) {
   const openai = { provider: "openai", model: speechModel, cacheProfile: speechProfile } as const;
-  if (env.VERCEL_ENV !== "preview" || env.TRANSLATOR_AZURE_PREVIEW_ENABLED !== "true") return openai;
-  const provider = env[language === "de" ? "TRANSLATOR_TTS_PROVIDER_DE" : "TRANSLATOR_TTS_PROVIDER_SW"];
+  const release = classicReleaseEnabled(env);
+  if (!release && (env.VERCEL_ENV !== "preview" || env.TRANSLATOR_AZURE_PREVIEW_ENABLED !== "true")) return openai;
+  const provider = release ? "azure" : env[language === "de" ? "TRANSLATOR_TTS_PROVIDER_DE" : "TRANSLATOR_TTS_PROVIDER_SW"];
   if (!provider || provider === "openai") return openai;
-  const voices = language === "de"
+  const allowed: readonly string[] = azureVoices[language];
+  const previewVoices = language === "de"
     ? [env.TRANSLATOR_AZURE_VOICE_DE ?? azureVoices.de[0], env.TRANSLATOR_AZURE_VOICE_DE_ALT ?? azureVoices.de[1]]
     : [env.TRANSLATOR_AZURE_VOICE_SW ?? azureVoices.sw[0], env.TRANSLATOR_AZURE_VOICE_SW_ALT ?? azureVoices.sw[1]];
-  const allowed: readonly string[] = azureVoices[language];
-  const valid = !legacySpeech && provider === "azure" && voices.every((voice) => allowed.includes(voice));
+  const voices = release
+    ? (language === "de" ? [azureVoices.de[1], azureVoices.de[0]] : azureVoices.sw)
+    : previewVoices;
+  const valid = !legacySpeech && provider === "azure" && voices.every((voice) => allowed.includes(voice)) &&
+    (!release || (env.NEXT_PUBLIC_TRANSLATOR_TTS_MODE !== "legacy" && azureSpeechConfigured(env)));
   const cacheProfile = createHash("sha256")
     .update(JSON.stringify([azureModel, azureRegion, azureFormat, "ssml-v1", language, voices]))
     .digest("hex");

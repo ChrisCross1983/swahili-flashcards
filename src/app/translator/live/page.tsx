@@ -1,3 +1,4 @@
+import { classicReleaseEnabled } from "@/lib/translator/releaseProfile";
 import { speechCacheProfiles } from "@/lib/translator/server/speechProvider";
 import { redirect } from "next/navigation";
 import LiveTranslatorView from "@/components/translator/live/LiveTranslatorView";
@@ -10,6 +11,7 @@ export default async function LiveTranslatorPage() {
   } = await supabase.auth.getUser();
 
   if (!user) redirect("/login");
+  if (classicReleaseEnabled()) redirect("/translator");
   return <LiveTranslatorView owner={user.id} useVoiceSlots={!!speechCacheProfiles()} />;
 }
 

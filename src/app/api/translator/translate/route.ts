@@ -1,3 +1,4 @@
+import { classicReleaseEnabled } from "@/lib/translator/releaseProfile";
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/api/auth";
 import {
@@ -97,7 +98,7 @@ function parseLanguage(value: FormDataEntryValue | null): TranslationLanguage | 
 
 function isAllowedDirection(direction: TranslationRequestDirection) {
   return (
-    (direction.sourceLanguage === "auto" && direction.targetLanguage === "auto") ||
+    (!classicReleaseEnabled() && direction.sourceLanguage === "auto" && direction.targetLanguage === "auto") ||
     (direction.sourceLanguage === "de" && direction.targetLanguage === "sw") ||
     (direction.sourceLanguage === "sw" && direction.targetLanguage === "de")
   );
@@ -107,7 +108,7 @@ function directionFromValues(
   sourceValue: unknown,
   targetValue: unknown,
 ): TranslationRequestDirection | null {
-  if (sourceValue === "auto" && targetValue === "auto") {
+  if (!classicReleaseEnabled() && sourceValue === "auto" && targetValue === "auto") {
     return { sourceLanguage: "auto", targetLanguage: "auto" };
   }
   const sourceLanguage =

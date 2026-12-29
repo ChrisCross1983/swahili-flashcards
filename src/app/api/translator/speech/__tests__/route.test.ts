@@ -293,6 +293,23 @@ describe("Azure Speech preview routing", () => {
     expect(createSpeechGatewayMock).not.toHaveBeenCalled();
   });
 
+  it("activates the fixed Azure voices, rejects missing credentials and rolls back explicitly", async () => {
+    vi.stubEnv("VERCEL", "1");
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("TRANSLATOR_CLASSIC_RELEASE_ENABLED", "true");
+    for (const [language, name] of [["de", "de-DE-KatjaNeural"], ["sw", "sw-TZ-DaudiNeural"]]) {
+      expect((await post({ text: "Test", language, speed: 0.9 })).status).toBe(200);
+      expect(upstream.mock.calls.at(-1)?.[1]?.body).toContain(`name="${name}"><prosody rate="0.9">`);
+    }
+    vi.stubEnv("AZURE_SPEECH_KEY", "");
+    expect((await post({ text: "Test", language: "de" })).status).toBe(503);
+    expect(upstream).toHaveBeenCalledTimes(2);
+    expect(createSpeechGatewayMock).not.toHaveBeenCalled();
+    vi.stubEnv("TRANSLATOR_CLASSIC_RELEASE_ENABLED", "false");
+    expect((await post({ text: "Test", language: "de" })).status).toBe(200);
+    expect(createSpeechGatewayMock).toHaveBeenCalledOnce();
+  });
+
   it("keeps production on OpenAI and rejects stale profiles before synthesis", async () => {
     vi.stubEnv("VERCEL_ENV", "production");
     expect((await post({ text: "Habari", language: "sw" })).status).toBe(200);

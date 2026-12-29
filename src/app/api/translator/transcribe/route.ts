@@ -1,3 +1,4 @@
+import { classicReleaseEnabled } from "@/lib/translator/releaseProfile";
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/api/auth";
 import {
@@ -19,7 +20,7 @@ function language(value: FormDataEntryValue | null) {
 }
 
 export async function POST(request: Request) {
-  if (!INTERNAL_TRANSLATOR_QA_ENABLED) {
+  if (classicReleaseEnabled() || !INTERNAL_TRANSLATOR_QA_ENABLED) {
     return NextResponse.json({ error: "Nicht verfügbar." }, { status: 404 });
   }
   const { response } = await requireUser();

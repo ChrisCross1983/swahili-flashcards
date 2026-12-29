@@ -1,3 +1,4 @@
+import { classicReleaseEnabled } from "@/lib/translator/releaseProfile";
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/api/auth";
@@ -63,6 +64,7 @@ async function createTranslationSecret(
 export async function POST() {
   const { user, response } = await requireUser();
   if (response) return response;
+  if (classicReleaseEnabled()) return NextResponse.json({ error: "Nicht verfügbar." }, { status: 404 });
 
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) {
