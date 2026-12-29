@@ -78,3 +78,66 @@ Kurze praktische Abnahme in einem isolierten lokalen Testkonto oder später frei
 Die erste Typprüfung im Arbeitsbaum stieß nach Verschieben der Route auf veraltete generierte .next-Typen. Die frische isolierte Kopie bestätigte die neue Route und bestand die vollständige Typprüfung. Beim ersten isolierten Vitest-Lauf fehlten benötigte Migrationsdateien und ein Dummy-OpenAI-Key widersprach der Erwartung eines bestehenden Diagnose-Tests. Der korrigierte isolierte Lauf mit versionierten Migrationen und leeren Providerkeys bestand vollständig.
 
 Lokale Implementierung, keine Provideraufrufe, keine Produktionsdatenänderungen und kein Deployment. Die Buildprüfung erfolgt mit separater, credential-freier Kopie und Dummy-Supabase-URL auf Loopback. Die praktische Browser-/Datenbankabnahme im isolierten Konto bleibt offen. Rücknahme durch Rücksetzen der Importdateien und Route möglich; keine Migration oder Änderung der Q8b.2-Übersetzerarchitektur.
+
+## 6. AP-02.Q8f.6.1 – Integrated Preview & Import Acceptance
+
+Bereitstellung und technische Preview-Abnahme am 28.12.2026 (EAT), Dokumentationsstand 29.12.2026. Die technische Preview-Abnahme ist bestanden; Christians kurze praktische UI-Abnahme steht aus.
+
+### Git und geschützte Bereitstellung
+
+| Prüfung | Verifiziertes Ergebnis |
+| --- | --- |
+| Ausgangsstand | Feature-Branch `ap-02/translator-reliability-ux`, `20dc024`, Q8b.2 enthalten |
+| Implementierungscommit | `66d8539de4f4077daad44ca0886becf844de47cc` — fix: infer vocabulary import direction across consistent lists |
+| Geschützte gemeinsame Preview | `dpl_H416WCsxVEXrd6D2EMo2kur35nYv`, READY, Vercel Inspect `target=preview` |
+| Funktionsregion | `fra1` per Deployment-Region, Lambda-Metadaten für Importseite, Preview, Commit, Review und Translator-Translate/Speech/Session; authentifizierte Import-API-Antworten mit `x-vercel-id` jeweils `cpt1::fra1::…` |
+| Zugriffsschutz | `vercel_authentication` in den Deployment-Metadaten; anonymer GET /import liefert 302 nach `vercel.com/sso-api`; geschützter authentifizierter Aufruf /import HTTP 200 |
+| Production vor/nach | `dpl_3RkubbTV5QEkvMXcTiMW1AxSdp6R`, READY, unverändert. Lokales main, origin/main und Remote-main `eeece0ca90c1deaa5339f2094546950b6774813d` unverändert |
+| Branch-Referenz | Lokaler Commit, exakte Git-SHA/Branch in Deployment-Metadaten. Remote-Feature-Branch blieb `6c9cc11`, da die gezielte CLI-Preview ohne Git-Push und damit ohne ein zusätzlich ausgelöstes Git-Deployment erstellt wurde. |
+
+**[Geschützte Frankfurt-Preview – Vokabelimport](https://swahili-flashcards-n80l62tji-chriscross-projects-79715c15.vercel.app/import)**
+
+Die Bereitstellung verwendete einen sauberen temporären Checkout von `66d8539`. Der erste reine Upload-Dry-Run im Arbeitsbaum fand unversionierte Testartefakte; beim erneuten Dry-Run des sauberen Checkouts waren sämtliche 784 Uploadpfade versioniert. Damit gelangten die privaten lokalen Dateien, Zugangsdaten, Browsertraces und Benchmarkartefakte nicht in die Bereitstellung. Kein Production-Deploy, keine Projektregions- oder Umgebungsänderung. Die bestandenen 1.536 Offline-Tests wurden in diesem Schritt nicht pauschal erneut ausgeführt; der neue Vercel-Build ist erfolgreich.
+
+### Preview-Profil und Isolation
+
+- Preview- und Production-Konfigurationsvergleich ergab getrennte Supabase-URLs (Client und Server) sowie unterschiedliche öffentliche Anon-Keys. Preview-Client und Preview-Server zeigen auf dasselbe bereits dokumentierte isolierte Q7b-Testprojekt. Der Testaccount wurde erfolgreich ausschließlich an dessen Auth-Endpunkt angemeldet. Direkte Datenbanklesungen unter der Testaccount-Sitzung bestätigen die isoliert geschriebenen Karten und Progress-Zeilen.
+- `OPENAI_API_KEY`, `AZURE_SPEECH_KEY` und `SUPABASE_SERVICE_ROLE_KEY` sind als branchgebundene Preview-Secrets vorhanden und in der Deployment-Variablenliste enthalten. Vercel maskiert die Secretwerte; ein Bytevergleich der geheimen Provider-Schlüssel mit Production ist deshalb nicht möglich. Die Deployment-spezifische Env-Pull-Abfrage wurde vom CLI für einen bereits READY-Stand abgelehnt. Verifikation erfolgte stattdessen über Branch-Konfiguration, Deployment-Metadaten, Authentifizierung und tatsächliche Runtime- bzw. Datenbankevidenz. Keine Secretwerte ausgegeben oder geändert.
+- Branch-Profil `gpt-transcribe-dual-speaker`: GPT Transcribe für Classic-Upload DE und SW, gemäß `sttPolicy.ts` ohne Legacy-Alternative. Terra `gpt-5.6-terra` ist im bereitgestellten Code die Übersetzungsmodell-ID. Providerfreier authentifizierter GET /translator lieferte HTTP 200 und servergerendert `dualSpeaker=true`, `directedRealtime=false`; das experimentelle gerichtete Realtime-Profil ist nicht aktiv. AUTO bleibt experimentell.
+- Tatsächlich servergerendertes Sprachmodell für DE/SW `azure-speech-standard-neural`, Provider Azure. Die beiden gerenderten Cache-Profil-Hashes stimmten mit der erwarteten Region `germanywestcentral`, Katja/Conrad (DE) und Daudi/Rehema (SW), PCM-Format und SSML-Version überein. Classic-Starttempo 0,9 gemäß Code, gespeicherte persönliche Präferenzen gelten weiter.
+- Keine kostenpflichtigen KI-Anfragen, keine neue Live-Überprüfung von STT-/Terra-/Azure-Antworten, keine neue Latenz- oder Übersetzungsqualitätsmessung. Modellrouting ist durch Konfiguration und Code belegt. Die bisherige praktische Translator-Abnahme Q8f.5.6/Q8b.2 bleibt gültig.
+
+### Automatisierte Abnahme auf der gehosteten Preview
+
+Der geschützte Importseitenaufruf und die echten authentifizierten Import-API-Routen wurden mit der synthetischen Q8f.6-Fixture geprüft. Der Testaccount enthielt für diese Paare keine Konflikte oder Duplikate. Jede Zeile wurde nach ursprünglicher Zeilennummer auch inhaltlich auf die erwarteten Deutsch-/Kiswahili-Felder und die jeweilige Sprachrichtung geprüft, einschließlich des umgekehrten Formats.
+
+| Test | Formale Paare | Korrekt zugeordnet | Neu importierbar | Unsicher / ungültig / Duplikat |
+| --- | ---: | ---: | ---: | ---: |
+| AUTO, Deutsch links | 204 | 204 | 204 | 0 / 0 / 0 |
+| Explizit Deutsch links | 204 | 204 | 204 | 0 / 0 / 0 |
+| AUTO, Kiswahili links | 204 | 204 | 204 | 0 / 0 / 0 |
+| Explizit Kiswahili links | 204 | 204 | 204 | 0 / 0 / 0 |
+
+Alle vier Preview-Requests HTTP 200 und vollständig gleichwertige Bilanz. Die jeweils 204 Paare blieben reine Vorschauen.
+
+| Weiterer Prüfungsschritt | Tatsächliches Ergebnis |
+| --- | --- |
+| Gemischte Richtung (vier Paare) | 4 formal gültig, 4 sichtbar unsicher, 0 neu. Alle vier Review-Zeilen mit Originaltext und Grund; Rückwärtsvorschlag `Haus / nyumba` korrekt. |
+| Manuelle Neubewertung | HTTP 200 auf korrigierter `/api/cards/import/revalidate-row`; `Haus / nyumba` nach expliziter Bestätigung importierbar, beide Felder korrekt. |
+| Duplikat + ungültige Zeile | 4 Zeilen = 2 neu + 1 Intralisten-Duplikat + 1 ungültig; Duplikat und ungültige Zeile mit Grund. |
+| Tatsächliche Stichprobe | Drei synthetische Paare mit demselben eindeutigen QA-Markierungszusatz auf beiden Seiten; vor Schreibzugriff keine Treffer. Explizite SW-links-Vorschau, dann Commit mit 3/3 gemeldeten Inserts. App-Kartenabfrage bestätigt beide Sprachfelder und Typ `vocab` für alle drei Karten. |
+| Direkter isolierter DB-Nachweis | Authentifizierter Supabase-SELECT der drei konkreten Karten-IDs liefert 3/3, alle Felder korrekt; `card_progress` liefert 3/3 auf Level 0. |
+| Wiederholung | AUTO-Vorschau derselben drei Paare ergibt 3 exakte Duplikate, 0 neu; erneuter Commit 0 Inserts und 3 Duplikate. |
+| Bereinigung | Nur die drei vorher nach Marker, beiden exakten Sprachfeldern, Typ und ID geprüften eigenen Karten gelöscht. App-Abfrage 0 Treffer; anschließende direkte isolierte Supabase-Abfragen der drei Karten- und Progress-IDs jeweils 0 Treffer. |
+
+Alle automatisierten Abnahmeschritte bestanden. Der Test verifiziert reale gehostete Serverlogik und Speicherung; die interaktive Browserbedienung übernimmt die folgende kurze praktische Abnahme. Die ursprünglichen 196 privaten Vokabeln bleiben außerhalb dieses Tests und Git.
+
+### Kurze praktische Abnahme für Christian
+
+1. [Geschützte Importseite öffnen](https://swahili-flashcards-n80l62tji-chriscross-projects-79715c15.vercel.app/import), Vercel-SSO und vorhandenes Preview-App-Konto verwenden.
+2. [204 Vokabeln – Deutsch links](fixtures/q8f6-vokabeltest-de-sw.txt) vollständig kopieren, AUTO auswählen, **Import prüfen**. Erwartet: 204 formal gültige Paare, bei leerem Testbestand 204 importierbar, 0 unsicher und 0 ungültig. Die unten stehenden Sprachfelder stimmen; schwache Zeilen dürfen den Hinweis „Listenrichtung übernommen“ tragen. Dann Deutsch links explizit wählen und erneut prüfen; dieselbe Bilanz.
+3. [204 Vokabeln – Kiswahili links](fixtures/q8f6-vokabeltest-sw-de.txt) einfügen und AUTO sowie explizit Kiswahili links prüfen. Wieder 204 formal gültige Paare mit gleicher Deutsch-/Kiswahili-Zuordnung. Ein abschließender Zeilenumbruch kann als zusätzliche ignorierte Leerzeile bilanziert werden. Vorhandene eigene Karten können transparent als Duplikate/Konflikte ausgewiesen sein. Die 204er-Listen für diesen Check nur in der Vorschau prüfen.
+4. Gemischte Eingabe jeweils auf eigener Zeile: `Hund = mbwa`, `Katze = paka`, `nyumba = Haus`, `ja = ndiyo`. AUTO muss vier unsichere Zuordnungen mit Originalzeilen zeigen. Eine Zeile unter „Bearbeiten“ tauschen, zurücktauschen und akzeptieren; die beschrifteten Felder und der Zeilenstatus müssen sich passend ändern. Die ungeklärten Zeilen halten den Importbutton gesperrt.
+5. Optional im isolierten Preview-Konto zwei selbst eindeutig markierte synthetische Paare importieren und im Trainer nach dem Marker suchen. Erneute Vorschau muss zwei Duplikate melden; anschließend ausschließlich diese eigenen Testkarten entfernen. Der automatisierte Live-Test hat die Speicherung und Bereinigung bereits für drei Paare erbracht.
+
+Feedback an Codex: 204er-Bilanz je Richtung, sichtbare Feldzuordnung, Mischlisten-Review und eventuelle Abweichung mit Zeilennummer. Keine Translator-Vollabnahme erforderlich.
