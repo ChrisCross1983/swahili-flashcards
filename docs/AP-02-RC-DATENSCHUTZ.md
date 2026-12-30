@@ -53,7 +53,9 @@ Die folgende Evidenz wurde von Christian aus den Dashboards am 30.12.2026 mitget
 | Input and Output Sharing | Disabled | Dashboard-Screenshot/Angabe, Stand 30.12.2026. |
 | API Call Logging | Enabled per call | Keine Audit-Logging-Aktivierung. Log-Inhalte und tatsächliche Aufbewahrung sind kontobezogen noch abzugleichen. |
 | Terra `store:false` | Im Anwendungscode für Terra-Responses gesetzt | Unabhängig im Code geprüft; keine Aussage über Abuse-Monitoring, Logs, Zero Data Retention oder andere Kontospeicher. |
-| Kostenlimits und Warnungen | Production 10 USD/Monat, Testing & Preview 5 USD/Monat, Organisation 15 USD/Monat; Warnungen jeweils 80 % und 100 % | Von Christian als eingerichtet bestätigt. Hard-Limit-Enforcement und erfolgreiche Projektumbenennung sind nicht verifiziert. |
+| Projektlimits und Warnungen | Production 10 USD/Monat, Testing & Preview 5 USD/Monat; projektbezogene Warnungen jeweils 80 % und 100 % | Christian bestätigt für beide Projekte ausdrücklich „Enforce a hard limit“. Die Dashboardwarnung zur Unterbrechung weiterer API-Anfragen bei Erreichen des Projektlimits wurde angezeigt. Projektbezogenes Kostenmanagement ist damit nutzerbestätigt abgeschlossen; keine unabhängige Durchsetzungsprobe. |
+| Organisationslimit | 15 USD/Monat; Warnschwellen 80 % und 100 % | Organisationswert und Warnungen von Christian bestätigt. Ob das Organisationslimit selbst „Enforce a hard limit“ erzwingt, wurde nicht ausdrücklich bestätigt. |
+| Projektumbenennung | Zielname Production „Swady – Production“ | Erfolgreiche tatsächliche Umbenennung weiterhin nicht bestätigt. |
 
 `store:false` wird nicht als Zero Data Retention (ZDR) gewertet. Project Residency „Global“ wird nicht als europäische Datenresidenz gewertet. OpenAI-Training-/Sharing-Schalter belegen keine vollständige Löschung von Sicherheits- oder Abrechnungsmetadaten. API-Call-Logging ist als aktiviert gemeldet und muss in die konkrete Retentions-/Zugriffsbewertung einbezogen werden.
 
@@ -76,7 +78,7 @@ Keine Tarif- oder Monitoringänderung ist vorgesehen. Der tatsächliche Azure-Ve
 - Tatsächliche Vercel-Log- und Supabase-Backup-Aufbewahrung, DPA/Übermittlungen sowie den Löschweg für historische Feedback-/Diagnosedaten und Backups festlegen.
 - Die benannte verantwortliche Stelle, zulässige Nutzergruppen, Rechtsgrundlage, vollständige Nutzerinformation und Freigabe für echte Gesprächsinhalte organisatorisch dokumentieren. Keine rechtliche Freigabe wird hier behauptet.
 - Für die Abnahme: Referenztexte zweisprachig vorbestätigen, Reviewer und sichere Übergabe/Löschung optionaler Audioexporte bestimmen sowie 2-USD-Testbudget und ausreichendes Azure-F0-Restkontingent freigeben.
-- Separat bestätigen, falls releaseorganisatorisch erforderlich: ob das OpenAI-Produktionsprojekt tatsächlich in „Swady – Production“ umbenannt wurde und ob die gemeldeten Kostenlimits hart durchsetzen oder nur warnen. Bis dahin bleiben diese Punkte **unverifiziert**, nicht als erledigte Datenschutzeinstellung ausgeben.
+- Projektbezogenes Hard-Limit-Management für Production (10 USD) und Testing & Preview (5 USD) ist durch Christians ausdrückliche Bestätigung der Enforcement-Schalter und der angezeigten Stop-Warnung abgeschlossen; keine erneute Prüfung erforderlich. Offen bleibt nur, ob die Organisationsgrenze von 15 USD ebenfalls als Hard Limit durchsetzt. Erfolgreiche Umbenennung des Produktionsprojekts in „Swady – Production“ bleibt unbestätigt, falls dieser Anzeigename organisatorisch vorausgesetzt wird.
 
 Technisch implementierte Minimierung, gemeldete Dashboardeinstellungen und offene Verträge/Freigaben sind unterschiedliche Evidenzklassen. Die organisatorische Datenschutzfreigabe bleibt offen.
 
