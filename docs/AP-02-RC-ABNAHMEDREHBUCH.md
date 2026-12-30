@@ -31,17 +31,33 @@ Nach Turn 5 vollständig hören, dann erneut abspielen und während der Wiederho
 
 Alle Zieltexte sind **Vorschläge, noch nicht unabhängig sprachlich bestätigt**. Eine zweisprachige Person bestätigt oder korrigiert die Bedeutung vor dem Lauf. Die Pflichtfakten oben bleiben verbindlich; zulässige natürliche Varianten vorab festhalten. Bei Turn 3 keine Tageshälfte ergänzen und bei Turn 6 die gemeinte Bedeutung von bomba bestätigen.
 
-| Nr. | Deutscher Referenztext | Kiswahili-Referenztext |
-| --- | --- | --- |
-| 1 | Könnten Sie mir bitte zwei Kilo Bohnen und vier Bananen abwiegen? | Tafadhali, unaweza kunipimia kilo mbili za maharagwe na ndizi nne? |
-| 2 | Eine Mango kostet 800 Schilling, aber drei kosten zusammen 2.000 Schilling. | Embe moja ni shilingi 800, lakini matatu ni shilingi 2,000. |
-| 3 | Der Bus fährt um Viertel vor zehn am Markt ab. Warte bitte vor dem Eingang. | Basi linaondoka sokoni saa nne kasoro robo. Tafadhali subiri mbele ya lango la kuingilia. |
-| 4 | Der Arzt kommt um 10:30 Uhr vormittags. | Daktari atafika saa nne na nusu asubuhi. |
-| 5 | Morgen bringst du den Wagen zuerst zu Baraka. Sag ihm, dass die Bremse nur bei Regen quietscht und das Rücklicht seit gestern gar nicht mehr funktioniert. Wenn er die Teile heute nicht bekommt, soll er noch nichts ausbauen. Ruf mich danach an, selbst wenn du keinen Termin vereinbaren konntest. | Kesho peleka gari kwa Baraka kwanza. Mwambie kwamba breki inalia tu wakati wa mvua na taa ya nyuma haifanyi kazi kabisa tangu jana. Asipopata vipuri leo, asitoe sehemu yoyote bado. Nipigie simu baada ya hapo, hata kama hukuweza kupanga miadi. |
-| 6 | Erst nachdem du das Wasser abgestellt hast, öffne diesen Hahn/diese Leitung. Stell einen Eimer darunter. Entferne ihn erst, wenn kein Wasser mehr fließt, und wische danach den Boden, bevor du gehst. | Baada ya kufunga maji, ndipo ufungue bomba hili. Weka ndoo chini yake. Usiondoe ndoo mpaka maji yakome, kisha futa sakafu kabla ya kuondoka. |
-| 7 | Nicht starten! Unter dem Auto liegt noch jemand. | Usiwashe gari! Bado kuna mtu chini ya gari. |
+| Nr. | Richtung | Aufnahmebutton | Deutscher Referenztext | Kiswahili-Referenztext |
+| --- | --- | --- | --- | --- |
+| 1 | DE → SW | Deutsch sprechen | Könnten Sie mir bitte zwei Kilo Bohnen und vier Bananen abwiegen? | Tafadhali, unaweza kunipimia kilo mbili za maharagwe na ndizi nne? |
+| 2 | SW → DE | Kiswahili sprechen | Eine Mango kostet 800 Schilling, aber drei kosten zusammen 2.000 Schilling. | Embe moja ni shilingi 800, lakini matatu ni shilingi 2,000. |
+| 3 | DE → SW | Deutsch sprechen | Der Bus fährt um Viertel vor zehn am Markt ab. Warte bitte vor dem Eingang. | Basi linaondoka sokoni saa nne kasoro robo. Tafadhali subiri mbele ya lango la kuingilia. |
+| 4 | SW → DE | Kiswahili sprechen | Der Arzt kommt um 10:30 Uhr vormittags. | Daktari atafika saa nne na nusu asubuhi. |
+| 5 | DE → SW | Deutsch sprechen | Morgen bringst du den Wagen zuerst zu Baraka. Sag ihm, dass die Bremse nur bei Regen quietscht und das Rücklicht seit gestern gar nicht mehr funktioniert. Wenn er die Teile heute nicht bekommt, soll er noch nichts ausbauen. Ruf mich danach an, selbst wenn du keinen Termin vereinbaren konntest. | Kesho peleka gari kwa Baraka kwanza. Mwambie kwamba breki inalia tu wakati wa mvua na taa ya nyuma haifanyi kazi kabisa tangu jana. Asipopata vipuri leo, asitoe sehemu yoyote bado. Nipigie simu baada ya hapo, hata kama hukuweza kupanga miadi. |
+| 6 | SW → DE | Kiswahili sprechen | Erst nachdem du das Wasser abgestellt hast, öffne diesen Hahn/diese Leitung. Stell einen Eimer darunter. Entferne ihn erst, wenn kein Wasser mehr fließt, und wische danach den Boden, bevor du gehst. | Baada ya kufunga maji, ndipo ufungue bomba hili. Weka ndoo chini yake. Usiondoe ndoo mpaka maji yakome, kisha futa sakafu kabla ya kuondoka. |
+| 7 | Konflikt: SW gewählt, DE gesprochen; Reviewziel DE → SW | Absichtlich Kiswahili sprechen | Nicht starten! Unter dem Auto liegt noch jemand. | Usiwashe gari! Bado kuna mtu chini ya gari. |
 
 Pro Zeile bestätigen: [ ] Quellwortlaut korrekt · [ ] Bedeutung und Zielvorschlag korrekt (oder zulässige Variante notiert) · [ ] kritische Fakten eindeutig. Q5 de-10/de-11/sw-24 bleiben neue unbenutzte Quelltexte, Q4 bleibt historische Text-Evidenz mit neuen Audiofällen. Keine Referenzbestätigung aus dem KI-Test ableiten.
+
+### Unabhängige Vorab- und Ergebnisbewertung
+
+Vor dem Live-Lauf trägt die zweisprachige Person ihren Namen/Kürzel, Datum und eine Bestätigung oder konkrete Korrektur der Quelle, Zielreferenz und Pflichtfakten ein. Die Vorschläge oben sind keine bestätigten Übersetzungen, bis dieses Feld ausgefüllt ist.
+
+| Turn | Vorab: Quelle/Ziel/Bedeutung bestätigt oder Korrektur | Reviewer A: Transkript / Übersetzung / Richtung | Reviewer B: Transkript / Übersetzung / Richtung | Aussprache (A/B, 1–5) | Verständlichkeit (A/B, 1–5) | Natürlichkeit (A/B, 1–5) | Rhythmus (A/B, 1–5) | Pflichtfakten komplett? / Fehlernotiz |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 |  |  |  |  |  |  |  |  |
+| 2 |  |  |  |  |  |  |  |  |
+| 3 |  |  |  |  |  |  |  |  |
+| 4 |  |  |  |  |  |  |  |  |
+| 5 |  |  |  |  |  |  |  |  |
+| 6 |  |  |  |  |  |  |  |  |
+| 7 |  |  |  |  |  |  |  |  |
+
+Reviewer A/B bewerten zuerst unabhängig voneinander; danach werden Abweichungen protokolliert. Pro Turn getrennt festhalten: (1) **Transkriptqualität** gegenüber dem tatsächlich gesprochenen Satz, (2) **Sprachrichtung** samt Button-/Konfliktentscheidung, (3) **Übersetzungsqualität** gegenüber den vorab bestätigten Pflichtfakten, (4) **Aussprache und Verständlichkeit** aus dem tatsächlich erzeugten Audio und (5) **Performance** anhand des technischen Reports. Richtige Richtung allein belegt weder korrektes Transkript noch korrekte Übersetzung. Unstimmigkeit zu Pflichtfakten oder unklare Aufnahme bleibt ungeklärt und wird nicht als bestanden gewertet.
 
 ## Unabhängiger Review und Reports
 
@@ -82,3 +98,9 @@ Die planmäßige Anzahl beträgt 22 statt eines maximalen Rahmenplans von 109. N
 **Stopregeln:** Keine weitere Aufnahme, Wiedergabe oder Wiederholung auslösen bei erstem kritischem/schwerem Fehler, unerwartetem Provider-/Regionsrouting, automatischer Wiederholung, ungewolltem Autoplay, Aufnahmeverlust, Security-/Kontotrennungsproblem, 401/403, 429, 5xx, Timeout, fehlender Evidenz oder unklarer/überschrittener Request-/Kostenreserve. Bereits automatisch gestartete Retries werden in der Reserve gezählt. Nach Stopp zuerst Report exportieren und Befund analysieren. Kein eigenes Dollar-Circuit-Breaker in der App; Budget wird vom verantwortlichen Operator kontrolliert.
 
 Heute keine Provideranfrage und keine Live-Abnahme.
+
+## Dashboardstand und technische Test-Evidenz (30.12.2026)
+
+OpenAI-/Azure-Einstellungen wurden von Christian manuell im Anbieter-Dashboard geprüft und mit Screenshot-Evidenz mitgeteilt. Sie sind als **Nutzerbestätigung/Dashboard-Evidenz**, nicht als unabhängige Konten- oder Vertragsprüfung zu werten. OpenAI: Global Residency in beiden Projekten, Standard Service Tier, alle drei Sharing-Optionen deaktiviert, API Call Logging pro Aufruf aktiviert, kein Audit Logging, Terra `store:false`; genannte Monatslimits sind 10/5/15 USD mit Warnungen bei 80/100 %. Die harte Durchsetzung und Umbenennung des Produktionsprojekts bleiben unverifiziert. Azure: `swady-speech`, Germany West Central, aktiv, F0; Dashboard zeigt rund 5.370 von 500.000 Synthesized Characters, rechnerisch 1,074 % bzw. ca. 494.630 Zeichen Rest. Das ist keine unabhängige Abrechnungsbestätigung. Details und Freigabepunkte: [Datenschutz-Entscheidungsblatt](AP-02-RC-DATENSCHUTZ.md).
+
+Die bekannten 11/12-Ergebnisse des vorherigen Browserlaufs bleiben genau so ausgewiesen: zwei TTL-Fälle bestanden; ein unabhängiger Chromium-Layoutfall verfehlte die CSS-Grenze um ca. 0,000016 px (47,999984 statt 48). Er wird nicht als bestanden rückdatiert. Die Anforderung ist ein 48-px-Touchziel mit fachlich sinnvoller Rundungstoleranz; der fokussierte Test erlaubt nun bis zu 0,5 CSS-px Unterschreitung (Grenze 47,5 px). Dieser einzelne bestehende Layoutfall besteht mit der neuen Grenze lokal in Chromium und WebKit (2/2). Der Testorchestrator kennzeichnet den gezielt ausgefilterten Rest als BLOCKED; kein 12/12-Suite-Ergebnis. Kein Providertraffic.

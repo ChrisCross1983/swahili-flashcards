@@ -37,4 +37,47 @@ Stand 30.12.2026. **Technisch untersucht, Freigabe offen.** Gilt für die geplan
 | Reviewer und Export | Nur synthetische Fälle im RC; Zustimmung zur Stimme und lokalen Evidenz, zwei namentlich intern festgelegte Reviewer, beschränkter verschlüsselter Zugriff und verbindlicher Löschtermin (Vorschlag: nach dokumentiertem Review, spätestens 7 Tage). Keine realen Gesprächsdaten und kein Upload in Git. |
 | Freigabe | Schriftlich protokollieren, wer die vorgenannten Punkte bestätigt hat, welche technischen Maßnahmen noch nötig sind und ab wann das Freigabe-Go gilt. |
 
+## 30.12.2026 – manuell geprüfte Provider-Dashboards
+
+Die folgende Evidenz wurde von Christian aus den Dashboards am 30.12.2026 mitgeteilt. Sie ist **Nutzerbestätigung mit Dashboard-Evidenz**, keine unabhängige API-/Kontoprüfung durch Codex. Soweit Screenshots vorliegen, belegen sie den sichtbaren Dashboard-Stand zu diesem Zeitpunkt; sie belegen weder Vertragsbedingungen noch tatsächliche Abrechnung oder Durchsetzung.
+
+### OpenAI
+
+| Einstellung | Gemeldeter Dashboardstand | Evidenzgrenze |
+| --- | --- | --- |
+| Projekte | Default Project ist laut Christian das bisherige Swady-Produktionsprojekt; Zielname „Swady – Production“. Separates Preview-/Testprojekt: „Swady – Testing & Preview“. | Projektzuordnung und gewünschte Bezeichnung von Christian bestätigt. Die tatsächliche Umbenennung wurde nicht separat bestätigt. |
+| Project Residency | Global für beide Projekte | Keine EU-/europäische Datenresidenz. Global ist ausdrücklich nicht gleichbedeutend mit EU-Residency. |
+| Default Service Tier | Standard | Dashboardeinstellung gemeldet; keine gesonderte Request-Messung des tatsächlichen tiers. |
+| Model Feedback Sharing | Disabled | Dashboard-Screenshot/Angabe, Stand 30.12.2026. |
+| Evaluation and Fine-Tuning Sharing | Disabled | Dashboard-Screenshot/Angabe, Stand 30.12.2026. |
+| Input and Output Sharing | Disabled | Dashboard-Screenshot/Angabe, Stand 30.12.2026. |
+| API Call Logging | Enabled per call | Keine Audit-Logging-Aktivierung. Log-Inhalte und tatsächliche Aufbewahrung sind kontobezogen noch abzugleichen. |
+| Terra `store:false` | Im Anwendungscode für Terra-Responses gesetzt | Unabhängig im Code geprüft; keine Aussage über Abuse-Monitoring, Logs, Zero Data Retention oder andere Kontospeicher. |
+| Kostenlimits und Warnungen | Production 10 USD/Monat, Testing & Preview 5 USD/Monat, Organisation 15 USD/Monat; Warnungen jeweils 80 % und 100 % | Von Christian als eingerichtet bestätigt. Hard-Limit-Enforcement und erfolgreiche Projektumbenennung sind nicht verifiziert. |
+
+`store:false` wird nicht als Zero Data Retention (ZDR) gewertet. Project Residency „Global“ wird nicht als europäische Datenresidenz gewertet. OpenAI-Training-/Sharing-Schalter belegen keine vollständige Löschung von Sicherheits- oder Abrechnungsmetadaten. API-Call-Logging ist als aktiviert gemeldet und muss in die konkrete Retentions-/Zugriffsbewertung einbezogen werden.
+
+### Azure Speech
+
+| Einstellung/Metrik | Gemeldeter Dashboardstand | Evidenzgrenze |
+| --- | --- | --- |
+| Ressource / Gruppe | `swady-speech` / `swahili-flashcards` | Von Christian anhand Dashboard-Evidenz gemeldet. |
+| API-Art / Standort / Status | SpeechServices / Germany West Central / Aktiv | Sichtbarer Dashboardstand vom 30.12.2026; kein unabhängiger Azure-Management-API-Abgleich. |
+| Tarif | Free F0 | Bevorzugte Architektur bleibt F0; keine Tarifänderung. |
+| Monatliches TTS-Freikontingent | 500.000 `Synthesized Characters`, Aggregation `Sum` | Dashboarddefinition, keine unabhängige Abrechnungsbestätigung. |
+| Dezemberverbrauch | ca. 5.370 Zeichen = rechnerisch 1,074 %; rechnerischer Rest ca. 494.630 Zeichen | Rechnung aus gemeldeter Metrik und Kontingent. Nicht als bestätigter Rechnungsbetrag oder finaler Abrechnungsstand ausgeben. |
+
+Keine Tarif- oder Monitoringänderung ist vorgesehen. Der tatsächliche Azure-Vertrag, Abrechnungsstatus und die Behandlung von Metadaten bleiben organisatorisch zu prüfen.
+
+### Noch offene Entscheidungen für Christian
+
+- Die Vertrags-/Auftragsverarbeitungsbedingungen und realen Aufbewahrungs-/Löschfristen von OpenAI inklusive API-Call-Logs, möglicher Sicherheitsaufbewahrung, Transfers, Zugriff und etwaiger ZDR-Berechtigung für die tatsächlich verwendete Organisation bestätigen. Projekt-Sharing-Schalter und `store:false` sind dokumentiert; diese Bestätigungen nicht erneut abfragen.
+- Azure-Vertrag, reale F0-Abrechnung/Quota und Metadatenaufbewahrung für `swady-speech` bestätigen. Die Dashboard-Metrik ist kein unabhängiger Abrechnungsnachweis.
+- Tatsächliche Vercel-Log- und Supabase-Backup-Aufbewahrung, DPA/Übermittlungen sowie den Löschweg für historische Feedback-/Diagnosedaten und Backups festlegen.
+- Die benannte verantwortliche Stelle, zulässige Nutzergruppen, Rechtsgrundlage, vollständige Nutzerinformation und Freigabe für echte Gesprächsinhalte organisatorisch dokumentieren. Keine rechtliche Freigabe wird hier behauptet.
+- Für die Abnahme: Referenztexte zweisprachig vorbestätigen, Reviewer und sichere Übergabe/Löschung optionaler Audioexporte bestimmen sowie 2-USD-Testbudget und ausreichendes Azure-F0-Restkontingent freigeben.
+- Separat bestätigen, falls releaseorganisatorisch erforderlich: ob das OpenAI-Produktionsprojekt tatsächlich in „Swady – Production“ umbenannt wurde und ob die gemeldeten Kostenlimits hart durchsetzen oder nur warnen. Bis dahin bleiben diese Punkte **unverifiziert**, nicht als erledigte Datenschutzeinstellung ausgeben.
+
+Technisch implementierte Minimierung, gemeldete Dashboardeinstellungen und offene Verträge/Freigaben sind unterschiedliche Evidenzklassen. Die organisatorische Datenschutzfreigabe bleibt offen.
+
 Das ist eine Entscheidungsgrundlage. Der Datenschutzblocker bleibt ROT bis dokumentierter Freigabe und Umsetzung ggf. erforderlicher Maßnahmen. Der separate synthetische Preview-Test benötigt eine eng begrenzte Zustimmung zu Testdaten, Kosten und Review; reale Gespräche erst nach Production-Datenschutzfreigabe. Keine Produktionsdaten oder Kontoeinstellungen geändert.
