@@ -353,7 +353,7 @@ export async function POST(request: Request) {
       status: 200,
       headers: {
         "Content-Type": upstream.headers.get("Content-Type") ?? "audio/mpeg",
-        ...(upstream.headers.has("Content-Length") ? { "Content-Length": upstream.headers.get("Content-Length")! } : {}),
+        ...(isAzure && upstream.headers.has("Content-Length") ? { "Content-Length": upstream.headers.get("Content-Length")! } : {}),
         "Cache-Control": "private, no-store",
         "X-Translator-Speech-Model": profile.model,
         [TRANSLATOR_CORRELATION_HEADER]: correlation,

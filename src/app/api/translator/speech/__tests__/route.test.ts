@@ -334,6 +334,20 @@ describe("Azure Speech preview routing", () => {
     expect(speechRouteProfile("sw")).toMatchObject({ format: "raw-24khz-16bit-mono-pcm" });
   });
 
+  it.each([
+    { bytes: Uint8Array.of(1, 2, 3, 4), length: "4" },
+    { bytes: Uint8Array.of(0xff, 0xf3, 0x64, 0xc0, 0), length: "10" },
+  ])("rejects malformed or incomplete MP3 without another synthesis", async ({ bytes, length }) => {
+    const { speechRouteProfile } = await import("@/lib/translator/server/speechProvider");
+    vi.stubEnv("TRANSLATOR_AZURE_PREVIEW_AUDIO_FORMAT", "audio-24khz-48kbitrate-mono-mp3");
+    upstream.mockResolvedValueOnce(new Response(bytes, { headers: {
+      "Content-Type": "audio/mpeg", "Content-Length": length,
+    } }));
+    const response = await post({ text: "Habari", language: "sw", speechProfile: speechRouteProfile("sw").cacheProfile });
+    expect(response.status).toBe(502);
+    expect(upstream).toHaveBeenCalledOnce();
+  });
+
   it("retains WAV for callers without a negotiated MP3 profile", async () => {
     vi.stubEnv("TRANSLATOR_AZURE_PREVIEW_AUDIO_FORMAT", "audio-24khz-48kbitrate-mono-mp3");
     const response = await post({ text: "Habari", language: "sw" });

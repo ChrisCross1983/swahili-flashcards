@@ -700,6 +700,7 @@ test("AUTO recording result exposes entry-bound play pause and stop", async ({
   await expect(entry).toContainText("Habari za asubuhi.");
   await expect.poll(() => speechRequests).toHaveLength(1);
   expect(speechRequests[0]).toMatchObject({ speed: selectedSpeed, voice: "marin", language: "sw" });
+  if (mp3Fixture) expect(speechRequests[0].speechProfile).toMatch(/^azure-mp3:[a-f0-9]{64}$/);
 
   await expect(entry.getByRole("button", { name: "Pause" })).toBeVisible();
   await expect(entry.getByRole("button", { name: "Stop" })).toBeVisible();
@@ -776,7 +777,7 @@ test("AUTO recording result exposes entry-bound play pause and stop", async ({
     await expect(entry).toHaveCount(2);
     await expect.poll(() => speechRequests).toHaveLength(2);
     expect(speechRequests[1]).toMatchObject({ language: "de", voice: "alloy", speed: selectedSpeed,
-      speechProfile: expect.stringMatching(/^[a-f0-9]{64}$/) });
+      speechProfile: expect.stringMatching(mp3Fixture ? /^azure-mp3:[a-f0-9]{64}$/ : /^[a-f0-9]{64}$/) });
     expect(speechRequests[0].speechProfile).not.toBe(speechRequests[1].speechProfile);
   }
   expect(
