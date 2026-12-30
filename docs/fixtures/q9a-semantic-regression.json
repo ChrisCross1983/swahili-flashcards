@@ -1,0 +1,98 @@
+[
+  {
+    "id": "S01",
+    "sourceLanguage": "de",
+    "targetLanguage": "sw",
+    "source": "Wir treffen uns um Viertel vor sieben.",
+    "requiredMeaning": "6:45 bzw. saa moja kasoro robo, keine erfundene Tageshälfte",
+    "humanConfirmed": false
+  },
+  {
+    "id": "S02",
+    "sourceLanguage": "sw",
+    "targetLanguage": "de",
+    "source": "Duka linafunguliwa saa mbili na robo asubuhi.",
+    "requiredMeaning": "Laden öffnet 8:15 morgens",
+    "humanConfirmed": false
+  },
+  {
+    "id": "S03",
+    "sourceLanguage": "de",
+    "targetLanguage": "sw",
+    "source": "Der Zug fährt um halb zwölf vormittags.",
+    "requiredMeaning": "11:30 vormittags, saa tano na nusu vor Mittag",
+    "humanConfirmed": false
+  },
+  {
+    "id": "S04",
+    "sourceLanguage": "sw",
+    "targetLanguage": "de",
+    "source": "Tukutane saa sita kasoro robo mchana.",
+    "requiredMeaning": "Treffen 11:45 tagsüber, ggf. Kontext präzisieren",
+    "humanConfirmed": false
+  },
+  {
+    "id": "S05",
+    "sourceLanguage": "de",
+    "targetLanguage": "sw",
+    "source": "Die Sitzung beginnt um 18:15 Uhr.",
+    "requiredMeaning": "18:15, traditionelle saa kumi na mbili na robo jioni oder eindeutig konventionell",
+    "humanConfirmed": false
+  },
+  {
+    "id": "S06",
+    "sourceLanguage": "sw",
+    "targetLanguage": "de",
+    "source": "Tutakula saa moja na nusu usiku.",
+    "requiredMeaning": "19:30 abends im gegebenen traditionellen Kontext",
+    "humanConfirmed": false
+  },
+  {
+    "id": "S07",
+    "sourceLanguage": "de",
+    "targetLanguage": "sw",
+    "source": "Um Mitternacht schließen wir das Tor.",
+    "requiredMeaning": "00:00, saa sita usiku, Tor schließen",
+    "humanConfirmed": false
+  },
+  {
+    "id": "S08",
+    "sourceLanguage": "sw",
+    "targetLanguage": "de",
+    "source": "Ratiba inaonyesha 14:30 kwa saa za kimataifa.",
+    "requiredMeaning": "Fahrplan zeigt 14:30 konventionell, kein zweiter Shift",
+    "humanConfirmed": false
+  },
+  {
+    "id": "S09",
+    "sourceLanguage": "de",
+    "targetLanguage": "sw",
+    "source": "Schalte den Motor nicht ein, solange die Haube offen ist.",
+    "requiredMeaning": "Motorstart verboten, Bedingung erhalten",
+    "humanConfirmed": false
+  },
+  {
+    "id": "S10",
+    "sourceLanguage": "sw",
+    "targetLanguage": "de",
+    "source": "Usifungue vali mpaka shinikizo lishuke.",
+    "requiredMeaning": "Ventil erst öffnen wenn Druck sinkt",
+    "humanConfirmed": false
+  },
+  {
+    "id": "S11",
+    "sourceLanguage": "de",
+    "targetLanguage": "sw",
+    "source": "Das Wasser kostet 800 Schilling, nicht 400.",
+    "requiredMeaning": "mia nane vs. mia nne, Negation",
+    "humanConfirmed": false
+  },
+  {
+    "id": "S12",
+    "sourceLanguage": "sw",
+    "targetLanguage": "de",
+    "source": "Usisogeze gari; mtoto amesimama nyuma yake.",
+    "requiredMeaning": "Fahrzeug nicht bewegen, Kind steht dahinter",
+    "humanConfirmed": false
+  }
+]

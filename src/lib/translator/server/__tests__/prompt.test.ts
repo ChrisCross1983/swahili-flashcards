@@ -47,3 +47,19 @@ describe("translator interpreter prompt", () => {
     expect(prompt).toContain("include every conflicting value");
   });
 });
+
+// Offline prompt contract only. No assertion of actual model translation quality.
+it.each([
+  buildInterpreterPrompt({ sourceLanguage: "de", targetLanguage: "sw" }),
+  buildInterpreterPrompt({ sourceLanguage: "sw", targetLanguage: "de" }),
+  buildAutoInterpreterPrompt(true),
+  buildInterpreterPrompt({ sourceLanguage: "de", targetLanguage: "sw" }, true),
+  buildAutoInterpreterPrompt(),
+])("includes general traditional time and safety semantics", (prompt) => {
+  expect(prompt).toContain("adding six hours (in either direction)");
+  expect(prompt).toContain("before the named upcoming hour");
+  expect(prompt).toContain("30 minutes past");
+  expect(prompt).toContain("Do not infer a morning/evening distinction");
+  expect(prompt).toContain("do not apply the six-hour shift twice");
+  expect(prompt).toContain("context-specific action verb");
+});

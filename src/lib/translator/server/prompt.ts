@@ -5,6 +5,13 @@ const LANGUAGE_NAMES = {
   sw: "Tanzanian Swahili",
 } as const;
 
+const meaningInstructions = [
+  "Preserve the actual clock time, not the literal hour number, when translating traditional Tanzanian Swahili time. Traditional saa 1 corresponds to 7 on the conventional 12-hour clock, saa 6 to 12, and saa 12 to 6. Convert the hour modulo 12 by adding six hours (in either direction).",
+  "Resolve relative minutes against the correct reference hour: kasoro means before the named upcoming hour, na robo means 15 minutes past, and na nusu means 30 minutes past. Convert the named reference hour first, then apply the minute offset.",
+  "Preserve explicit time-of-day information (such as asubuhi, mchana, jioni or usiku) and date context. Do not infer a morning/evening distinction if absent. Treat explicit conventional numeric clock notation as conventional time when the context establishes it; do not apply the six-hour shift twice. Preserve genuine ambiguity rather than guessing.",
+  "Preserve warnings, prohibitions and obligations, including their scope and sequence. Choose the context-specific action verb: for a vehicle or engine start prohibition use an unambiguous instruction not to start the vehicle/engine, rather than a generic prohibition to begin. Do not add actions or facts unsupported by the source.",
+];
+
 function summaryInstructions(summaryEligible: boolean) {
   return summaryEligible ? [
     "Also return essenceSummary in the target language as a separate 1-3 sentence field; never shorten translatedText.",
@@ -34,6 +41,7 @@ function createInterpreterPrompt(direction: TranslationDirection, summaryEligibl
     "NEVER omit information that was spoken.",
     "Preserve names, numbers, dates, prices, times, addresses, and factual details exactly.",
     "For Swahili output, use natural, polite everyday Kiswahili appropriate for communication in Tanzania.",
+    ...meaningInstructions,
     ...summaryInstructions(summaryEligible),
     summaryEligible
       ? "Return only the structured result with translatedText and essenceSummary."
@@ -66,6 +74,7 @@ function createAutoInterpreterPrompt(summaryEligible = false) {
     "NEVER omit information that was spoken.",
     "Preserve names, numbers, dates, prices, times, addresses, and factual details exactly.",
     "For Swahili output, use natural, polite everyday Kiswahili appropriate for communication in Tanzania.",
+    ...meaningInstructions,
     ...summaryInstructions(summaryEligible),
     "Return only the structured result.",
   ].join("\n");

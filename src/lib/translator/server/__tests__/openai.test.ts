@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import semanticCases from "../../../../../docs/fixtures/q9a-semantic-regression.json";
 
 const openAiMocks = vi.hoisted(() => ({
   clientConstruct: vi.fn(),
@@ -119,6 +120,22 @@ describe("OpenAI translator diagnostics", () => {
     expect(productOptions).toEqual({ signal });
     expect(onResponse).toHaveBeenCalledTimes(2);
     expect(onResponse).toHaveBeenCalledWith(response);
+  });
+
+  it.each(semanticCases)("sends unchanged Q9a regression source $id with meaning rules", async (fixture) => {
+    // A fixture response proves the gateway contract, not model quality.
+    openAiMocks.responseCreate.mockResolvedValue({ output_text: "synthetic response" });
+    const gateway = createOpenAITranslatorGateway("server-test");
+    const direction = {
+      sourceLanguage: fixture.sourceLanguage as "de" | "sw",
+      targetLanguage: fixture.targetLanguage as "de" | "sw",
+    };
+    await expect(gateway.translate(fixture.source, direction)).resolves.toBe("synthetic response");
+    expect(openAiMocks.responseCreate).toHaveBeenCalledOnce();
+    expect(openAiMocks.responseCreate.mock.calls[0][0]).toMatchObject({
+      input: fixture.source, store: false, model: "gpt-5.6-terra",
+      instructions: expect.stringContaining("adding six hours (in either direction)"),
+    });
   });
 
   it("uses the accessible model directly with one Whisper fallback", () => {

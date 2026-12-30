@@ -83,6 +83,21 @@ Die Matrix oben beschreibt den dokumentierten RC-Auditstand. Folgende neuen, eng
 
 **Verbleibende Pflichtschritte:** Vorab die sieben Quellen/Zielvorschläge zweisprachig bestätigen, danach die genehmigte integrierte iPhone-Abnahme (22 geplante Requests, 67 maximale Retry-Grenze, 2 USD Budget) samt unabhängiger getrennt bewerteter Hör-/Sprachprüfung durchführen; die konkrete Anbieter-/Hosting-Aufbewahrung, Vertragslage, Nutzerinformation und verantwortliche Freigabe dokumentieren; anschließend erst den gezielten Production-Preflight und Production-Smoke nach separat freigegebenem Go durchführen. Kein AUTO-Gate für den expliziten Release.
 
+### Abnahme 30.12.2026 und Q9a (aktuell maßgeblich)
+
+| Bereich | Stand | Nachweis / offenes Pflichtgate |
+| --- | --- | --- |
+| Regulärer Ablauf / Konflikt | GRÜN praktisch | 7/7 technische Turns und vollständige automatische Wiedergaben, Richtungskorrektur erfolgreich; 0 Aufnahmefehler/Abbrüche. Aktiver Stopp praktisch GELB. |
+| STT / Bedeutung | ROT | Mango 800 erwartet, Transkript 400, Terra folgt Transkript; tatsächlich Gesprochenes unabhängig abhören. |
+| Terra | ROT | Kritischer traditioneller Zeitfehler (9:45 → 8:45), Fahrzeug-Verbot sprachlich prüfen. Q9a ergänzt allgemeine Promptregeln lokal; kein neuer Modellnachweis. |
+| Azure Hörqualität | GELB zwingend | Monica laut Christian 5/5 für Übersetzung/Aussprache/Verständlichkeit/Natürlichkeit, Tempo ausgezeichnet; unabhängiger zweiter Review und Einzelfallprüfung fehlen. MP3-Hörqualität separat prüfen. |
+| Performance | ROT | Kurz Median/P90 15.337/21.068 ms, lang 35.099/43.745 ms, Konflikt 14.014 ms, Gates verfehlt. MP3-Kandidat lokal; keine gemessene neue Netzperformance. |
+| Audioformat / Cache / Export | GRÜN technisch lokal | Direkte Azure MP3-Ausgabe Preview-Profil, WAV Referenz, Format-Cache-Isolation, MP3-MIME und Dauerquelle, Browser-/Mocktests. Live-A/B GELB. |
+| Datenschutz / Production | ROT / GELB | Bestehende organisatorische Datenschutzfreigabe und Production-Preflight offen. |
+| Kosten | GRÜN projektbezogen / GELB Live | Projekt-Hard-Limits nutzerbestätigt, neuer Live-Test separat freigeben. |
+
+[Abnahmebericht 30.12.2026](AP-02-RC-ABNAHME-2026-12-30.md) · [Q9a Implementierung und Vergleichsdrehbuch](AP-02-Q9a-AUDIO-DELIVERY-SEMANTIC-RELIABILITY.md). Geschützter RC bleibt unverändert auf 4b4afe7. Keine Release-Freigabe.
+
 **Verbindliche No-Go-Regel:** Keine Production-Umschaltung, bis alle roten Punkte geschlossen und zwingenden gelben Gates belegbar grün sind. Die Kernarchitektur ist eingefroren. AUTO bleibt Empfehlung B in Preview und ist im neuen Production-Profil gesperrt. Kein AUTO-Qualitätsnachweis als Voraussetzung für den expliziten Release. Optionale spätere Verbesserungen: zusätzlicher allgemeiner AUTO-Akustikbenchmark, weitere Stimmen-/Tempooptionen, Latenzoptimierung hinter konkretem Messaudit, Realtime-Experiment, App-weite Lint-Bereinigung und Datenhygiene. Keinen dieser Punkte pauschal als neue RC-Funktion starten.
 
 Die bekannten app-weiten Security-/Datenintegritätspunkte in [OPEN-SECURITY-FINDINGS](OPEN-SECURITY-FINDINGS.md) bleiben nach ihrer bestehenden Einstufung nachverfolgbar; sechs Legacy-Bilder bleiben quarantänisiert. Aktuell keine neue aktive Cross-Owner-Freigabe nachgewiesen. CI-Lint-Baseline ist laut [CI-RELEASE-GATE](CI-RELEASE-GATE.md) noch kein verpflichtendes globales Gate; die geänderten Translator-/Importdateien sind gezielt geprüft. Lokale technische Nachweise ersetzen spätere PR-CI auf dem exakten Release-Commit nicht.
