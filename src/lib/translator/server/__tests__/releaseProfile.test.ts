@@ -5,6 +5,7 @@ import { speechRouteProfile } from "../speechProvider";
 import { TRANSLATION_MODEL } from "../models";
 
 const production = {
+  NODE_ENV: "test" as const,
   VERCEL: "1",
   VERCEL_ENV: "production",
   TRANSLATOR_CLASSIC_RELEASE_ENABLED: "true",

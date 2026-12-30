@@ -6,13 +6,16 @@ const synthUrl = `${endpoint}/v1`;
 export const voicesUrl = `${endpoint}/voices/list`;
 export const azureFormat = "raw-24khz-16bit-mono-pcm";
 
-export async function synthesizeAzure({ key, ssml, signal, maxBytes = byteLimit }, fetcher = fetch) {
+export const azureMp3Formats = ["audio-24khz-48kbitrate-mono-mp3", "audio-24khz-96kbitrate-mono-mp3"];
+
+export async function synthesizeAzureAudio({ key, ssml, signal, maxBytes = byteLimit, format = azureFormat }, fetcher = fetch) {
+  if (format !== azureFormat && !azureMp3Formats.includes(format)) throw new Error("invalid_azure_format");
   const start = performance.now();
   const response = await fetcher(synthUrl, {
     method: "POST", redirect: "error", signal, body: ssml,
     headers: {
       "Ocp-Apim-Subscription-Key": key, "Content-Type": "application/ssml+xml",
-      "X-Microsoft-OutputFormat": azureFormat,
+      "X-Microsoft-OutputFormat": format,
     },
   });
   if (!response.ok) {
@@ -36,13 +39,28 @@ export async function synthesizeAzure({ key, ssml, signal, maxBytes = byteLimit 
       if (total > maxBytes) throw new ComparisonError("local_or_transport_error", { phase: "azure_audio_size" });
       chunks.push(value);
     }
-    if (!total || total % 2) throw new ComparisonError("local_or_transport_error", { phase: "azure_pcm" });
+    const declaredLength = response.headers.get("content-length");
+    if (declaredLength !== null && Number(declaredLength) !== total) {
+      throw new ComparisonError("local_or_transport_error", { phase: "azure_audio_size" });
+    }
+    if (!total || (format === azureFormat && total % 2)) throw new ComparisonError("local_or_transport_error", { phase: "azure_pcm" });
     const providerResponseReadyMs = Math.round(performance.now() - start);
-    return { pcm: Buffer.concat(chunks, total), firstAudioMs, providerResponseReadyMs, reportedModel: null, usage: null };
+    const audio = Buffer.concat(chunks, total);
+    if (format !== azureFormat && !(
+      audio.subarray(0, 3).toString() === "ID3" ||
+      (audio.length >= 4 && audio[0] === 0xff && (audio[1] & 0xe0) === 0xe0)
+    )) throw new ComparisonError("local_or_transport_error", { phase: "azure_mp3" });
+    return { audio, firstAudioMs, providerResponseReadyMs, reportedModel: null, usage: null };
   } finally {
     await reader.cancel().catch(() => {});
     reader.releaseLock();
   }
+}
+
+// Preserve the PCM-only benchmark contract.
+export async function synthesizeAzure(options, fetcher = fetch) {
+  const { audio, ...metadata } = await synthesizeAzureAudio({ ...options, format: azureFormat }, fetcher);
+  return { pcm: audio, ...metadata };
 }
 
 export const azureVoices = {

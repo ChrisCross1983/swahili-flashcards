@@ -248,6 +248,7 @@ export type TranslationDiagnostics = {
   stopToFirstPlayableAudioMs?: number;
   ttsModel?: string;
   ttsProvider?: string;
+  ttsFormat?: string;
   ttsProviderTimeToFirstByteMs?: number;
   ttsRequestedModel?: string;
   ttsVoice?: string;

@@ -40,6 +40,29 @@ describe("consented speech evidence", () => {
     expect(await wrongTurn.text()).not.toContain("tts/asset.wav");
   });
 
+  it("exports MP3 evidence with browser duration rather than PCM byte arithmetic", async () => {
+    const journal = new SpeechEvidenceJournal();
+    const emit = observeSpeechPlayback((event) => journal.record("t", "a", 0.9, event, MAX_DIAGNOSTIC_AUDIO_BYTES), false, 1)!;
+    emit("generated", "asset", 1, undefined, {
+      ...fixture("azure", new Blob([new Uint8Array(6000)], { type: "audio/mpeg" })),
+      diagnostics: { ttsModel: "azure", ttsGenerationMs: 10, ttsFormat: "audio-24khz-48kbitrate-mono-mp3" },
+    });
+    emit("attached", "asset", 1);
+    emit("ended", "asset", 1, { currentTime: 1, duration: 1 });
+    emit("completed", "asset", 1);
+    await vi.waitFor(() => expect(journal.snapshot(() => true)?.assets[0].sha256).toMatch(/^[a-f0-9]{64}$/));
+    const archive = await createTranslatorDiagnosticBundle({
+      report: { sessionId: "s", reportId: "r", turns: [{ turnId: "t", speechAudioEligibleForTurn: true }],
+        processingAttempts: [{ attemptId: "a", originalRecordingId: "original", turnId: "t", sessionId: "s" }] },
+      includeAudio: true, audioFiles: [], speechEvidence: journal.snapshot(() => true),
+    });
+    const text = await archive.text();
+    expect(text).toContain("tts/asset.mp3");
+    expect(text).toContain('"durationSource": "browser_media"');
+    expect(text).toContain('"durationMs": 1000');
+    expect(text).toContain('"format": "audio-24khz-48kbitrate-mono-mp3"');
+  });
+
   it("discards an in-flight hash after revocation and enforces limits", async () => {
     let now = 1000;
     let deliver: (value: ArrayBuffer) => void = () => {};

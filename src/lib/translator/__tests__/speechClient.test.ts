@@ -71,6 +71,21 @@ describe("translator speech client", () => {
     expect(Array.from(new Uint8Array(await result.audio.arrayBuffer()))).toEqual([1, 2, 3, 4]);
   });
 
+  it("downloads a long MP3 as one asset without PCM assembly or inferred duration", async () => {
+    const fetcher = vi.fn(async () => new Response(Uint8Array.of(255, 243, 100, 192, 0), {
+      headers: { "Content-Type": "audio/mpeg", "X-Translator-Speech-Timing": JSON.stringify({
+        ttsProvider: "azure", ttsFormat: "audio-24khz-48kbitrate-mono-mp3", ttsServerResponseReadyMs: 10,
+      }) },
+    }));
+    const result = await requestTranslatorSpeech("Habari za leo. ".repeat(100), "sw", 0.9, {
+      fetcher, speechProfile: "azure-mp3:fixture",
+    });
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(result.audio.type).toBe("audio/mpeg");
+    expect(result.audio.size).toBe(5);
+    expect(result.diagnostics.ttsAudioDurationMs).toBeUndefined();
+  });
+
   it("preserves ordered stream bytes and content type in the playback blob", async () => {
     const chunks = [
       new Uint8Array([99, 1, 2, 99]).subarray(1, 3),

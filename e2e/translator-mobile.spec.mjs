@@ -14,6 +14,8 @@ const directedRealtime = process.env.PLAYWRIGHT_TRANSLATOR_DIRECTED_REALTIME ===
 const defaultTempo = azurePreview ? (dualSpeaker ? 0.9 : 1) : DEFAULT_SPEECH_SPEED;
 
 const mockRecordingSize = 4096;
+const mp3Fixture = process.env.PLAYWRIGHT_TRANSLATOR_MP3 === "1"
+  ? await readFile(new URL("./fixtures/silence-24khz-48k.mp3", import.meta.url)) : null;
 
 function storedZipMember(zip, expectedName) {
   let offset = 0;
@@ -284,13 +286,13 @@ async function mockTranslatorApis(page, { failTranslation = false, delaySecondTr
     speechRequests.push(request);
     await route.fulfill({
       status: 200,
-      contentType: "audio/wav",
-      body: wav(Buffer.alloc(960)),
+      contentType: mp3Fixture ? "audio/mpeg" : "audio/wav",
+      body: mp3Fixture ?? wav(Buffer.alloc(960)),
       headers: { "X-Translator-Speech-Timing": JSON.stringify({ ttsProvider: azurePreview ? "azure" : "openai",
         ttsVoice: azurePreview ? (request.language === "sw"
           ? (request.voice === "marin" ? "sw-TZ-RehemaNeural" : "sw-TZ-DaudiNeural")
           : (request.voice === "marin" ? "de-DE-ConradNeural" : "de-DE-KatjaNeural")) : "marin",
-        ttsRequestedModel: "fixture-tts" }) },
+        ttsRequestedModel: "fixture-tts", ...(mp3Fixture ? { ttsFormat: "audio-24khz-48kbitrate-mono-mp3" } : {}) }) },
     });
   });
   return { speechRequests, translationRequests, releaseDelayedResponse: delayedResponse?.resolve, setAutoScenario: value => { autoScenario = value; } };
@@ -434,6 +436,25 @@ test("native IndexedDB roundtrips audio bytes outside the translator", async ({ 
 
 test("translator controls fit at mobile and desktop widths", async ({ page }, testInfo) => {
   await login(page);
+  if (mp3Fixture) {
+    const duration = await page.evaluate(async (bytes) => {
+      const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "audio/mpeg" }));
+      const audio = new Audio();
+      try {
+        await new Promise((resolve, reject) => {
+          audio.onloadedmetadata = resolve;
+          audio.onerror = reject;
+          audio.src = url;
+        });
+        return audio.duration;
+      } finally {
+        audio.removeAttribute("src");
+        URL.revokeObjectURL(url);
+      }
+    }, Array.from(mp3Fixture));
+    expect(duration).toBeGreaterThan(0.9);
+    expect(duration).toBeLessThan(1.2);
+  }
   await installMediaMocks(page);
   const { speechRequests, translationRequests } = await mockTranslatorApis(page);
   async function captureState(name) {
@@ -716,9 +737,10 @@ test("AUTO recording result exposes entry-bound play pause and stop", async ({
   const manifest = JSON.parse(storedZipMember(archiveBytes, "manifest.json").toString("utf8"));
   expect(manifest.tts.assets).toHaveLength(1);
   expect(manifest.tts.assets[0]).toMatchObject({ provider: azurePreview ? "azure" : "openai",
-    voice: azurePreview ? "sw-TZ-RehemaNeural" : "marin", durationSource: "pcm_bytes" });
+    voice: azurePreview ? "sw-TZ-RehemaNeural" : "marin", durationSource: mp3Fixture ? null : "pcm_bytes" });
   const exported = storedZipMember(archiveBytes, manifest.tts.assets[0].filename);
-  expect(exported).toEqual(wav(Buffer.alloc(960)));
+  expect(exported).toEqual(mp3Fixture ?? wav(Buffer.alloc(960)));
+  expect(manifest.tts.assets[0].filename).toMatch(mp3Fixture ? /\.mp3$/ : /\.wav$/);
   expect(createHash("sha256").update(exported).digest("hex")).toBe(manifest.tts.assets[0].sha256);
   expect(manifest.tts.events.map((event) => event.kind)).toEqual(expect.arrayContaining(
     ["generated", "attached", "play_resolved", "paused", "resume_resolved", "stopped"],

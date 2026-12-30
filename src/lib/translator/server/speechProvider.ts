@@ -3,7 +3,7 @@ import { azureSpeechConfigured } from "./azureSpeech";
 import { createHash } from "node:crypto";
 import { legacySpeech, speechModel, speechProfile, type SpeechVoice } from "../speechConfig";
 import type { TranslationLanguage } from "../types";
-import { azureFormat, azureRegion, azureVoices } from "./azureSpeechRest.mjs";
+import { azureFormat, azureMp3Formats, azureRegion, azureVoices } from "./azureSpeechRest.mjs";
 
 const azureModel = "azure-speech-standard-neural";
 
@@ -22,10 +22,13 @@ export function speechRouteProfile(language: TranslationLanguage, env = process.
     : previewVoices;
   const valid = !legacySpeech && provider === "azure" && voices.every((voice) => allowed.includes(voice)) &&
     (!release || (env.NEXT_PUBLIC_TRANSLATOR_TTS_MODE !== "legacy" && azureSpeechConfigured(env)));
-  const cacheProfile = createHash("sha256")
-    .update(JSON.stringify([azureModel, azureRegion, azureFormat, "ssml-v1", language, voices]))
+  const requestedFormat = env.TRANSLATOR_AZURE_PREVIEW_AUDIO_FORMAT;
+  const format = !release && requestedFormat === azureMp3Formats[0] ? azureMp3Formats[0]
+    : !release && requestedFormat === azureMp3Formats[1] ? azureMp3Formats[1] : azureFormat;
+  const cacheProfile = (format === azureFormat ? "" : "azure-mp3:") + createHash("sha256")
+    .update(JSON.stringify([azureModel, azureRegion, format, "ssml-v1", language, voices]))
     .digest("hex");
-  return { provider: "azure", model: azureModel, cacheProfile, valid,
+  return { provider: "azure", model: azureModel, cacheProfile, valid, format,
     getVoice: (slot: SpeechVoice) => voices[slot === "marin" ? 1 : 0] } as const;
 }
 

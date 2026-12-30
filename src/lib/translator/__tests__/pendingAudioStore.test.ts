@@ -166,7 +166,7 @@ describe("PendingTranslatorAudioStore", () => {
 
 });
 
-type StoredRow = { turnId?: string; sessionId?: string; blob?: Blob; audioBytes?: ArrayBuffer };
+type StoredRow = { turnId?: string; sessionId?: string; blob?: Blob; audioBytes?: ArrayBuffer; audioType?: string };
 
 // A transaction double for the browser adapter. Native IndexedDB is exercised
 // separately by Playwright in both browser engines.

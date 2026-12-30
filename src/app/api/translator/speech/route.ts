@@ -148,7 +148,11 @@ export async function POST(request: Request) {
   }
   stages.complete("validation");
 
-  const profile = speechRouteProfile(language);
+  // Older callers (including experimental Live V2) may still assemble WAV parts.
+  // Only clients presenting the current negotiated profile receive Preview MP3.
+  const profile = speechRouteProfile(language, payload?.speechProfile === undefined
+    ? { ...process.env, TRANSLATOR_AZURE_PREVIEW_AUDIO_FORMAT: undefined }
+    : process.env);
   const isAzure = profile.provider === "azure";
   if (payload?.speechProfile !== undefined && payload.speechProfile !== profile.cacheProfile) {
     return errorResponse(409, "speech_profile_changed", "Bitte lade die Seite für die aktuelle Sprachausgabe neu.");
@@ -168,7 +172,7 @@ export async function POST(request: Request) {
       providerStart.at = new Date().toISOString();
     };
     const gateway = isAzure
-      ? createAzureSpeechGateway({ voice: profile.getVoice(voice), model: profile.model, onSpeechRequestStarted })
+      ? createAzureSpeechGateway({ voice: profile.getVoice(voice), model: profile.model, format: profile.format, onSpeechRequestStarted })
       : createOpenAISpeechGateway(undefined, {
           voice,
           onInstructionPreparationStarted: () => {
@@ -349,6 +353,7 @@ export async function POST(request: Request) {
       status: 200,
       headers: {
         "Content-Type": upstream.headers.get("Content-Type") ?? "audio/mpeg",
+        ...(upstream.headers.has("Content-Length") ? { "Content-Length": upstream.headers.get("Content-Length")! } : {}),
         "Cache-Control": "private, no-store",
         "X-Translator-Speech-Model": profile.model,
         [TRANSLATOR_CORRELATION_HEADER]: correlation,

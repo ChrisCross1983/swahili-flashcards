@@ -1,4 +1,4 @@
-import { azureFormat, azureRegion, azureSpeechSsml, synthesizeAzure } from "./azureSpeechRest.mjs";
+import { azureFormat, azureRegion, azureSpeechSsml, synthesizeAzureAudio, type AzureAudioFormat } from "./azureSpeechRest.mjs";
 import { ComparisonError, wav } from "./realtimeAudio.mjs";
 import { TranslatorPipelineError } from "./errors";
 import type { TranslatorSpeechGateway } from "./speech";
@@ -18,6 +18,7 @@ export function azureSpeechConfigured(env = process.env) {
 export function createAzureSpeechGateway(options: {
   voice: string;
   model: string;
+  format?: AzureAudioFormat;
   onSpeechRequestStarted: () => void;
 }, env = process.env): TranslatorSpeechGateway {
   const key = env.AZURE_SPEECH_KEY;
@@ -33,17 +34,20 @@ export function createAzureSpeechGateway(options: {
         const ssml = azureSpeechSsml(text, language, options.voice, speed);
         const started = performance.now();
         options.onSpeechRequestStarted();
-        const result = await synthesizeAzure({ key, ssml, signal: active, maxBytes: 4_200_000 });
+        const format = options.format ?? azureFormat;
+        const result = await synthesizeAzureAudio({ format, key, ssml, signal: active, maxBytes: 4_200_000 });
         active.throwIfAborted();
         const encodingStarted = performance.now();
-        const audio = wav(result.pcm, 4_200_000);
+        const pcm = format === azureFormat;
+        const audio = pcm ? wav(result.audio, 4_200_000) : new Uint8Array(result.audio);
         const encodingMs = Math.round(performance.now() - encodingStarted);
         return new Response(audio, { headers: {
-          "Content-Type": "audio/wav",
+          "Content-Type": pcm ? "audio/wav" : "audio/mpeg",
+          "Content-Length": String(audio.byteLength),
           "X-Synthesis-Metadata": JSON.stringify({
             ttsProvider: "azure", ttsRequestedModel: options.model, ttsReportedModel: null,
-            ttsVoice: options.voice, ttsSpeed: speed, ttsFormat: azureFormat,
-            ttsAudioDurationMs: result.pcm.length / 48, ttsGenerationMs: Math.round(performance.now() - started),
+            ttsVoice: options.voice, ttsSpeed: speed, ttsFormat: format,
+            ...(pcm ? { ttsAudioDurationMs: result.audio.length / 48 } : {}), ttsGenerationMs: Math.round(performance.now() - started),
             ttsProviderTimeToFirstByteMs: Math.round(result.firstAudioMs), ttsProviderResponseReadyMs: result.providerResponseReadyMs,
             ttsAudioEncodingMs: encodingMs,
             ttsUsage: { estimatedInputCharacters: [...text].length },

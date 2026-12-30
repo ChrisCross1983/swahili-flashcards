@@ -36,7 +36,7 @@ const turnFields = [
   "ttsAuthMs", "ttsAudioPreparationMs", "ttsPlayCallToStartedMs", "ttsReadyToPlaybackStartedMs",
   "initialAutoplayMeasured", "initialAutoplayFromCache",
   "ttsGenerationMs", "ttsOutcome", "ttsGenerationOutcome", "ttsPlaybackCompletedAt",
-  "ttsPlaybackInterruptedAt", "ttsPlaybackFromCache", "ttsProvider", "ttsVoice",
+  "ttsPlaybackInterruptedAt", "ttsPlaybackFromCache", "ttsProvider", "ttsVoice", "ttsAudioMimeType", "ttsAudioByteLength",
 ] as const;
 
 function object(value: unknown): Record<string, unknown> {
@@ -72,7 +72,7 @@ function speech(value: unknown) {
   const source = object(value);
   return {
     ...fields(source, ["ttsProvider", "ttsRequestedModel", "ttsReportedModel", "ttsVoice",
-      "ttsSpeed", "ttsAudioDurationMs", "ttsProviderTimeToFirstByteMs", "ttsGenerationMs"]),
+      "ttsSpeed", "ttsFormat", "ttsAudioDurationMs", "ttsProviderTimeToFirstByteMs", "ttsGenerationMs"]),
     ttsUsage: fields(source.ttsUsage, ["estimatedInputCharacters", "input_tokens", "output_tokens", "total_tokens"]),
   };
 }

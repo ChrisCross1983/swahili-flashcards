@@ -28,6 +28,7 @@ export type TranslatorSpeechFailureKind =
 export type TranslatorSpeechGenerationDiagnostics = {
   ttsParts?: TranslatorSpeechGenerationDiagnostics[];
   ttsProvider?: string;
+  ttsFormat?: string;
   ttsProviderTimeToFirstByteMs?: number;
   ttsServerPreProviderMs?: number;
   ttsProviderResponseReadyMs?: number;
@@ -175,7 +176,8 @@ export async function requestTranslatorSpeech(
   speed: number,
   options: RequestOptions = {},
 ): Promise<TranslatorSpeechAsset> {
-  if (legacySpeech || text.length <= 650 || text.length > 4000) return requestSpeechPart(text, language, speed, options);
+  // MP3 uses one complete provider asset, avoiding WAV-only part assembly.
+  if (options.speechProfile?.startsWith("azure-mp3:") || legacySpeech || text.length <= 650 || text.length > 4000) return requestSpeechPart(text, language, speed, options);
   const started = performance.now();
   const files: Blob[] = [];
   const reports: TranslatorSpeechGenerationDiagnostics[] = [];
@@ -280,7 +282,9 @@ async function requestSpeechPart(text: string, language: TranslationLanguage, sp
     if (getSpeechErrorName(error) === "AbortError") throw error;
     throw new TranslatorSpeechClientError(networkFailure("tts"));
   }
-  if (audio.size === 0) {
+  const declaredLength = response.headers.get("content-length");
+  if (audio.size === 0 || (declaredLength !== null && !response.headers.has("content-encoding") &&
+    Number(declaredLength) !== audio.size)) {
     throw new TranslatorSpeechClientError({
       ...failureFromHttp({
         status: 502,
@@ -306,7 +310,7 @@ async function requestSpeechPart(text: string, language: TranslationLanguage, sp
   const headerDiagnostics = parseTimingHeader<TranslatorSpeechGenerationDiagnostics>(
     response.headers.get(SPEECH_TIMING_HEADER),
   );
-  // Azure returns a fully generated WAV with provider and server timings in the POST headers.
+  // Azure returns a fully generated audio with provider and server timings in the POST headers.
   // The client measures download completion itself; the extra authenticated GET is redundant.
   const bufferedAzure = headerDiagnostics?.ttsProvider === "azure" &&
     typeof headerDiagnostics.ttsServerResponseReadyMs === "number";

@@ -49,6 +49,7 @@ export type SpeechEvidenceAsset = {
   voice: string | null;
   speed: number;
   durationMs: number | null;
+  format?: string | null;
   parts: { number: number; inputTextLength: number | null; bytes: number | null; durationMs: number | null;
     provider: string | null; model: string | null; voice: string | null }[];
 };
@@ -111,6 +112,7 @@ export class SpeechEvidenceJournal {
           provider: label(diagnostics.ttsProvider), model: label(diagnostics.ttsRequestedModel ?? diagnostics.ttsModel),
           reportedModel: label(diagnostics.ttsReportedModel), voice: label(diagnostics.ttsVoice), speed,
           durationMs: metric(diagnostics.ttsAudioDurationMs),
+          ...(diagnostics.ttsFormat ? { format: label(diagnostics.ttsFormat) } : {}),
           parts: (diagnostics.ttsParts ?? []).slice(0, 20).map((part, index) => ({
             number: index + 1, inputTextLength: metric(part.ttsInputTextLength), bytes: metric(part.ttsAudioByteLength),
             durationMs: metric(part.ttsAudioDurationMs), provider: label(part.ttsProvider),

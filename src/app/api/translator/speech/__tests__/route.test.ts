@@ -310,6 +310,37 @@ describe("Azure Speech preview routing", () => {
     expect(createSpeechGatewayMock).toHaveBeenCalledOnce();
   });
 
+  it.each(["audio-24khz-48kbitrate-mono-mp3", "audio-24khz-96kbitrate-mono-mp3"])("delivers %s bytes directly with a distinct cache profile", async (format) => {
+    const { speechRouteProfile } = await import("@/lib/translator/server/speechProvider");
+    const wavProfile = speechRouteProfile("sw").cacheProfile;
+    vi.stubEnv("TRANSLATOR_AZURE_PREVIEW_AUDIO_FORMAT", format);
+    const mp3Profile = speechRouteProfile("sw").cacheProfile;
+    expect(mp3Profile).not.toBe(wavProfile);
+    const bytes = Uint8Array.of(0xff, 0xf3, 0x64, 0xc0, 0);
+    upstream.mockResolvedValueOnce(new Response(bytes, { headers: { "Content-Type": "audio/mpeg" } }));
+    expect((await post({ text: "Habari", language: "sw", speechProfile: wavProfile })).status).toBe(409);
+    const response = await post({ text: "Habari", language: "sw", speechProfile: mp3Profile });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("audio/mpeg");
+    expect(response.headers.get("content-length")).toBe("5");
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+    expect(JSON.parse(response.headers.get("X-Translator-Speech-Timing")!)).toMatchObject({ ttsFormat: format });
+    expect(JSON.parse(response.headers.get("X-Translator-Speech-Timing")!)).not.toHaveProperty("ttsAudioDurationMs");
+    expect(upstream).toHaveBeenCalledOnce();
+    expect(upstream.mock.calls[0][1]?.headers).toMatchObject({ "X-Microsoft-OutputFormat": format });
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("VERCEL", "1");
+    vi.stubEnv("TRANSLATOR_CLASSIC_RELEASE_ENABLED", "true");
+    expect(speechRouteProfile("sw")).toMatchObject({ format: "raw-24khz-16bit-mono-pcm" });
+  });
+
+  it("retains WAV for callers without a negotiated MP3 profile", async () => {
+    vi.stubEnv("TRANSLATOR_AZURE_PREVIEW_AUDIO_FORMAT", "audio-24khz-48kbitrate-mono-mp3");
+    const response = await post({ text: "Habari", language: "sw" });
+    expect(response.headers.get("content-type")).toBe("audio/wav");
+    expect(upstream.mock.calls[0][1]?.headers).toMatchObject({ "X-Microsoft-OutputFormat": "raw-24khz-16bit-mono-pcm" });
+  });
+
   it("keeps production on OpenAI and rejects stale profiles before synthesis", async () => {
     vi.stubEnv("VERCEL_ENV", "production");
     expect((await post({ text: "Habari", language: "sw" })).status).toBe(200);
