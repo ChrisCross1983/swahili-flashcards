@@ -1,0 +1,314 @@
+[
+  {
+    "id": "S01",
+    "sourceLanguage": "de",
+    "targetLanguage": "sw",
+    "source": "Wir treffen uns um Viertel vor sieben.",
+    "requiredMeaning": "6:45 bzw. saa moja kasoro robo, keine erfundene Tageshälfte",
+    "translation": "Tunakutana saa kumi na mbili kasoro robo.",
+    "usage": {
+      "input_tokens": 452,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 16,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 468
+    },
+    "latencyMs": 4807,
+    "responseId": "resp_04120ca9e78ca0cc016b34eb2536fc87d082b9cf7b89780783"
+  },
+  {
+    "id": "S02",
+    "sourceLanguage": "sw",
+    "targetLanguage": "de",
+    "source": "Duka linafunguliwa saa mbili na robo asubuhi.",
+    "requiredMeaning": "Laden öffnet 8:15 morgens",
+    "translation": "Das Geschäft öffnet um 8:15 Uhr morgens.",
+    "usage": {
+      "input_tokens": 456,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 16,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 472
+    },
+    "latencyMs": 1382,
+    "responseId": "resp_0828eae001e7bf89016b34eb27907c87d09b6dc4d52ae1e891"
+  },
+  {
+    "id": "S03",
+    "sourceLanguage": "de",
+    "targetLanguage": "sw",
+    "source": "Der Zug fährt um halb zwölf vormittags.",
+    "requiredMeaning": "11:30 vormittags, saa tano na nusu vor Mittag",
+    "translation": "Treni inaondoka saa tano na nusu asubuhi.",
+    "usage": {
+      "input_tokens": 453,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 63,
+      "output_tokens_details": {
+        "reasoning_tokens": 43
+      },
+      "total_tokens": 516
+    },
+    "latencyMs": 2464,
+    "responseId": "resp_0ced5a154c1e3e6b016b34eb28efc087d0ae6648b03b946f18"
+  },
+  {
+    "id": "S04",
+    "sourceLanguage": "sw",
+    "targetLanguage": "de",
+    "source": "Tukutane saa sita kasoro robo mchana.",
+    "requiredMeaning": "Treffen 11:45 tagsüber, ggf. Kontext präzisieren",
+    "translation": "Wir treffen uns um 11:45 Uhr mittags.",
+    "usage": {
+      "input_tokens": 454,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 75,
+      "output_tokens_details": {
+        "reasoning_tokens": 57
+      },
+      "total_tokens": 529
+    },
+    "latencyMs": 1997,
+    "responseId": "resp_0445680535817b7c016b34eb2b604087d08f18a389c1b5e1b6"
+  },
+  {
+    "id": "S05",
+    "sourceLanguage": "de",
+    "targetLanguage": "sw",
+    "source": "Die Sitzung beginnt um 18:15 Uhr.",
+    "requiredMeaning": "18:15, traditionelle saa kumi na mbili na robo jioni oder eindeutig konventionell",
+    "translation": "Kikao kinaanza saa 12 na robo jioni.",
+    "usage": {
+      "input_tokens": 453,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 17,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 470
+    },
+    "latencyMs": 4398,
+    "responseId": "resp_0f460c8f3d1677cf016b34eb2f4bf887d0961ee4b76a4727d4"
+  },
+  {
+    "id": "S06",
+    "sourceLanguage": "sw",
+    "targetLanguage": "de",
+    "source": "Tutakula saa moja na nusu usiku.",
+    "requiredMeaning": "19:30 abends im gegebenen traditionellen Kontext",
+    "translation": "Wir werden um 19:30 Uhr nachts essen.",
+    "usage": {
+      "input_tokens": 454,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 123,
+      "output_tokens_details": {
+        "reasoning_tokens": 106
+      },
+      "total_tokens": 577
+    },
+    "latencyMs": 3141,
+    "responseId": "resp_0ccf8a808fa1dc4a016b34eb31c51887d080ca1995344d1702"
+  },
+  {
+    "id": "S07",
+    "sourceLanguage": "de",
+    "targetLanguage": "sw",
+    "source": "Um Mitternacht schließen wir das Tor.",
+    "requiredMeaning": "00:00, saa sita usiku, Tor schließen",
+    "translation": "Saa sita usiku tunafunga lango.",
+    "usage": {
+      "input_tokens": 452,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 15,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 467
+    },
+    "latencyMs": 1258,
+    "responseId": "resp_07acd72b8ddef7b8016b34eb34ebdc87d091bb1d4817176b59"
+  },
+  {
+    "id": "S08",
+    "sourceLanguage": "sw",
+    "targetLanguage": "de",
+    "source": "Ratiba inaonyesha 14:30 kwa saa za kimataifa.",
+    "requiredMeaning": "Fahrplan zeigt 14:30 konventionell, kein zweiter Shift",
+    "translation": "Im Fahrplan steht 14:30 Uhr in internationaler Zeit.",
+    "usage": {
+      "input_tokens": 457,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 18,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 475
+    },
+    "latencyMs": 1433,
+    "responseId": "resp_022d74da97483d68016b34eb362d1487d09200725295eab933"
+  },
+  {
+    "id": "S09",
+    "sourceLanguage": "de",
+    "targetLanguage": "sw",
+    "source": "Schalte den Motor nicht ein, solange die Haube offen ist.",
+    "requiredMeaning": "Motorstart verboten, Bedingung erhalten",
+    "translation": "Usiwashe injini wakati boneti limefunguliwa.",
+    "usage": {
+      "input_tokens": 457,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 17,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 474
+    },
+    "latencyMs": 1947,
+    "responseId": "resp_0150d5653a9d015a016b34eb379f1887d08e5d740fdd085fdf"
+  },
+  {
+    "id": "S10",
+    "sourceLanguage": "sw",
+    "targetLanguage": "de",
+    "source": "Usifungue vali mpaka shinikizo lishuke.",
+    "requiredMeaning": "Ventil erst öffnen wenn Druck sinkt",
+    "translation": "Öffne das Ventil nicht, bevor der Druck gesunken ist.",
+    "usage": {
+      "input_tokens": 456,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 19,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 475
+    },
+    "latencyMs": 1813,
+    "responseId": "resp_017f4a1126369bda016b34eb398b7887d0af9813017f48424b"
+  },
+  {
+    "id": "S11",
+    "sourceLanguage": "de",
+    "targetLanguage": "sw",
+    "source": "Das Wasser kostet 800 Schilling, nicht 400.",
+    "requiredMeaning": "mia nane vs. mia nne, Negation",
+    "translation": "Maji yanagharimu shilingi 800, siyo 400.",
+    "usage": {
+      "input_tokens": 455,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 21,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 476
+    },
+    "latencyMs": 1904,
+    "responseId": "resp_0e159a05b2266da9016b34eb3ba4d887d0b7809c361e40e1cb"
+  },
+  {
+    "id": "S12",
+    "sourceLanguage": "sw",
+    "targetLanguage": "de",
+    "source": "Usisogeze gari; mtoto amesimama nyuma yake.",
+    "requiredMeaning": "Fahrzeug nicht bewegen, Kind steht dahinter",
+    "translation": "Bewege das Auto nicht; ein Kind steht dahinter.",
+    "usage": {
+      "input_tokens": 457,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 16,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 473
+    },
+    "latencyMs": 1294,
+    "responseId": "resp_04207266d5eea31e016b34eb3d40ec87d0acea7916c194c9a8"
+  }
+]

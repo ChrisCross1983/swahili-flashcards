@@ -205,3 +205,16 @@ Die sieben Referenzen und Qualitätsgrenzen sind vor dem Live-Test fixiert. Noch
 | Production und Git | Production-Alias vor/nach `dpl_3RkubbTV5QEkvMXcTiMW1AxSdp6R`, READY. Production-Selektor vor/nach nicht gelistet. Lokaler/Origin-/Remote-main `eeece0ca90c1deaa5339f2094546950b6774813d`, Remote-Feature `6c9cc11d3e7c928a98be12b6b4b001bf6eb0a252` unverändert. Kein Push, Merge oder Production-Deployment. |
 
 **Abschluss:** Datenschutztechnik und Production-Aktivierungscode GRÜN im genannten technischen Scope. Der tatsächliche Production-Preflight ist noch GELB. ROT bleiben die unabhängige Bedeutungsqualität und rechtlich/organisatorische Datenschutzfreigabe inklusive tatsächlicher Provider-Accountbedingungen. Kein kostenpflichtiger oder anderer KI-Provideraufruf. Keine Tarif-/Vertragsänderungen. Keine neuen Modellbenchmarks. [Datenschutz-Entscheidungsblatt](AP-02-RC-DATENSCHUTZ.md) · [Sieben bestätigungsbedürftige Referenzen und Bewertungsplan](AP-02-RC-ABNAHMEDREHBUCH.md).
+
+### Q9a.1 – Controlled Preview & Quality Benchmark
+
+12/12 Terra-Textanfragen ausgeführt, keine Retries, 5.456 Input/416 Output, geschätzt 0,015904 USD. S01 kritischer Zeitfehler 6:45→5:45, S06 pragmatischer Vorbehalt, zweite menschliche Sprachfreigabe offen. WAV/MP3 geschützte Previews aus 261c82c READY in fra1, 302 anonym und 200 authentifiziert isoliert; Production bleibt auf eeece0c. Nächster Schritt iPhone-A/B mit acht genehmigten Azure-F0-Synthesen und unabhängiger Hörbewertung. Q9b prüft deterministische Absicherung eindeutig erkannter Zeitangaben in beiden Richtungen (keine Implementierung). [Abschlussbericht](AP-02-Q9a.1-CONTROLLED-PREVIEW-QUALITY-BENCHMARK.md).
+
+| Bereich | Q9a.1 Status |
+|---|---|
+| Preview WAV/MP3 in fra1 | GRÜN technisch, beide READY |
+| Semantik | ROT, S01 kritisch |
+| Hörqualität | GELB, unabhängiger Review ausstehend |
+| Performance | ROT, praktischer A/B-Nachweis ausstehend |
+| Datenschutz | ROT, organisatorische Freigabe ausstehend |
+| Production | GELB, Preflight und separate Freigabe offen |
