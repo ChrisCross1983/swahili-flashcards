@@ -2,7 +2,8 @@ import { createBrowserTranslatorIncidentStore } from "@/lib/translator/incidentP
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createBrowserPendingTranslatorAudioStore,
-  isPendingTranslatorAudioStale,
+  isPendingTranslatorAudioExpired,
+  PENDING_TRANSLATOR_AUDIO_TTL_MS,
   PendingTranslatorAudioStore,
   type PendingTranslatorAudio,
   type PendingTranslatorAudioAdapter,
@@ -14,8 +15,8 @@ function recording(overrides: Partial<PendingTranslatorAudio> = {}): PendingTran
     correlationId: "translation-turn-1",
     blob: new Blob(["audio"], { type: "audio/webm" }),
     mimeType: "audio/webm",
-    createdAt: "2026-11-22T00:00:00.000Z",
-    updatedAt: "2026-11-22T00:00:00.000Z",
+    createdAt: new Date(Date.now() - 60_000).toISOString(),
+    updatedAt: new Date(Date.now() - 60_000).toISOString(),
     durationMs: 120_000,
     size: 3_080_000,
     mode: "auto",
@@ -33,7 +34,11 @@ function inMemoryAdapter(values: Map<string, PendingTranslatorAudio>): PendingTr
     put: async (value) => void values.set(value.turnId, value),
     update: async (turnId, getPatch) => {
       const current = values.get(turnId);
-      const patch = current && getPatch();
+      const patch = current && getPatch(current);
+      if (patch === "delete") {
+        values.delete(turnId);
+        return null;
+      }
       if (!current || !patch) return null;
       const updated = { ...current, ...patch };
       values.set(turnId, updated);
@@ -47,7 +52,7 @@ describe("PendingTranslatorAudioStore", () => {
   it("keeps the original blob and correlation id until explicit removal", async () => {
     const values = new Map<string, PendingTranslatorAudio>();
     const store = new PendingTranslatorAudioStore(inMemoryAdapter(values), () => Date.parse("2026-11-22T00:01:00.000Z"));
-    const source = recording();
+    const source = recording({ createdAt: "2026-11-22T00:00:00.000Z" });
     await store.save(source);
     const failed = await store.update(source.turnId, {
       status: "failed", retryAttempt: 1, lastErrorCode: "translation_network_error",
@@ -62,16 +67,65 @@ describe("PendingTranslatorAudioStore", () => {
     expect(await store.list()).toEqual([]);
   });
 
-  it("supports multiple recordings and marks old pending audio without silently deleting it", async () => {
-    const values = new Map<string, PendingTranslatorAudio>();
-    const store = new PendingTranslatorAudioStore(inMemoryAdapter(values));
-    await store.save(recording({ turnId: "older", createdAt: "2026-11-01T00:00:00.000Z" }));
-    await store.save(recording({ turnId: "newer", createdAt: "2026-11-22T00:00:00.000Z" }));
+  it("deletes expired persisted rows at exactly 24 hours and never extends expiry on retry", async () => {
+    const start = Date.parse("2026-11-22T00:00:00.000Z");
+    let now = start + PENDING_TRANSLATOR_AUDIO_TTL_MS - 1;
+    const older = recording({ turnId: "older", createdAt: new Date(start).toISOString(), status: "failed" });
+    const newer = recording({ turnId: "newer", createdAt: new Date(start + 1_000).toISOString() });
+    const values = new Map([[older.turnId, older], [newer.turnId, newer]]);
+    const store = new PendingTranslatorAudioStore(inMemoryAdapter(values), () => now);
 
     expect((await store.list()).map((item) => item.turnId)).toEqual(["newer", "older"]);
-    expect(isPendingTranslatorAudioStale(recording({ createdAt: "2026-11-01T00:00:00.000Z" }), Date.parse("2026-11-22T00:00:00.000Z"))).toBe(true);
-    expect(values.has("older")).toBe(true);
+    expect((await store.update(older.turnId, { retryAttempt: 2 }))?.createdAt).toBe(older.createdAt);
+    now += 1;
+    expect(isPendingTranslatorAudioExpired(older, now)).toBe(true);
+    expect((await store.list()).map((item) => item.turnId)).toEqual(["newer"]);
+    expect(values.has("older")).toBe(false);
+    expect(await store.update("older", { status: "processing" })).toBeNull();
+    await expect(store.save(older)).rejects.toThrow("pending_audio_expired");
+    expect(values.has("older")).toBe(false);
+    expect(values.has("newer")).toBe(true);
   });
+
+  it("deletes an expired row in the same transaction as an attempted status update", async () => {
+    const expired = recording({ createdAt: new Date(Date.now() - PENDING_TRANSLATOR_AUDIO_TTL_MS).toISOString() });
+    const values = new Map([[expired.turnId, expired]]);
+    const store = new PendingTranslatorAudioStore(inMemoryAdapter(values));
+    expect(await store.update(expired.turnId, { status: "processing" })).toBeNull();
+    expect(values.size).toBe(0);
+  });
+
+  it("does not expose an expired row if deletion fails, and retries cleanup on the next list", async () => {
+    const expired = recording({ createdAt: "invalid" });
+    const fresh = recording({ turnId: "fresh" });
+    const values = new Map([[expired.turnId, expired], [fresh.turnId, fresh]]);
+    const adapter = inMemoryAdapter(values);
+    const remove = adapter.delete;
+    adapter.delete = vi.fn(remove).mockRejectedValueOnce(new Error("storage unavailable"));
+    const cleanupFailed = vi.fn();
+    const store = new PendingTranslatorAudioStore(adapter);
+    expect(await store.list(cleanupFailed)).toEqual([fresh]);
+    expect(cleanupFailed).toHaveBeenCalledOnce();
+    expect(values.has(expired.turnId)).toBe(true);
+    expect(await store.list(cleanupFailed)).toEqual([fresh]);
+    expect(values.has(expired.turnId)).toBe(false);
+  });
+
+  it("removes a slow write that completes after expiry", async () => {
+    const start = Date.parse("2026-11-22T00:00:00.000Z");
+    let now = start + PENDING_TRANSLATOR_AUDIO_TTL_MS - 1;
+    const original = recording({ createdAt: new Date(start).toISOString() });
+    const values = new Map<string, PendingTranslatorAudio>();
+    const adapter = inMemoryAdapter(values);
+    adapter.put = async (value) => {
+      values.set(value.turnId, value);
+      now += 1;
+    };
+    const store = new PendingTranslatorAudioStore(adapter, () => now);
+    await expect(store.save(original)).rejects.toThrow("pending_audio_expired");
+    expect(values.size).toBe(0);
+  });
+
   it.each([true, false])("hides a discarded pending write across reload (deletion succeeds: %s)", async (deletionSucceeds) => {
     const older = recording({ turnId: "older" });
     const discarded = recording({ turnId: "discarded" });
@@ -180,7 +234,7 @@ describe("browser Pending Audio storage", () => {
     const original = recording({
       blob: new Blob([new Uint8Array([0, 17, 128, 255])], { type: "audio/mp4;codecs=mp4a.40.2" }),
       mimeType: null,
-      createdAt: "2026-11-23T00:00:00.000Z",
+      createdAt: new Date(Date.now() - 30_000).toISOString(),
       size: 4,
     });
     const store = createBrowserPendingTranslatorAudioStore("owner-a")!;
@@ -206,6 +260,19 @@ describe("browser Pending Audio storage", () => {
     expect(await reopened.list()).toEqual([recoveredLegacy]);
     expect(rows.get(legacy.turnId)).toEqual(legacy);
     expect(await rows.get(legacy.turnId)?.blob?.bytes()).toEqual(await legacy.blob.bytes());
+  });
+
+  it("purges expired Blob and byte-format rows in the current account and preserves fresh rows", async () => {
+    const old = recording({ turnId: "old-blob", createdAt: new Date(Date.now() - PENDING_TRANSLATOR_AUDIO_TTL_MS).toISOString() });
+    const { blob, ...metadata } = recording({ turnId: "old-bytes", createdAt: old.createdAt });
+    const fresh = recording({ turnId: "fresh" });
+    const { rows, databases } = installIndexedDB(old, { ...metadata, audioBytes: await blob.arrayBuffer(), audioType: blob.type }, fresh);
+    const other = recording({ turnId: "other-owner" });
+    databases.set("translator-pending-audio-v1-owner-owner-b", new Map([[other.turnId, other]]));
+    const store = createBrowserPendingTranslatorAudioStore("owner-a")!;
+    expect((await store.list()).map(item => item.turnId)).toEqual(["fresh"]);
+    expect([...rows.keys()]).toEqual(["fresh"]);
+    expect(databases.get("translator-pending-audio-v1-owner-owner-b")?.get(other.turnId)).toEqual(other);
   });
 
   it("isolates pending audio and incident snapshots through an A → B → A switch", async () => {

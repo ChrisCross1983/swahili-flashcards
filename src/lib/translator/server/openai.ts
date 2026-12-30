@@ -467,7 +467,7 @@ export function createOpenAITranslatorGateway(
         options.onSchemaPreparationCompleted?.();
         const params = {
           model: TRANSLATION_MODEL,
-          ...(options.benchmark ? { store: false } : {}),
+          store: false,
           reasoning: { effort: "none" },
           instructions,
           input: text,
@@ -527,7 +527,7 @@ export function createOpenAITranslatorGateway(
         options.onPromptPreparationCompleted?.();
         const params = {
           model: TRANSLATION_MODEL,
-          ...(options.benchmark ? { store: false } : {}),
+          store: false,
           reasoning: { effort: "none" },
           instructions,
           input: text,
@@ -581,7 +581,7 @@ export function createOpenAITranslatorGateway(
         options.onSchemaPreparationStarted?.();
         const params = {
           model: TRANSLATION_MODEL,
-          ...(options.benchmark ? { store: false } : {}),
+          store: false,
           reasoning: { effort: "none" },
           instructions,
           input: text,

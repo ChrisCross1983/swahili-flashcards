@@ -12,6 +12,7 @@ describe("live language detector policy", () => {
     expect(source).toContain('enum: ["de", "sw", "unknown"]');
     expect(source).toContain('additionalProperties: false');
     expect(source).not.toContain("console.log");
+    expect(source).toContain("store: false");
   });
 });
 

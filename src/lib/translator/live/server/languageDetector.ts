@@ -25,6 +25,7 @@ export async function detectLiveLanguageOnServer(
   const client = new OpenAI({ apiKey });
   const params = {
     model: LIVE_TRANSLATOR_BETA.languageDetectionModel,
+    store: false,
     reasoning: { effort: "none" },
     instructions: expectedLanguage
       ? `${INSTRUCTIONS}\nThe previous turn makes ${expectedLanguage} somewhat likely, but this is only a weak hint. Clear evidence in the current transcript always wins.`

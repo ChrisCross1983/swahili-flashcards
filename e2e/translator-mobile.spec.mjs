@@ -931,6 +931,34 @@ test("discard during translation ignores late success and retains other Pending 
   await page.reload();
   await expect(retryButton).toHaveCount(1);
   expect(await readPendingAudioRows(page)).toEqual([olderRecording]);
+
+  const requestsBeforeExpiry = translationRequests.length;
+  // Simulate a recovery record whose original timestamp has crossed the TTL.
+  // Reload must remove its native IndexedDB row before exposing retry controls.
+  await page.evaluate(async (turnId) => {
+    const name = (await indexedDB.databases()).find((db) => db.name?.startsWith("translator-pending-audio-v1-owner-"))?.name;
+    const db = await new Promise((resolve, reject) => {
+      const open = indexedDB.open(name, 1);
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    try {
+      await new Promise((resolve, reject) => {
+        const transaction = db.transaction("recordings", "readwrite");
+        const store = transaction.objectStore("recordings");
+        const request = store.get(turnId);
+        request.onsuccess = () => store.put({ ...request.result, createdAt: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString() });
+        transaction.oncomplete = resolve;
+        transaction.onabort = () => reject(transaction.error);
+      });
+    } finally { db.close(); }
+  }, olderRecording.turnId);
+  await page.reload();
+  await expect.poll(() => readPendingAudioRows(page)).toEqual([]);
+  await expect(retryButton).toHaveCount(0);
+  expect(translationRequests).toHaveLength(requestsBeforeExpiry);
+  expect(await page.evaluate(() => window.testTranslationUploads.length)).toBe(0);
+  expect(speechRequests).toHaveLength(0);
 });
 
 test("isolates pending audio and prior incident exports across account switches and tabs", async ({ page }, testInfo) => {

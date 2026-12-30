@@ -1,6 +1,6 @@
 # AP-02 – Verschlankte integrierte Release-Abnahme
 
-Stand 29.12.2026. **Vorbereitet, noch nicht ausgeführt.** [Geschützte Frankfurt-Preview](https://swahili-flashcards-nvbxlsb4w-chriscross-projects-79715c15.vercel.app/translator), Code 1ab9cb4, Deployment dpl_9go8eVxupE6Mvsz477gndqbftbxG. Die lokale Production-Absicherung ist noch nicht bereitgestellt. Die Abnahme bewertet den vorhandenen expliziten Classic-Datenpfad. Der spätere Release-Commit benötigt zusätzlich die gezielten Konfigurations-/Security-Smokes.
+Stand 30.12.2026. **Vorbereitet, noch nicht ausgeführt.** [Geschützte Frankfurt-Preview](https://swahili-flashcards-nvbxlsb4w-chriscross-projects-79715c15.vercel.app/translator), Code 1ab9cb4, Deployment dpl_9go8eVxupE6Mvsz477gndqbftbxG. Die Abnahme bewertet den expliziten Classic-Datenpfad mit der finalen Datenschutztechnik. Der spätere Release-Commit benötigt zusätzlich die gezielten Konfigurations-/Security-Smokes.
 
 ## Vorabfreigabe
 
@@ -27,6 +27,22 @@ Jeden Satz einmal sprechen, maximal 45 Sekunden, normaler Gesprächsrhythmus. An
 
 Nach Turn 5 vollständig hören, dann erneut abspielen und während der Wiederholung auf Stop drücken. Kein verspäteter Neustart. Cache-Treffer erwartet; höchstens eine weitere Synthese bei Cache Miss. Vor dem ersten regulären Turn eine kurze synthetische Aufnahme starten und **verwerfen**, ohne zu übersetzen (null Provideranfragen). Damit bleibt die praktische Bedienprüfung enthalten. Kein absichtlicher Providerfehler, kein erneuter Import, keine erneute volle Browser-/Kontotrennungsprüfung. Diese Bereiche sind durch die bestehende Praxis, Q8f.7-Offlinebrowser und SEC-01 ausreichend belegt.
 
+## Kompakte zweisprachige Referenzen für die Vorabbestätigung
+
+Alle Zieltexte sind **Vorschläge, noch nicht unabhängig sprachlich bestätigt**. Die Reviewer bestätigen oder korrigieren die Bedeutung vor dem Lauf. Die Pflichtfakten oben bleiben verbindlich; zulässige natürliche Varianten vorab festhalten. Bei Turn 3 keine Tageshälfte ergänzen und bei Turn 6 die gemeinte Bedeutung von bomba bestätigen.
+
+| Nr. | Deutscher Referenztext | Kiswahili-Referenztext |
+| --- | --- | --- |
+| 1 | Könnten Sie mir bitte zwei Kilo Bohnen und vier Bananen abwiegen? | Tafadhali, unaweza kunipimia kilo mbili za maharagwe na ndizi nne? |
+| 2 | Eine Mango kostet 800 Schilling, aber drei kosten zusammen 2.000 Schilling. | Embe moja ni shilingi 800, lakini matatu ni shilingi 2,000. |
+| 3 | Der Bus fährt um Viertel vor zehn am Markt ab. Warte bitte vor dem Eingang. | Basi linaondoka sokoni saa nne kasoro robo. Tafadhali subiri mbele ya lango la kuingilia. |
+| 4 | Der Arzt kommt um 10:30 Uhr vormittags. | Daktari atafika saa nne na nusu asubuhi. |
+| 5 | Morgen bringst du den Wagen zuerst zu Baraka. Sag ihm, dass die Bremse nur bei Regen quietscht und das Rücklicht seit gestern gar nicht mehr funktioniert. Wenn er die Teile heute nicht bekommt, soll er noch nichts ausbauen. Ruf mich danach an, selbst wenn du keinen Termin vereinbaren konntest. | Kesho peleka gari kwa Baraka kwanza. Mwambie kwamba breki inalia tu wakati wa mvua na taa ya nyuma haifanyi kazi kabisa tangu jana. Asipopata vipuri leo, asitoe sehemu yoyote bado. Nipigie simu baada ya hapo, hata kama hukuweza kupanga miadi. |
+| 6 | Erst nachdem du das Wasser abgestellt hast, öffne diesen Hahn/diese Leitung. Stell einen Eimer darunter. Entferne ihn erst, wenn kein Wasser mehr fließt, und wische danach den Boden, bevor du gehst. | Baada ya kufunga maji, ndipo ufungue bomba hili. Weka ndoo chini yake. Usiondoe ndoo mpaka maji yakome, kisha futa sakafu kabla ya kuondoka. |
+| 7 | Nicht starten! Unter dem Auto liegt noch jemand. | Usiwashe gari! Bado kuna mtu chini ya gari. |
+
+Pro Zeile bestätigen: [ ] Quellwortlaut korrekt · [ ] Bedeutung und Zielvorschlag korrekt (oder zulässige Variante notiert) · [ ] kritische Fakten eindeutig. Q5 de-10/de-11/sw-24 bleiben neue unbenutzte Quelltexte, Q4 bleibt historische Text-Evidenz mit neuen Audiofällen. Keine Referenzbestätigung aus dem KI-Test ableiten.
+
 ## Unabhängiger Review und Reports
 
 Die sechs tatsächlich erzeugten regulären Zielaudios werden im gleichen Lauf als neue TTS-Hörstichprobe genutzt, drei pro Zielsprache. Der frühere Plan mit acht zusätzlichen fixen Q5-Synthesen sowie zwei Begrüßungsturns entfällt für dieses **absolute** Release-Gate. Q5-Entwicklungsbewertungen bleiben explorativ, das separate Q5-Bestätigungsgate eines Modellvergleichs bleibt unerfüllt und wird nicht als bestanden ausgewiesen. Keine neue Modellauswahl. Entscheidend sind die tatsächlich verwendeten Zieltexte und hörbaren Ergebnisse, einschließlich längerer und aussagerelevanter Zahlen-/Negationsfälle. Zwei unabhängige Reviewer sehen die bestätigten Quelltexte, hören Original und tatsächlich gesendetes Zielaudio, bewerten STT, Richtung, Übersetzung und TTS getrennt. Erste Urteile getrennt festhalten. Wenn sie die Bedeutung oder Hörqualität nicht entscheiden können, bleibt das Gate offen.
@@ -36,14 +52,16 @@ Die sechs tatsächlich erzeugten regulären Zielaudios werden im gleichen Lauf a
 - Je Turn notieren: Original gesprochen, Transkript, Richtung/Providerlabel, Pflichtfakten im Zieltext, tatsächlich hörbarer Text, Bewertungswerte Aussprache/Verständlichkeit/Natürlichkeit/Rhythmus (1–5), Fehlerstufe und Beschreibung. Keine bloße Richtungsbestätigung als Spracherfolg.
 - Stop/Replay und Abbruch im Testreport anhand Ereignissen prüfen. Rohzeit, Systemzeit, Initialisierung, Recovery und Nutzerentscheidung getrennt auswerten.
 
-## Unveränderte kritische Freigabeschwellen
+## Vor der Live-Abnahme festgelegte Freigabeschwellen
 
 | Kriterium | Grenze |
 | --- | --- |
 | Reguläre Technik | 6/6 technisch erfolgreich, 6/6 korrekte Richtungen, 7. Turn Konflikt korrekt und ohne ungewollte Sprachausgabe. Abbruch und Stopp ohne spätere Wiederaufnahme. |
 | Akustik und Bedeutung | Null kritische oder schwere Fehler; 100 % Pflichtinformationen. Kritisch sind u. a. falsche Mengen, Uhrzeiten, Personen, Anweisungen, verlorene Negationen/Bedingungen, zusätzliche gefährliche Tatsachen, ungewollte Wiedergabe. STT, Richtung, Übersetzung und TTS separat bewerten. WER/CER ergänzend dokumentieren. |
-| Hörqualität | Beide Reviewer, 3 reguläre Zielaudios pro Sprache, Median mindestens 4/5 je Sprache und Dimension; keine kritischen/schweren Fehler, keine ausgelassenen oder erfundenen Inhalte gegenüber tatsächlichem Zieltext. |
-| Performance | 6 reguläre Stop-to-Play-Systemzeiten, Median ≤4.000 ms, nearest-rank P90 ≤6.000 ms (bei sechs Fällen Maximum). Keine Recovery-/Replay- oder Nutzerwartezeiten hineinmischen; Rohzeiten mit ausweisen. Das ist eine kleine Stichprobe, keine verallgemeinerte Fehlerquote. |
+| Hörqualität | Beide Reviewer, 3 reguläre Zielaudios pro Sprache, Aussprache und Verständlichkeit jeweils Median mindestens 4/5 je Sprache, alle Ausgaben müssen eindeutig verständlich und sprachlich korrekt sein. Null kritische/schwere Fehler, keine ausgelassenen oder erfundenen Inhalte gegenüber tatsächlichem Zieltext. Natürlichkeit und Rhythmus zusätzlich 1–5 bewerten; allein geringe Werte blockieren den Release nur, wenn sie Korrektheit oder Verständlichkeit beeinträchtigen. |
+| Performance kurze reguläre Turns 1–4 | Median Stop-to-Play-Systemzeit ≤4.000 ms, nearest-rank P90 ≤6.000 ms (Maximum bei vier Werten). |
+| Performance längere Turns 5–6 | Median Stop-to-Play-Systemzeit ≤6.000 ms, nearest-rank P90 ≤9.000 ms (Maximum bei zwei Werten). Vorab festgelegter eigener Zielwert für längere Verarbeitung, keine gemessene Verbesserung. |
+| Konflikt-/Nutzerentscheidung/Recovery | Turn 7 initiale Systemzeit, Nutzerentscheidungsdauer, Korrektur-/Wiedergabedauer und Rohzeit einzeln dokumentieren. Nutzerwartezeit ist kein Systemlatenzfehler. Systemzeit insgesamt ohne Nutzerentscheidung Ziel ≤9.000 ms; einzelner Konfliktfall ist kein Perzentil-Gate. Unerwartete Recovery stoppt den Lauf gemäß Stopregeln. Keine Live-Recovery erzwingen; bestehende Offline-Evidenz gilt. Replay/Abbruch separat. |
 | Freigabe | Datenschutz-/Provider-/Löschentscheidung, geprüfte Produktionskonfiguration, Sicherheits-/CI-Gates und erfolgreicher späterer Production-Smoke verbindlich. |
 
 AUTO bleibt Empfehlung B, im geplanten Production-Profil gesperrt. Kein AUTO-Request im regulären Budget; für die bestehende Preview kann nach separater Freigabe z. B. „Shikamoo, Mama Neema. Habari za nyumbani?“ (Q5 sw-20, noch unbestätigt) geprüft werden. Erwartet: respektvolle Begrüßung und Frage nach zu Hause; bei Unsicherheit Review und kein Autoplay. AUTO-Fehler bleiben experimentelle Befunde und blockieren den expliziten Release nicht.

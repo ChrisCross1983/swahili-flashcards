@@ -159,7 +159,8 @@ import {
 } from "@/lib/translator/incidentPersistence";
 import {
   createBrowserPendingTranslatorAudioStore,
-  isPendingTranslatorAudioStale,
+  isPendingTranslatorAudioExpired,
+  pendingTranslatorAudioExpiresAt,
   type PendingTranslatorAudio,
 } from "@/lib/translator/pendingAudioStore";
 import {
@@ -488,12 +489,24 @@ function OwnedTranslatorView({
     const incidents = createBrowserTranslatorIncidentStore(initialFeedbackOwnerId, evidenceEpoch);
     incidentStoreRef.current = incidents;
     pendingAudioStoreRef.current = createBrowserPendingTranslatorAudioStore(initialFeedbackOwnerId);
-    void pendingAudioStoreRef.current?.list().then((recordings) => {
+    const pendingStore = pendingAudioStoreRef.current;
+    const cleanupFailed = () => {
+      if (active && isCurrentOwner()) setDiagnosticPrivacyError(
+        "Abgelaufene Aufnahmen konnten lokal noch nicht vollständig gelöscht werden. Sie sind nicht mehr verwendbar; die Löschung wird erneut versucht.",
+      );
+    };
+    const prunePending = () => {
+      if (!active || !isCurrentOwner()) return;
+      setPendingAudio((current) => current.some((item) => isPendingTranslatorAudioExpired(item))
+        ? current.filter((item) => !isPendingTranslatorAudioExpired(item)) : current);
+      void pendingStore?.list(cleanupFailed).catch(cleanupFailed);
+    };
+    void pendingStore?.list(cleanupFailed).then((recordings) => {
       if (!active || !isCurrentOwner()) return;
       recordings.forEach((recording) => pendingAudioPersistedByTurnRef.current.set(recording.turnId, true));
       setPendingAudio(recordings);
       setPendingAudioRecovered(recordings.length > 0);
-    }).catch(() => undefined);
+    }).catch(cleanupFailed);
     void incidents?.latest(sessionIdRef.current)
       .then((incident) => {
         if (active && isCurrentOwner() && (!incident || incidents.isCurrent(incident))) setLastIncident(incident);
@@ -531,13 +544,19 @@ function OwnedTranslatorView({
     };
     const expiryCheck = setInterval(() => {
       if (speechEvidenceRef.current.expire()) void pruneDiagnosticIncidents();
+      prunePending();
     }, 60_000);
+    const onPendingVisibility = () => { if (!document.hidden) prunePending(); };
+    window.addEventListener("focus", prunePending);
+    document.addEventListener("visibilitychange", onPendingVisibility);
     window.addEventListener("online", flushOnline);
     window.addEventListener("storage", onPrivacyChanged);
     return () => {
       active = false;
       queue.dispose();
       clearInterval(expiryCheck);
+      window.removeEventListener("focus", prunePending);
+      document.removeEventListener("visibilitychange", onPendingVisibility);
       window.removeEventListener("online", flushOnline);
       window.removeEventListener("storage", onPrivacyChanged);
       stopPendingAudioRef.current?.();
@@ -674,8 +693,23 @@ function OwnedTranslatorView({
   }, [isEvidenceTurn]);
 
   const updatePendingAudio = useCallback((recording: PendingTranslatorAudio) => {
+    if (isPendingTranslatorAudioExpired(recording)) return;
     setPendingAudio((current) => [recording, ...current.filter((item) => item.turnId !== recording.turnId)]);
   }, []);
+
+  useEffect(() => {
+    if (!pendingAudio.length) return;
+    const deadline = Math.min(...pendingAudio.map((recording) => pendingTranslatorAudioExpiresAt(recording)));
+    const timer = setTimeout(() => {
+      if (!isCurrentOwner()) return;
+      setPendingAudio((current) => current.filter((recording) => !isPendingTranslatorAudioExpired(recording)));
+      const cleanupFailed = () => {
+        if (isCurrentOwner()) setDiagnosticPrivacyError("Abgelaufene Aufnahmen konnten lokal noch nicht vollständig gelöscht werden. Die Löschung wird erneut versucht.");
+      };
+      void pendingAudioStoreRef.current?.list(cleanupFailed).catch(cleanupFailed);
+    }, Math.max(0, deadline - Date.now()));
+    return () => clearTimeout(timer);
+  }, [pendingAudio, isCurrentOwner]);
 
   const updatePersistedPendingAudio = useCallback(async (
     turnId: string,
@@ -693,19 +727,21 @@ function OwnedTranslatorView({
   }, []);
 
   const playPendingAudio = useCallback((recording: PendingTranslatorAudio) => {
-    if (!isCurrentOwner()) return;
+    if (!isCurrentOwner() || isPendingTranslatorAudioExpired(recording)) return;
     stopPendingAudioRef.current?.();
     const url = URL.createObjectURL(recording.blob);
     const audio = new Audio(url);
     const release = () => {
       if (stopPendingAudioRef.current !== release) return;
       stopPendingAudioRef.current = null;
+      clearTimeout(expiryTimer);
       audio.pause();
       audio.removeEventListener("ended", release);
       audio.removeEventListener("error", release);
       audio.removeAttribute("src");
       URL.revokeObjectURL(url);
     };
+    const expiryTimer = setTimeout(release, Math.max(0, pendingTranslatorAudioExpiresAt(recording) - Date.now()));
     stopPendingAudioRef.current = release;
     audio.addEventListener("ended", release, { once: true });
     audio.addEventListener("error", release, { once: true });
@@ -1917,6 +1953,7 @@ function OwnedTranslatorView({
   }
 
   async function handleStopRecording(retryRecording?: PendingTranslatorAudio) {
+    if (retryRecording && isPendingTranslatorAudioExpired(retryRecording)) return;
     if (
       ((!retryRecording && (state.status !== "recording" || !activeTurnIdRef.current)) ||
         (retryRecording && (activeTurnIdRef.current || (state.status !== "idle" && state.status !== "error")))) ||
@@ -2049,6 +2086,7 @@ function OwnedTranslatorView({
           pendingRecording = { ...pendingRecording, status: "processing" };
         }
         if (!isCurrentProcessing()) return;
+        if (isPendingTranslatorAudioExpired(pendingRecording)) throw new Error("pending_audio_expired");
         updatePendingAudio(pendingRecording);
       }
       const realtimeTurn = activeRealtimeTurnRef.current;
@@ -2857,6 +2895,7 @@ function OwnedTranslatorView({
           : getAudioRecorderErrorMessage(recordedAudio.error);
         const qualityBlocked = failure.apiErrorCode === "stt_transcript_implausible" || qualityRescueAttempted;
         const message = pendingRecording && failure.category !== "AUTH"
+          && !isPendingTranslatorAudioExpired(pendingRecording)
           ? qualityBlocked
             ? "Die Erkennung war nicht zuverlässig genug für eine Übersetzung. Deine Aufnahme ist gespeichert."
             : "Übersetzung konnte nicht abgeschlossen werden. Deine Aufnahme ist gespeichert."
@@ -3587,13 +3626,13 @@ function OwnedTranslatorView({
                       ? `${pendingAudio.length} Aufnahmen warten auf die Verarbeitung.`
                       : "Du kannst sie anhören, erneut übersetzen oder bewusst verwerfen."}
                   </p>
+                  <p className="mt-1 text-xs text-muted">Aufnahmen sind höchstens 24 Stunden ab Aufnahmebeginn verfügbar.</p>
                   <div className="mt-3 space-y-2">
                     {pendingAudio.map((recording) => (
                       <div key={recording.turnId} className="rounded-lg border border-soft bg-surface p-2">
                         <p className="text-xs text-muted">
                           {new Intl.DateTimeFormat("de-DE", { dateStyle: "medium", timeStyle: "short" }).format(new Date(recording.createdAt))}
                           {recording.durationMs ? ` · ${Math.ceil(recording.durationMs / 1000)} s` : ""}
-                          {isPendingTranslatorAudioStale(recording) ? " · ältere Aufnahme" : ""}
                         </p>
                         <div className="mt-2 grid grid-cols-3 gap-2">
                           <button type="button" className="btn btn-secondary min-h-10 px-2 text-xs" onClick={() => playPendingAudio(recording)}>Anhören</button>
@@ -3903,6 +3942,8 @@ function OwnedTranslatorView({
           </h2>
           <p className="mt-2 text-sm text-muted">
             Die Übersetzerfunktion verarbeitet Aufnahmen und Texte für Erkennung, Übersetzung und Sprachausgabe.
+            OpenAI erhält deine Aufnahme und den erkannten Text. Für die Übersetzung wird die Speicherung der KI-Antwort deaktiviert; separate Anbieter-Aufbewahrung kann weiterhin gelten.
+            Ausstehende Aufnahmen bleiben lokal bis zum Verarbeiten, Verwerfen oder Ablauf von 24 Stunden erhalten. Bei geschlossenem Browser erfolgt die Löschung beim nächsten Zugriff.
             Die Diagnoseschalter steuern davon getrennte, freiwillige Funktionen.
             {speechProfiles ? " Azure Speech kann den Zieltext in Germany West Central vorlesen. Die Spracherkennung und Übersetzung erfolgen über OpenAI." : " Die Übersetzung nutzt OpenAI."}
           </p>
@@ -3912,7 +3953,7 @@ function OwnedTranslatorView({
                 Diagnose- &amp; Verbesserungsdaten teilen
               </label>
               <p className="mt-1 text-sm text-muted">
-                Hilft uns, Fehler, Geschwindigkeit und Qualität zu verbessern. Es werden pseudonyme technische Daten übertragen.
+                {REMOTE_TRANSLATOR_TELEMETRY_ENABLED ? "Hilft uns, Fehler, Geschwindigkeit und Qualität zu verbessern. Es werden pseudonyme technische Daten übertragen." : "Die Übertragung technischer Diagnosedaten ist derzeit deaktiviert."}
               </p>
             </div>
             <button
@@ -4235,7 +4276,7 @@ function OwnedTranslatorView({
               </button>
               <p className="mt-2 text-xs text-muted">
                 Der Testreport enthält technische Angaben. Das ZIP kann freigegebene Gesprächsinhalte enthalten und wird nur heruntergeladen.
-                Aufnahmen zur Wiederaufnahme sind separat gespeichert.
+                Aufnahmen zur Wiederaufnahme werden unabhängig von der Diagnose nach 24 Stunden gelöscht, sobald der Browser die Bereinigung ausführen kann.
               </p>
               {diagnosticPrivacyError ? <p role="alert">{diagnosticPrivacyError}</p> : null}
           </div>

@@ -3,8 +3,8 @@ import { isWebKitCaptureEnvironment } from "@/lib/translator/capturePolicy";
 import type { TranslationMode, TranslationRequestDirection } from "@/lib/translator/types";
 
 /**
- * A recording is deliberately retained until the user discards it or a
- * translation response has been committed locally.  This is separate from
+ * A recording is retained for recovery until commit, discard, or 24 hours
+ * from the original recording start, whichever comes first.  This is separate from
  * diagnostic audio retention: it is a recovery mechanism, not telemetry.
  */
 export type PendingTranslatorAudioStatus = "pending" | "processing" | "failed";
@@ -44,12 +44,21 @@ function restoreRecording(recording: StoredPendingAudio): PendingTranslatorAudio
 export type PendingTranslatorAudioAdapter = {
   getAll: () => Promise<PendingTranslatorAudio[]>;
   put: (recording: PendingTranslatorAudio) => Promise<void>;
-  update: (turnId: string, getPatch: () => PendingAudioUpdate | null) =>
+  update: (turnId: string, getPatch: (recording: Pick<PendingTranslatorAudio, "createdAt">) => PendingAudioUpdate | "delete" | null) =>
     Promise<PendingTranslatorAudio | null>;
   delete: (turnId: string) => Promise<void>;
 };
 
-export const PENDING_TRANSLATOR_AUDIO_STALE_MS = 7 * 24 * 60 * 60 * 1_000;
+export const PENDING_TRANSLATOR_AUDIO_TTL_MS = 24 * 60 * 60 * 1_000;
+
+export function pendingTranslatorAudioExpiresAt(recording: Pick<PendingTranslatorAudio, "createdAt">) {
+  return Date.parse(recording.createdAt) + PENDING_TRANSLATOR_AUDIO_TTL_MS;
+}
+
+export function isPendingTranslatorAudioExpired(recording: Pick<PendingTranslatorAudio, "createdAt">, now = Date.now()) {
+  const expiresAt = pendingTranslatorAudioExpiresAt(recording);
+  return !Number.isFinite(expiresAt) || now >= expiresAt;
+}
 
 export class PendingTranslatorAudioStore {
   private readonly discarded = new Set<string>();
@@ -75,19 +84,33 @@ export class PendingTranslatorAudioStore {
   ) {}
 
   async save(recording: Omit<PendingTranslatorAudio, "updatedAt">) {
+    if (isPendingTranslatorAudioExpired(recording, this.now())) {
+      await this.remove(recording.turnId);
+      throw new Error("pending_audio_expired");
+    }
     const saved = { ...recording, updatedAt: new Date(this.now()).toISOString() };
     await this.adapter.put(saved);
+    // A slow IndexedDB write must not resurrect a recording past its deadline.
+    if (isPendingTranslatorAudioExpired(saved, this.now())) {
+      await this.remove(saved.turnId);
+      throw new Error("pending_audio_expired");
+    }
     return saved;
   }
 
-  async list() {
-    return (await this.adapter.getAll())
-      .filter((recording) => !this.isDiscarded(recording.turnId))
+  async list(onCleanupFailed?: () => void) {
+    const recordings = await this.adapter.getAll();
+    const expired = recordings.filter((recording) => isPendingTranslatorAudioExpired(recording, this.now()));
+    const deleted = await Promise.allSettled(expired.map((recording) => this.remove(recording.turnId)));
+    if (deleted.some((result) => result.status === "rejected")) onCleanupFailed?.();
+    return recordings
+      .filter((recording) => !isPendingTranslatorAudioExpired(recording, this.now()) && !this.isDiscarded(recording.turnId))
       .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt));
   }
 
   async update(turnId: string, patch: PendingAudioPatch) {
-    return this.adapter.update(turnId, () => {
+    return this.adapter.update(turnId, (recording) => {
+      if (isPendingTranslatorAudioExpired(recording, this.now())) return "delete";
       if (this.isDiscarded(turnId)) return null;
       return { ...patch, updatedAt: new Date(this.now()).toISOString() };
     });
@@ -180,7 +203,11 @@ export function createBrowserPendingTranslatorAudioStore(ownerId: string | null)
         let updated: StoredPendingAudio | null = null;
         request.onsuccess = () => {
           if (!request.result) return;
-          const patch = getPatch();
+          const patch = getPatch(request.result);
+          if (patch === "delete") {
+            store.delete(turnId);
+            return;
+          }
           if (!patch) return;
           updated = { ...request.result, ...patch };
           store.put(updated);
@@ -203,8 +230,4 @@ export function createBrowserPendingTranslatorAudioStore(ownerId: string | null)
     setItem: (key, value) => localStorage.setItem(key, value),
     removeItem: (key) => localStorage.removeItem(key),
   }, `${databaseName}-discarded`);
-}
-
-export function isPendingTranslatorAudioStale(recording: PendingTranslatorAudio, now = Date.now()) {
-  return now - Date.parse(recording.createdAt) > PENDING_TRANSLATOR_AUDIO_STALE_MS;
 }

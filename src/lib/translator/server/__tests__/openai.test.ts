@@ -114,7 +114,7 @@ describe("OpenAI translator diagnostics", () => {
     expect(second.instructions).toBe(product.instructions + "\nBenchmark marker");
     expect(second.model).toBe(product.model);
     expect(second.store).toBe(false);
-    expect(product).not.toHaveProperty("store");
+    expect(product.store).toBe(false);
     expect(firstOptions).toEqual({ signal, maxRetries: 0 });
     expect(productOptions).toEqual({ signal });
     expect(onResponse).toHaveBeenCalledTimes(2);
@@ -914,6 +914,7 @@ describe("OpenAI translator diagnostics", () => {
       expect(openAiMocks.responseParse).toHaveBeenCalledWith(
         expect.objectContaining({
           model: "gpt-5.6-terra",
+          store: false,
           reasoning: { effort: "none" },
           instructions: expect.stringMatching(/sourceLanguage = unknown/),
           input: "Transcript",
@@ -1034,6 +1035,7 @@ describe("OpenAI translator diagnostics", () => {
     expect(openAiMocks.responseParse).toHaveBeenCalledWith(
       expect.objectContaining({
         model: "gpt-5.6-terra",
+        store: false,
         max_output_tokens: 2400,
         text: expect.objectContaining({
           format: expect.objectContaining({
