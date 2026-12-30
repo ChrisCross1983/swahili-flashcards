@@ -1,11 +1,11 @@
 # AP-02 – Verschlankte integrierte Release-Abnahme
 
-Stand 30.12.2026. **Vorbereitet, noch nicht ausgeführt.** [Geschützte Frankfurt-Preview](https://swahili-flashcards-nvbxlsb4w-chriscross-projects-79715c15.vercel.app/translator), Code 1ab9cb4, Deployment dpl_9go8eVxupE6Mvsz477gndqbftbxG. Die Abnahme bewertet den expliziten Classic-Datenpfad mit der finalen Datenschutztechnik. Der spätere Release-Commit benötigt zusätzlich die gezielten Konfigurations-/Security-Smokes.
+Stand 30.12.2026. **Vorbereitet, noch nicht ausgeführt.** [Geschützte Frankfurt-Preview](https://swahili-flashcards-26adjh5kg-chriscross-projects-79715c15.vercel.app/translator), Code 4b4afe7, Deployment dpl_5KL6NwX6WtkWHDpMwkjFsiza7qde (READY, fra1). Die Abnahme bewertet den expliziten Classic-Datenpfad mit der finalen Datenschutztechnik. Der spätere Release-Commit benötigt zusätzlich die gezielten Konfigurations-/Security-Smokes.
 
 ## Vorabfreigabe
 
 - Ausschließlich das isolierte Preview-App-Konto und synthetische Sätze verwenden. Tempo 0,9, Standardstimmen Katja/Daudi, automatische Wiedergabe an. Keine internen QA-Benchmarks, keine Remote-Diagnostik, keine Speicherung von Qualitätsfeedback in Supabase.
-- Zwei unabhängige zweisprachige Reviewer mit tansanischer Kiswahili-Kompetenz bestätigen die Quelltexte, Pflichtbedeutungen und zulässigen Varianten vor dem Lauf. Die drei Q5-Bestätigungsquellen sind unbenutzt und noch nicht menschlich bestätigt. Die Q4-Text-Holdouts sind historisch explorativ ausgewertet, aber als integrierte Audiofälle bisher nicht dokumentiert; das frühere KI-Review ist keine menschliche Bestätigung. Christians zwölf bestätigte Q5-Entwicklungszieltexte bleiben vorhandene Evidenz. Keine Holdout-Optimierung.
+- Mindestens eine zweisprachige Person mit tansanischer Kiswahili-Kompetenz bestätigt die Quelltexte, Pflichtbedeutungen und zulässigen Varianten vor dem Lauf. Zwei unabhängige Bewertungen der tatsächlichen Ergebnisse bleiben erforderlich. Die drei Q5-Bestätigungsquellen sind unbenutzt und noch nicht menschlich bestätigt. Die Q4-Text-Holdouts sind historisch explorativ ausgewertet, aber als integrierte Audiofälle bisher nicht dokumentiert; das frühere KI-Review ist keine menschliche Bestätigung. Christians zwölf bestätigte Q5-Entwicklungszieltexte bleiben vorhandene Evidenz. Keine Holdout-Optimierung.
 - Zustimmung zur Aufnahme der synthetischen Stimmen, technischen Reports, optionalen lokalen Audioevidenz und Weitergabe an die zwei Reviewer festhalten. Falls niemand unabhängig prüfen kann, bleibt die Qualität offen.
 - Budgetfreigabe für die Preview, isolierte Providerprojekte und mindestens 40.000 abrechenbare Azure-F0-Restzeichen bestätigen. Vorher keine Provideranfrage. [Datenschutz-Entscheidungsblatt](AP-02-RC-DATENSCHUTZ.md).
 
@@ -29,7 +29,7 @@ Nach Turn 5 vollständig hören, dann erneut abspielen und während der Wiederho
 
 ## Kompakte zweisprachige Referenzen für die Vorabbestätigung
 
-Alle Zieltexte sind **Vorschläge, noch nicht unabhängig sprachlich bestätigt**. Die Reviewer bestätigen oder korrigieren die Bedeutung vor dem Lauf. Die Pflichtfakten oben bleiben verbindlich; zulässige natürliche Varianten vorab festhalten. Bei Turn 3 keine Tageshälfte ergänzen und bei Turn 6 die gemeinte Bedeutung von bomba bestätigen.
+Alle Zieltexte sind **Vorschläge, noch nicht unabhängig sprachlich bestätigt**. Eine zweisprachige Person bestätigt oder korrigiert die Bedeutung vor dem Lauf. Die Pflichtfakten oben bleiben verbindlich; zulässige natürliche Varianten vorab festhalten. Bei Turn 3 keine Tageshälfte ergänzen und bei Turn 6 die gemeinte Bedeutung von bomba bestätigen.
 
 | Nr. | Deutscher Referenztext | Kiswahili-Referenztext |
 | --- | --- | --- |

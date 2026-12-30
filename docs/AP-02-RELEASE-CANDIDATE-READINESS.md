@@ -1,23 +1,23 @@
 # AP-02 – Release Candidate & Final Readiness Audit
 
-Stand 30.12.2026, aktualisiert durch Final Privacy & Release Candidate. **Technischer Release Candidate in geschützter Frankfurt-Preview bereit. Production-Freigabe offen.** Die datenschutztechnischen Maßnahmen und der Production-Selektor wurden lokal ergänzt und gezielt geprüft; aktueller Deploymentnachweis folgt im Abschlussabschnitt. Keine neuen Funktionen oder Modelloptimierungen.
+Stand 30.12.2026, aktualisiert durch Final Privacy & Release Candidate. **Finaler Release Candidate in geschützter Frankfurt-Preview READY. Production-Freigabe offen.** Die datenschutztechnischen Maßnahmen und der Production-Selektor sind im vollständigen finalen Entwicklungsstand enthalten; der Production-Selektor ist weiterhin nicht gesetzt. Aktueller Deploymentnachweis in Abschnitt 8. Keine neuen Funktionen oder Modelloptimierungen.
 
 ## 1. Festgeschriebener Stand und Zielarchitektur
 
 | Gegenstand | Verbindlicher RC |
 | --- | --- |
-| Implementierungscommit | `1ab9cb4db9299796941fb22ba3ccaa27b186171e` – fix: safeguard experimental Classic AUTO language decisions |
+| Implementierungscommit | `4b4afe7ed593d26a722d3b8e38285d34dd50c4ce` – fix: minimize translator storage and expire recovery audio after 24 hours (enthält c336785 und vorherigen RC 1ab9cb4) |
 | Branch | `ap-02/translator-reliability-ux`; Q8b.2, Q8f.6/6.1 und Q8f.7 gemeinsam enthalten |
-| Preview | `dpl_9go8eVxupE6Mvsz477gndqbftbxG`, READY, `target=preview`, `fra1` |
+| Preview | `dpl_5KL6NwX6WtkWHDpMwkjFsiza7qde`, READY, `target=preview`, `fra1` |
 | STT | `gpt-transcribe`, Classic-Upload mit genau einem expliziten Hinweis DE oder SW. Kein Legacy-Fallback im gewählten Profil. Experimentelles AUTO mit bilingualem Hinweis und Q8f.7-Review. |
 | Übersetzung | `gpt-5.6-terra`, unveränderte Baseline, feste Richtung bei expliziter Wahl |
 | TTS | Azure Speech Standard Neural `germanywestcentral`; Katja DE, Daudi SW, bewusst wählbare Alternativen Conrad/Rehema. Standardtempo 0,9; gespeicherte individuelle Einstellung gilt weiterhin. |
 | Bedienung | Explizite Deutsch-/Kiswahili-Buttons regulärer Standard; AUTO sichtbar experimentell und außerhalb des regulären Qualitätsgates. |
 | Realtime / QA | Regulärer Classic-Realtime-Pfad deaktiviert. Gerichtetes Realtime-Experiment deaktiviert. Interne QA und Remote-Diagnostik in RC deaktiviert. Vorhandener separater Live-Beta-Pfad nicht Teil des Classic-Freigabegates. |
 
-**[Geschützte RC-Preview öffnen](https://swahili-flashcards-nvbxlsb4w-chriscross-projects-79715c15.vercel.app/translator)** · [Import](https://swahili-flashcards-nvbxlsb4w-chriscross-projects-79715c15.vercel.app/import).
+**[Geschützte RC-Preview öffnen](https://swahili-flashcards-26adjh5kg-chriscross-projects-79715c15.vercel.app/translator)** · [Import](https://swahili-flashcards-26adjh5kg-chriscross-projects-79715c15.vercel.app/import).
 
-### Deployment-Reproduzierbarkeit und Schutz
+### Historischer RC 1ab9cb4 – Deployment-Reproduzierbarkeit und Schutz
 
 Der Ausgangsstand `97f485c` enthielt die bestätigte Q8f.6.1-Dokumentation; sämtliche lokalen Q8f.7-Änderungen wurden zusammen als `1ab9cb4` eingecheckt. Bereitstellung aus sauberem temporärem Git-Checkout desselben Commits. Vercel-Dry-Run wies 789 versionierte Uploadpfade und 0 unversionierte Dateien aus. Der Feature-Branch wurde nicht gepusht; so entstand ausschließlich die beauftragte deploymentbezogene Frankfurt-Preview, ohne zusätzliches Git-Trigger-Deployment. REST-Metadaten bestätigen exakte Git-SHA, Branch und Region, Vercel Inspect READY und Preview. Die folgenden RC-Schalter wurden pro Deployment bei Build und Runtime explizit auf false gesetzt, ohne projektweite Einstellungen oder Production zu ändern:
 
@@ -35,7 +35,7 @@ Providerfreier authentifizierter GET /translator lieferte HTTP 200 und tatsächl
 
 Production vor/nach: `dpl_3RkubbTV5QEkvMXcTiMW1AxSdp6R`, READY. Lokaler main, origin/main und GitHub-Remote-main blieben `eeece0ca90c1deaa5339f2094546950b6774813d`. Remote-Feature-Branch blieb `6c9cc11`. Kein Merge, kein Production-Deployment, keine Änderungen an Produktionsdaten oder -variablen.
 
-### Client-Bundle und aktueller Sicherheitstest
+### Historischer RC 1ab9cb4 – Client-Bundle und Sicherheitstest
 
 - Tatsächliche RC-Translator-/Importseiten: 16 verlinkte JavaScript-Assets (1.278.433 Bytes) authentifiziert heruntergeladen. Keine Treffer für private OpenAI-/Supabase-Secret-Key-Muster, Service-Role-JWTs oder fünf bekannte serverseitige, nicht maskierte Vergleichswerte. Die öffentliche Supabase-URL und der öffentliche Anon-Key gehören absichtlich in den Browser; sie erteilen keine Service-Role-Rechte.
 - Separater vollständiger, isolierter Build des exakten RC-Codes mit gleichartigen Preview-Flags, Dummy-Backend und eindeutigen **künstlichen** serverseitigen Prüfwerten für OpenAI, Azure und Supabase-Service-Role: 103 statische Dateien (2.051.441 Bytes), null private Prüfwerttreffer. Der öffentliche Anon-Prüfwert war erwartungsgemäß in vier Dateien vorhanden. Build 66/66; keine geheimen Preview-Providerwerte ausgelesen. Die Kombination belegt die geprüfte Client-Auslieferung und lokale vollständige Build-Trennung; ein exakter Vergleich maskierter Preview-Secretbytes oder eine Behauptung, jedes gehostete Asset der gesamten App gescannt zu haben, wäre unbelegt.
@@ -48,8 +48,8 @@ Production vor/nach: `dpl_3RkubbTV5QEkvMXcTiMW1AxSdp6R`, READY. Lokaler main, or
 
 | Bereich | Status | Vorhandener Nachweis / noch erforderlicher Nachweis |
 | --- | --- | --- |
-| Git/Build/geschützte Preview | GRÜN | Exakte SHA, READY, fra1 tatsächlich, SSO 302, isolierte Anmeldung und Konfigurationsmetadaten in diesem Audit. |
-| Reguläres Modell-/Stimmrouting im RC | GRÜN | Code und Branchprofil GPT Transcribe/Terra; servergerenderte Azure-Modelle und Stimmhashes passend zu Katja/Daudi. Keine neue Live-Sprachqualität behauptet. |
+| Git/Build/geschützte Preview | GRÜN | Exakte SHA 4b4afe7, READY, fra1 tatsächlich, SSO 302, isolierte Anmeldung und Konfigurationsmetadaten in Abschnitt 8. Historischer RC-Nachweis separat. |
+| Reguläres Modell-/Stimmrouting im RC | GRÜN | Code und Branchprofil GPT Transcribe/Terra; im finalen RC servergerenderte Azure-Modelle und Stimmhashes passend zu Katja/Daudi. Keine neue Live-Sprachqualität behauptet. |
 | STT und Bedeutungsgenauigkeit | ROT | Q8f.2/.3/.4/8b.1 belegen kritische akustische Zeit-/Mengen-/Negationsfehler in AUTO/Realtime und Restfehler auch explizit. Explizite GPT-SW-Referenzen 2/3 exakt, WER 8,7 % in kleiner Stichprobe. Praktische explizite Q8f.5.4/5.6-Fälle positiv. Neuen integrierten bestätigten Satzsatz mit null kritischen/schweren Fehlern abnehmen. |
 | Terra-Übersetzungsqualität | ROT | Q4b explorativ, je sechs kritische Fälle Baseline/A; A/B-Kandidaten abgelehnt, unveränderte Baseline. Q8f.5.6 praktische reguläre Fälle 4/4 korrekt nach Nutzermeldung. Pflichtinformation, Uhrzeit, Negation, Mengen und Personenzuordnung auf aktueller RC-Ausgabe unabhängig bewerten. |
 | Azure-TTS technisch | GRÜN | Q5/Q7/Q8f.5.5/5.6 WAV-/Playbacks, bestätigte Profile im RC. Aktuelles Verhalten mit Stopp/Cache offline gemockt. |
@@ -63,7 +63,7 @@ Production vor/nach: `dpl_3RkubbTV5QEkvMXcTiMW1AxSdp6R`, READY. Lokaler main, or
 | Kontotrennung und Zugriffsschutz | GRÜN technisch | Q6b.1/Q6b.2 konto-/revisionsgebundene Browserdaten, Accountwechsel und Auth; aktueller SEC-01 9/9, SSO, Testkonto, isolierter Preview-Bestand. Keine neue Production-Kontenprüfung. |
 | Client-Secrets | GRÜN geprüft | 16 real ausgelieferte Chunks und kompletter isolierter Build mit künstlichen Serverprüfwerten ohne Treffer. Öffentlicher Anon-Key erwartungsgemäß sichtbar. Maskierte Preview-Secrets sind nicht bytevergleichbar; tatsächlicher Deployment-Scope geprüft. |
 | Diagnoseexport/Widerruf | GRÜN technisch / GELB für reale Nutzung | Q6b.1/Q6b.2 Allowlist, Opt-in, Widerruf, Generationstrennung, Lösch-/Late-Write-Mocks und Q8f.7 sicherer Entscheidungscode. RC Remote-Diagnostik aus. Nutzerinformation und verbindliche Umgangsregeln für heruntergeladene ZIPs/Weitergabe offen. |
-| Datenschutz und Aufbewahrung | ROT | Technische Maßnahmen GRÜN lokal (store:false, 24h Pending-Audio-TTL); organisatorisches Gate ROT: keine dokumentierte Freigabe konkreter Production-Providerprojekte/Verträge/Retention/Löschverfahren inklusive Browsergrenzen. Tatsächliche Supabase-Regionen und Preview-Profile lesend nachgewiesen. [Entscheidungsblatt](AP-02-RC-DATENSCHUTZ.md). |
+| Datenschutz und Aufbewahrung | ROT | Technische Maßnahmen GRÜN lokal validiert und in finaler Preview bereitgestellt (store:false, 24h Pending-Audio-TTL); organisatorisches Gate ROT: keine dokumentierte Freigabe konkreter Production-Providerprojekte/Verträge/Retention/Löschverfahren inklusive Browsergrenzen. Tatsächliche Supabase-Regionen und Preview-Profile lesend nachgewiesen. [Entscheidungsblatt](AP-02-RC-DATENSCHUTZ.md). |
 | Provider-Kosten | GELB, zwingend | Historische begrenzte Benchmarks und aktuelle öffentliche Tarife nachvollziehbar. Preview-F0 früher vom Nutzer bestätigt, aktuelle Restquota/Abrechnung/Production-Tarif nicht nachgewiesen. Vor Live-/Production-Freigabe prüfen. Kein neuer Modellaufruf. |
 | Production-Aktivierung (Code) | GRÜN lokal / GELB zwingend für Deployment | Expliziter Production-Selektor, GPT-Transcribe ohne Legacy-Fallback, Azure fest, Experimente serverseitig gesperrt und Build-Flags ausgeschaltet. 235 gezielte Tests und vollständiger lokaler Production-Sentinel-Build bestanden; tatsächlicher Production-Preflight, exakte Release-SHA und fra1-Runtime noch offen. |
 | Modell-Lifecycle und Rollback | GELB zwingend | Altes Profil bleibt bei abgeschaltetem Selektor erhalten; Legacy-STT-Abschaltung 26.02.2027 begrenzt dessen Nutzbarkeit. Vor Release stabilen Deploymentpointer sichern, nach Altmodell-Ende unterstützten Rückfallstand bzw. Funktionssperre vorsehen. |
@@ -77,7 +77,7 @@ Die bekannten app-weiten Security-/Datenintegritätspunkte in [OPEN-SECURITY-FIN
 
 Das separate [abschließende Testdrehbuch](AP-02-RC-ABNAHMEDREHBUCH.md) enthält Reihenfolge, konkrete Referenzsätze, Pflichtfakten, zwei Reviewer, Qualitätsgrenzen, Kostenreserve, maximal zulässige Requests und Stopregeln. Sechs reguläre alternierende DE/SW-Turns, ein absichtlicher Sprachkonflikt plus Stopp/Replay und Aufnahmeverwerfen. Die sechs tatsächlich erzeugten Zielaudios dienen der absoluten unabhängigen TTS-Hörbewertung (drei je Sprache). Die separate fixe Q5-Bestätigungsrunde, zwei Begrüßungsturns und AUTO aus dem regulären Budget entfallen. Das frühere Q5-Modellvergleichsgate bleibt offen. Kein weiterer Modellvergleich.
 
-Referenzstatus sorgfältig abgeglichen: Die versionierten Korpus-Hashes stimmen mit den vorhandenen lokalen Reviewdateien überein. Zwölf Q5-Entwicklungszieltexte wurden von Christian bestätigt, kein Q5-Bestätigungsfall. Die Q4-Referenzentscheidungen für 16 Fälle sind als KI-Review gekennzeichnet; die damaligen 24 Holdouts wurden im historischen Textvergleich bereits ausgewertet. Deshalb werden passende Q4-Text-Holdouts erstmals als integrierte Audiofälle und drei bisher ungenutzte Q5-Bestätigungstexte vorgeschlagen. Bereits bestätigte Q5-Entwicklungsquellen bleiben vorhandene Evidenz. **Die vollständig ungetesteten Fälle sind noch nicht unabhängig menschlich sprachbestätigt.** Zwei unabhängige Reviewer präzisieren die vorgesehenen Referenzen vor dem Lauf; das ist ein notwendiges Vorabgate und keine vorgetäuschte Bestätigung. Kein Holdout-Tuning.
+Referenzstatus sorgfältig abgeglichen: Die versionierten Korpus-Hashes stimmen mit den vorhandenen lokalen Reviewdateien überein. Zwölf Q5-Entwicklungszieltexte wurden von Christian bestätigt, kein Q5-Bestätigungsfall. Die Q4-Referenzentscheidungen für 16 Fälle sind als KI-Review gekennzeichnet; die damaligen 24 Holdouts wurden im historischen Textvergleich bereits ausgewertet. Deshalb werden passende Q4-Text-Holdouts erstmals als integrierte Audiofälle und drei bisher ungenutzte Q5-Bestätigungstexte vorgeschlagen. Bereits bestätigte Q5-Entwicklungsquellen bleiben vorhandene Evidenz. **Die vollständig ungetesteten Fälle sind noch nicht unabhängig menschlich sprachbestätigt.** Mindestens eine zweisprachige Person präzisiert die vorgesehenen Referenzen vor dem Lauf; das ist ein notwendiges Vorabgate und keine vorgetäuschte Bestätigung. Kein Holdout-Tuning.
 
 Ziel für reguläre neue Turns: null kritische/schwere semantische Fehler, sämtliche Pflichtfakten und Richtungen korrekt, vollständige unabhängige Hörbewertung, kurze Turns Median ≤4 s/P90 ≤6 s, längere ≤6 s/≤9 s; Konflikt-/Recovery-/Nutzerentscheidung und Replay separat. Aussprache und Verständlichkeit zwingend; Natürlichkeit und Rhythmus weiterhin bewerten, allein kein Blocker. Kleine Stichprobe erlaubt keine generalisierte Fehlerquote. Die detaillierten Q4/Q5-Modellvergleichsgates werden als historische unvollständige Evidenz beibehalten; die neue Abnahme testet die festgeschriebene Zielkonfiguration anhand absoluter Qualitätsgrenzen.
 
@@ -104,7 +104,7 @@ OpenAI weist die Datei-STT-Altmodelle `whisper-1`, `gpt-4o-transcribe`, `gpt-4o-
 
 ### Releaseblocker – gemeinsame Production-Aktivierung lokal umgesetzt
 
-Der vorherige Audit identifizierte Preview-only-STT/TTS, abweichende Main-Fast-TTS-Segmentierung und eigenständiges Live-Beta. Die folgende kleine Änderung behebt den Konfigurationsblocker **lokal**, ohne eine Variable zu setzen oder zu deployen. Die geschützte Preview bleibt Code 1ab9cb4.
+Der vorherige Audit identifizierte Preview-only-STT/TTS, abweichende Main-Fast-TTS-Segmentierung und eigenständiges Live-Beta. Die folgende kleine Änderung behebt den Konfigurationsblocker **lokal**, ohne eine Variable zu setzen oder zu deployen. Die damalige geschützte Preview blieb Code 1ab9cb4; der final bereitgestellte Stand 4b4afe7 enthält diesen Patch.
 
 - Gemeinsamer Selektor `classicReleaseEnabled(env)` in `src/lib/translator/releaseProfile.ts` für Build und Server. Nur `VERCEL=1`, `VERCEL_ENV=production` und exakt `TRANSLATOR_CLASSIC_RELEASE_ENABLED=true` aktivieren das Profil. Preview-Flags bleiben unabhängig. Fehlt der Selektor oder ist er false, greifen die bisherigen Production-Defaults inklusive Main-Fast-TTS. Rollback erfordert Wiederherstellung der alten Build-/Runtime-Konfiguration samt Deploymentpointer; kein Hot-Switch in einem existierenden Build.
 - STT nutzt denselben konsolidierten GPT-Transcribe-Upload wie die RC-Preview mit explizitem Sprachhinweis, 25-s-Timeout und ohne Legacy-Fallback. Terra unverändert. Azure fest für DE/SW, Katja/Daudi als Standardslot, Conrad/Rehema als vorhandene Alternativen. Tempo 0,9 für neue Einstellungen, bewusst gespeicherte Präferenzen bleiben gültig. Feed der Preview-Provider-/Stimmflags ist für das neue Production-Profil ohne Wirkung.
@@ -157,3 +157,22 @@ Vor Umschaltung bisherigen stabilen Production-Stand `dpl_3RkubbTV5QEkvMXcTiMW1A
 - Nutzerinformation zur Kernverarbeitung, deaktiviertem Responses-State, 24-h-Aufbewahrung und der Browsergrenze ergänzt. Keine zusätzliche Gesprächs- oder Audiospeicherung, bisherige freiwillige Diagnosebedingungen und Widerruf unverändert. Physische Bereinigung bei geschlossenem Browser oder inaktivem Konto erst beim nächsten Zugriff; ignorierte historische ownerlose Daten werden nicht zum aktuellen Konto migriert. Bei Speicherausfall unbenutzbare abgelaufene Aufnahme und erneuter Bereinigungsversuch.
 
 Die sieben Referenzen und Qualitätsgrenzen sind vor dem Live-Test fixiert. Noch keine unabhängige Sprach-/Hörfreigabe oder tatsächliche Performance-Messung. Kein Production-Go.
+
+
+## 8. Finaler Release Candidate – tatsächlicher Deploymentnachweis (30.12.2026)
+
+[Finale geschützte Frankfurt-Preview öffnen](https://swahili-flashcards-26adjh5kg-chriscross-projects-79715c15.vercel.app/translator) · [Import](https://swahili-flashcards-26adjh5kg-chriscross-projects-79715c15.vercel.app/import).
+
+| Prüfung | Tatsächliches Ergebnis |
+| --- | --- |
+| Code | `4b4afe7ed593d26a722d3b8e38285d34dd50c4ce` auf ap-02/translator-reliability-ux (Git-Metadaten REST verifiziert), vollständiger Stand inklusive c336785 |
+| Deployment | `dpl_5KL6NwX6WtkWHDpMwkjFsiza7qde`, CLI READY, Preview-Target. Vercel REST meldet nicht-produktives target=null, regions=[fra1]. |
+| Upload | Temporärer sauberer Checkout des exakten Commits, Dry-Run 794 Uploadpfade aus 795 versionierten Dateien (.gitignore ausgeschlossen), null zusätzliche Dateien. Cloud-Build 66/66 Seiten, TypeScript bestanden. Buildmaschine iad1, tatsächliche Funktionen fra1. |
+| Regionen | Vercel Lambda deployedTo=[fra1] für Translator, Import, Translate/Speech, Live-V2-Session, Import-Preview/Commit. Authentifizierte SSR-Aufrufe Translator und Import HTTP 200, x-vercel-id mit Edge cpt1 und Funktion fra1. |
+| Schutz | Anonym HTTP 302 zu Vercel SSO; Projekt ssoProtection=all_except_custom_domains unverändert. Anzahl/Metadaten des vorhandenen Automation-Bypasses unverändert (1). Keine neue Zugriffsausnahme. |
+| Supabase | CLI: Production eu-west-1, isoliertes swahili-flashcards-q7b eu-central-1, beide ACTIVE_HEALTHY. Preview-URL exakt Testprojekt, Server/Client identisch und vom Production-Projekt verschieden. Anmeldung des existierenden synthetischen Testkontos und authentifizierte Seiten erfolgreich. Keine Datensätze geschrieben. |
+| Provider | Branchprofil gpt-transcribe-dual-speaker, GPT-5.6 Terra im exakten Code; Azure DE/SW und Germany West Central, Katja/Daudi, Cacheprofilsignaturen für beide Stimmen bestätigt. DualSpeaker=true, directedRealtime=false. Realtime-/WebKit-Realtime-/interne QA-/Remote-Diagnoseflags explizit false in Build und Runtime. Preview-AUTO experimentell sichtbar. Keine tatsächliche Inferenz, keine Aussage zur persönlichen Sprachqualität. |
+| Datenschutz im ausgelieferten Code | Translator-Route-Clientchunk HTTP 200, 320.083 Bytes, enthält 24-Stunden- und Responses-Speicherinformation. Exakter Commit enthält store:false und Pending-Audio-TTL. Lokale isolierte Client-Sentinel-Prüfung in Abschnitt 7. |
+| Production und Git | Production-Alias vor/nach `dpl_3RkubbTV5QEkvMXcTiMW1AxSdp6R`, READY. Production-Selektor vor/nach nicht gelistet. Lokaler/Origin-/Remote-main `eeece0ca90c1deaa5339f2094546950b6774813d`, Remote-Feature `6c9cc11d3e7c928a98be12b6b4b001bf6eb0a252` unverändert. Kein Push, Merge oder Production-Deployment. |
+
+**Abschluss:** Datenschutztechnik und Production-Aktivierungscode GRÜN im genannten technischen Scope. Der tatsächliche Production-Preflight ist noch GELB. ROT bleiben die unabhängige Bedeutungsqualität und rechtlich/organisatorische Datenschutzfreigabe inklusive tatsächlicher Provider-Accountbedingungen. Kein kostenpflichtiger oder anderer KI-Provideraufruf. Keine Tarif-/Vertragsänderungen. Keine neuen Modellbenchmarks. [Datenschutz-Entscheidungsblatt](AP-02-RC-DATENSCHUTZ.md) · [Sieben bestätigungsbedürftige Referenzen und Bewertungsplan](AP-02-RC-ABNAHMEDREHBUCH.md).
