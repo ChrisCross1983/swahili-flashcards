@@ -184,6 +184,12 @@ export async function runTranslatorLocal({
         TRANSLATOR_TTS_PROVIDER_DE: "azure",
         TRANSLATOR_TTS_PROVIDER_SW: "azure",
       } : {}),
+      ...(sourceEnv.TRANSLATOR_LOCAL_QA_AUDIO_COMPARISON === "1" ? {
+        AUDIO_COMPARISON_ENABLED: "true",
+        AUDIO_COMPARISON_TEST_SUPABASE_URL: api,
+        AUDIO_COMPARISON_TEST_EMAIL: account.email,
+        TRANSLATOR_AZURE_PREVIEW_AUDIO_FORMAT: sourceEnv.TRANSLATOR_LOCAL_QA_AUDIO_FORMAT,
+      } : {}),
       NEXT_PUBLIC_TRANSLATOR_REMOTE_DIAGNOSTICS_ENABLED: "false",
     };
     signal.throwIfAborted();
@@ -210,6 +216,7 @@ export async function runTranslatorLocal({
       cwd: appDir, timeout: 600_000, signal, gracefulSignal: "SIGINT",
       env: {
         ...env,
+        PLAYWRIGHT_TRANSLATOR_AUDIO_COMPARISON: sourceEnv.TRANSLATOR_LOCAL_QA_AUDIO_COMPARISON ?? "0",
         PLAYWRIGHT_TRANSLATOR_WEBKIT: "1",
         PLAYWRIGHT_TRANSLATOR_DUAL_SPEAKER: dualSpeaker ? "1" : "0",
         PLAYWRIGHT_TRANSLATOR_DIRECTED_REALTIME: directedRealtime ? "1" : "0",

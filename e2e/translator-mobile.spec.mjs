@@ -1089,3 +1089,64 @@ test("isolates pending audio and prior incident exports across account switches 
   expect(speechRequests).toHaveLength(0);
   await authTab.close();
 });
+
+test("audio comparison persists four mock requests and replays from cache", async ({ page }, testInfo) => {
+  test.skip(process.env.PLAYWRIGHT_TRANSLATOR_AUDIO_COMPARISON !== "1");
+  await page.goto("/internal/audio-comparison");
+  await expect(page).toHaveURL(/\/login/);
+  await login(page);
+  const requests = [];
+  await page.route("**/api/translator/**", async route => {
+    const request = route.request();
+    if (!request.url().endsWith("/speech") || request.method() !== "POST") return route.abort();
+    const body = request.postDataJSON();
+    requests.push(body);
+    const format = mp3Fixture ? "audio-24khz-48kbitrate-mono-mp3" : "raw-24khz-16bit-mono-pcm";
+    expect(body.speed).toBe(0.9);
+    expect(body.speechProfile).toMatch(mp3Fixture ? /^azure-mp3:/ : /^[a-f0-9]{64}$/);
+    // Local Preview defaults to Conrad in slot alloy; the page must choose Katja's alternate.
+    expect(body.voice).toBe(body.language === "de" ? "marin" : "alloy");
+    await route.fulfill({ contentType: mp3Fixture ? "audio/mpeg" : "audio/wav",
+      body: mp3Fixture ?? wav(Buffer.alloc(48000)),
+      headers: { "X-Translator-Speech-Timing": JSON.stringify({
+        ttsProvider: "azure", ttsFormat: format, ttsVoice: body.language === "de" ? "de-DE-KatjaNeural" : "sw-TZ-DaudiNeural",
+        ttsSpeed: 0.9, ttsServerResponseReadyMs: 50, ttsGenerationMs: 45,
+      }) } });
+  });
+  await page.goto("/internal/audio-comparison");
+  await expect(page.getByTestId("active-audio-format")).toContainText(mp3Fixture ? "MP3" : "WAV");
+  expect(requests).toHaveLength(0);
+  for (const id of ["1", "2", "3", "4"]) {
+    const card = page.getByTestId("audio-case-" + id);
+    await card.getByRole("button", { name: "Audio laden" }).click();
+    await expect(card.getByRole("button", { name: "Abspielen", exact: true })).toBeVisible();
+    await expect(card.getByRole("button", { name: "Audio laden" })).toBeDisabled();
+  }
+  expect(requests).toHaveLength(4);
+  const first = page.getByTestId("audio-case-1");
+  await first.getByRole("button", { name: "Abspielen", exact: true }).click();
+  await expect(first.getByText("Wiedergaben beendet: 1")).toBeVisible();
+  await first.getByRole("button", { name: "Erneut abspielen (Cache)" }).click();
+  await expect(first.getByText("Wiedergaben beendet: 2")).toBeVisible();
+  await first.getByLabel("Aussprache").selectOption("5");
+  await first.getByLabel("Verständlichkeit").selectOption("4");
+  await first.getByLabel("Kompressionsartefakte / Notizen").fill("Synthetischer Test");
+  await page.reload();
+  await expect(first.getByRole("button", { name: "Audio laden" })).toBeDisabled();
+  await expect(first.getByLabel("Aussprache")).toHaveValue("5");
+  await expect(first.getByLabel("Verständlichkeit")).toHaveValue("4");
+  await expect(first.getByLabel("Kompressionsartefakte / Notizen")).toHaveValue("Synthetischer Test");
+  await first.getByRole("button", { name: "Erneut abspielen (Cache)" }).click();
+  await expect(first.getByText("Wiedergaben beendet: 3")).toBeVisible();
+  expect(requests).toHaveLength(4);
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Messreport als JSON exportieren" }).click();
+  const report = JSON.parse(await readFile(await (await download).path(), "utf8"));
+  expect(report.results).toHaveLength(4);
+  expect(report.results[0]).toMatchObject({ pronunciation: 5, intelligibility: 4, artifacts: "Synthetischer Test",
+    bytes: expect.any(Number), mime: mp3Fixture ? "audio/mpeg" : "audio/wav",
+    playbacks: [expect.objectContaining({ replay: false, endMs: expect.any(Number) }),
+      expect.objectContaining({ replay: true, endMs: expect.any(Number) }), expect.objectContaining({ replay: true, endMs: expect.any(Number) })] });
+  expect(report.results[0]).not.toHaveProperty("audio");
+  await testInfo.attach("synthetic-report", { body: JSON.stringify(report), contentType: "application/json" });
+});
