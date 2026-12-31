@@ -198,6 +198,16 @@ describe("translator state machine", () => {
     expect(complete.entries).toEqual([swToDeEntry]);
   });
 
+  it("commits a reviewed conflict without entering audio preparation when autoplay is enabled", () => {
+    const processing = { ...initialTranslatorState, autoPlay: true, status: "processing" as const };
+    const complete = translatorReducer(processing, {
+      type: "PROCESSING_SUCCEEDED", entry: swToDeEntry, shouldAutoplay: false,
+    });
+    expect(complete).toMatchObject({
+      status: "idle", activePlaybackEntryId: null, autoPlay: true, entries: [swToDeEntry],
+    });
+  });
+
   it("stores visible text and prepares autoplay before entering playing", () => {
     const autoPlay = translatorReducer(initialTranslatorState, {
       type: "TOGGLE_AUTO_PLAY",

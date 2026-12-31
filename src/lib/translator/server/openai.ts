@@ -1,3 +1,4 @@
+import { clockFacts, extractClockTimes } from "@/lib/translator/timeIntegrity";
 import { classicReleaseEnabled } from "../releaseProfile";
 import { speechRouteProfile } from "./speechProvider";
 import { reportedTranscriptionModel } from "../transcriptionProvenance";
@@ -523,7 +524,8 @@ export function createOpenAITranslatorGateway(
         options.signal?.throwIfAborted();
         options.onPromptPreparationStarted?.();
         const baseline = buildInterpreterPrompt(direction);
-        const instructions = options.benchmark?.instructions(baseline) ?? baseline;
+        const instructions = options.benchmark?.instructions(baseline) ??
+          (baseline + clockFacts(extractClockTimes(text, direction.sourceLanguage)));
         options.onPromptPreparationCompleted?.();
         const params = {
           model: TRANSLATION_MODEL,
@@ -576,7 +578,8 @@ export function createOpenAITranslatorGateway(
         options.signal?.throwIfAborted();
         options.onPromptPreparationStarted?.();
         const baseline = buildInterpreterPrompt(direction, true);
-        const instructions = options.benchmark?.instructions(baseline) ?? baseline;
+        const instructions = options.benchmark?.instructions(baseline) ??
+          (baseline + clockFacts(extractClockTimes(text, direction.sourceLanguage)));
         options.onPromptPreparationCompleted?.();
         options.onSchemaPreparationStarted?.();
         const params = {

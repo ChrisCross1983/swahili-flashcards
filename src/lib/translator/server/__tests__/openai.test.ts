@@ -112,7 +112,10 @@ describe("OpenAI translator diagnostics", () => {
     expect(second.input).toBe(product.input);
     expect(second).not.toHaveProperty("previous_response_id");
     expect(second).not.toHaveProperty("conversation");
-    expect(second.instructions).toBe(product.instructions + "\nBenchmark marker");
+    expect(second.instructions).toContain("Benchmark marker");
+    expect(second.instructions).not.toContain("Local clock analysis");
+    expect(product.instructions).toContain('["11:00"]');
+    expect(product.instructions).not.toContain("Benchmark marker");
     expect(second.model).toBe(product.model);
     expect(second.store).toBe(false);
     expect(product.store).toBe(false);

@@ -277,6 +277,7 @@ type PerformanceMetric = (typeof PERFORMANCE_METRICS)[number];
 export type ClassicTranslatorReportTurn = {
   providerDetectedLanguages?: string[];
   autoLanguageDecision?: TranslationDiagnostics["autoLanguageDecision"];
+  timeIntegrityStatus?: TranslationDiagnostics["timeIntegrityStatus"];
   languageMismatchResolution?: "alternative" | "keep";
   languageMismatchCorrectionMs?: number;
   pendingAudioRetry?: boolean;
@@ -1157,6 +1158,7 @@ function turnFromValues(input: {
     ...(d.pendingAudioRetry !== undefined ? { pendingAudioRetry: d.pendingAudioRetry } : {}),
     ...(d.providerDetectedLanguages !== undefined ? { providerDetectedLanguages: d.providerDetectedLanguages } : {}),
     ...(d.autoLanguageDecision ? { autoLanguageDecision: d.autoLanguageDecision } : {}),
+    ...(d.timeIntegrityStatus ? { timeIntegrityStatus: d.timeIntegrityStatus } : {}),
     sourceLanguage: input.sourceLanguage,
     targetLanguage: input.targetLanguage,
     originalText: text,

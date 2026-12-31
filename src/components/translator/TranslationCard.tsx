@@ -95,6 +95,9 @@ export default function TranslationCard({
       {entry.diagnostics?.autoLanguageDecision && entry.diagnostics.autoLanguageDecision !== "accepted" ? (
         <p className="status-note status-warning mt-2" role="status">AUTO-Richtung manuell bestätigt. Bitte prüfe den übersetzten Text vor der Wiedergabe.</p>
       ) : null}
+      {entry.diagnostics?.timeIntegrityStatus === "unresolved_conflict" ? (
+        <p className="status-note status-warning mt-2" role="status">Uhrzeitabweichung manuell übernommen. Bitte prüfe die Uhrzeit vor der Wiedergabe.</p>
+      ) : null}
       {entry.diagnostics?.transcriptionGuardStatus === "suspect" ? (
         <p className="status-note status-warning mt-2" role="status">
           Das Transkript kann unvollständig oder fehlerhaft sein. Bitte prüfe den erkannten Text.

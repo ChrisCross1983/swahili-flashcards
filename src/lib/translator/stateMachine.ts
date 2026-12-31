@@ -61,6 +61,7 @@ export type TranslatorEvent =
   | { type: "RETRY_PENDING_AUDIO" }
   | {
       type: "PROCESSING_SUCCEEDED";
+      shouldAutoplay?: boolean;
       entry: TranslationEntry;
       healthStatus?: TranslatorHealthStatus;
       notice?: string | null;
@@ -162,17 +163,20 @@ export function translatorReducer(
         failureCategory: null,
       };
 
-    case "PROCESSING_SUCCEEDED":
+    case "PROCESSING_SUCCEEDED": {
       if (state.status !== "processing") return state;
+      const shouldAutoplay = event.shouldAutoplay ?? state.autoPlay;
       return {
         ...state,
-        status: state.autoPlay ? "preparing" : "idle",
+        status: shouldAutoplay ? "preparing" : "idle",
         entries: [event.entry, ...state.entries],
-        activePlaybackEntryId: state.autoPlay ? event.entry.id : null,
+        activePlaybackEntryId: shouldAutoplay ? event.entry.id : null,
         errorMessage: event.notice ?? null,
         failureCategory: event.noticeCategory ?? null,
         healthStatus: event.healthStatus ?? "healthy",
       };
+
+    }
 
     case "PROCESSING_FAILED":
       if (state.status !== "processing") return state;

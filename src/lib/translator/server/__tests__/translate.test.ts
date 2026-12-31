@@ -49,6 +49,26 @@ describe("translator server pipeline", () => {
     vi.unstubAllEnvs();
   });
 
+  it("retains the source and detects a wrong traditional clock in the normal upload pipeline", async () => {
+    const gateway = createGateway();
+    vi.mocked(gateway.transcribe).mockResolvedValue({
+      text: "Wir treffen uns um Viertel vor sieben.", detectedLanguage: "de",
+      model: "gpt-transcribe", fallbackUsed: false,
+    });
+    vi.mocked(gateway.translate).mockResolvedValue("Tunakutana saa kumi na mbili kasoro robo.");
+    const result = await translateRecordedAudio({
+      ...input, direction: { sourceLanguage: "de", targetLanguage: "sw" },
+    }, gateway);
+    expect(result).toMatchObject({
+      originalText: "Wir treffen uns um Viertel vor sieben.",
+      translatedText: "Tunakutana saa kumi na mbili kasoro robo.",
+      diagnostics: { timeIntegrityStatus: "unresolved_conflict" },
+    });
+    expect(gateway.transcribe).toHaveBeenCalledOnce();
+    expect(gateway.translate).toHaveBeenCalledOnce();
+    expect(gateway.translateWithSummary).not.toHaveBeenCalled();
+  });
+
   it("blocks an exact 205-fold realtime transcript before translation", async () => {
     const gateway = createGateway();
     await expect(translateAuthoritativeText({

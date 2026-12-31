@@ -228,6 +228,13 @@ async function mockTranslatorApis(page, { failTranslation = false, delaySecondTr
       response.diagnostics.transcriptionModel = "gpt-transcribe";
       response.diagnostics.transcriptionGuardStatus = "clear";
       response.diagnostics.providerDetectedLanguages = [response.sourceLanguage];
+      if (autoScenario === "time-conflict") {
+        Object.assign(response, { originalText: "Wir treffen uns um Viertel vor sieben. Bitte bring mir Wasser.",
+          translatedText: "Tunakutana saa kumi na mbili kasoro robo. Tafadhali niletee maji.",
+          sourceLanguage: "de", targetLanguage: "sw" });
+        response.diagnostics.providerDetectedLanguages = ["de"];
+        response.diagnostics.timeIntegrityStatus = "unresolved_conflict";
+      }
       if (autoScenario === "provider-conflict") {
         Object.assign(response, {originalText:"Nipe ndizi nne na maembe mawili tafadhali.",
           translatedText:"Gib mir bitte vier Bananen und zwei Mangos.",sourceLanguage:"sw",targetLanguage:"de"});
@@ -833,14 +840,28 @@ test("AUTO recording result exposes entry-bound play pause and stop", async ({
     expect(translationRequests).toHaveLength(previousRequests + 6);
     expect(speechRequests).toHaveLength(previousSpeech);
 
+    setAutoScenario("time-conflict");
+    await recordAndTranslate(page);
+    await expect(page.getByText("Uhrzeit prüfen")).toBeVisible();
+    await expect(page.getByText("Wir treffen uns um Viertel vor sieben. Bitte bring mir Wasser.")).toBeVisible();
+    await expect(page.getByText("Tunakutana saa kumi na mbili kasoro robo. Tafadhali niletee maji.")).toBeVisible();
+    expect(speechRequests).toHaveLength(previousSpeech);
+    await page.getByRole("button", { name: "Geprüfte Übersetzung übernehmen" }).click();
+    await expect(entry).toHaveCount(previousEntries + 5);
+    expect(speechRequests).toHaveLength(previousSpeech);
+    expect(translationRequests).toHaveLength(previousRequests + 7);
+    await expect(entry.first().getByRole("button", { name: "Abspielen" })).toBeEnabled();
+    await expect(entry.first()).toContainText("Uhrzeitabweichung manuell übernommen.");
+    expect(speechRequests).toHaveLength(previousSpeech);
+
     setAutoScenario("suspect");
     await recordAndTranslate(page);
     await expect(page.getByText("Transkript prüfen")).toBeVisible();
     await expect(page.getByRole("button",{name:/Deutsch → Kiswahili bestätigen|Kiswahili → Deutsch bestätigen/})).toHaveCount(0);
     await page.getByRole("button",{name:"Abbrechen (Aufnahme behalten)"}).click();
     await expect(page.getByText("Transkript prüfen")).toHaveCount(0);
-    await expect(entry).toHaveCount(previousEntries + 4);
-    expect(translationRequests).toHaveLength(previousRequests + 7);
+    await expect(entry).toHaveCount(previousEntries + 5);
+    expect(translationRequests).toHaveLength(previousRequests + 8);
     expect(speechRequests).toHaveLength(previousSpeech);
     await expect.poll(async()=> (await readPendingAudioRows(page)).some(row=>row.status === "failed")).toBe(true);
   }

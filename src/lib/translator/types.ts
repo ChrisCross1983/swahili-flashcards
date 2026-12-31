@@ -33,6 +33,7 @@ export type TtsPlaybackOutcome =
   | "failed";
 
 export type TranslationDiagnostics = {
+  timeIntegrityStatus?: import("./timeIntegrity").TimeIntegrityStatus;
   transcriptionModel: string;
   translationModel: string;
   transcriptionMs: number;

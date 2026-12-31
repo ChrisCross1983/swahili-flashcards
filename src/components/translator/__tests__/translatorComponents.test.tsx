@@ -76,15 +76,15 @@ describe("translator components", () => {
       "utf8",
     );
 
-    expect(source).toContain("const shouldAutoplay = state.autoPlay && !autoReview");
+    expect(source).toContain("const shouldAutoplay = allowAutomaticSpeech(state.autoPlay, Boolean(autoReview), result.diagnostics.timeIntegrityStatus)");
     expect(source).toContain("if (shouldAutoplay) void handlePlayback(entry, true)");
     expect(source).toContain("aria-checked={state.autoPlay}");
     expect(source).toContain('state.autoPlay ? "AN" : "AUS"');
     expect(source).toContain("await playTranslation(");
     expect(source).toContain("speechSpeed,\n        automatic,");
     expect(source).toContain("getTranslatorSpeechFailure(error, automatic, speechReady)");
-    expect(source).toContain('ttsGenerationOutcome: shouldAutoplay ? "request_started" : autoReview ? "not_requested" : "disabled"');
-    expect(source).toContain('ttsSkipReason: shouldAutoplay ? null : autoReview ? "auto_language_review" : "autoplay_disabled"');
+    expect(source).toContain('ttsGenerationOutcome: shouldAutoplay ? "request_started" : autoReview || timeReview ? "not_requested" : "disabled"');
+    expect(source).toContain('ttsSkipReason: shouldAutoplay ? null : timeReview ? "time_integrity_review" : autoReview ? "auto_language_review" : "autoplay_disabled"');
     expect(source).toContain("claimAutoplay(entry.id)");
     expect(source).toContain("claimFailureEvent(attemptId)");
     expect(source).toContain("useSpeechPreferences(initialFeedbackOwnerId, !!speechProfiles, dualSpeaker ? 0.9 : 1)");

@@ -221,6 +221,7 @@ export async function runTranslatorLocal({
         PLAYWRIGHT_TRANSLATOR_DUAL_SPEAKER: dualSpeaker ? "1" : "0",
         PLAYWRIGHT_TRANSLATOR_DIRECTED_REALTIME: directedRealtime ? "1" : "0",
         PLAYWRIGHT_TRANSLATOR_AZURE_PREVIEW: azurePreview ? "1" : "0",
+        PLAYWRIGHT_TRANSLATOR_MP3: azurePreview ? "1" : "0",
         PLAYWRIGHT_BASE_URL: appUrl,
         PLAYWRIGHT_SKIP_WEBSERVER: "1",
         PLAYWRIGHT_TEST_EMAIL: account.email,
