@@ -1090,8 +1090,7 @@ test("isolates pending audio and prior incident exports across account switches 
   await authTab.close();
 });
 
-test("audio comparison persists four mock requests and replays from cache", async ({ page }, testInfo) => {
-  test.skip(process.env.PLAYWRIGHT_TRANSLATOR_AUDIO_COMPARISON !== "1");
+if (process.env.PLAYWRIGHT_TRANSLATOR_AUDIO_COMPARISON === "1") test("audio comparison persists four mock requests and replays from cache", async ({ page }, testInfo) => {
   await page.goto("/internal/audio-comparison");
   await expect(page).toHaveURL(/\/login/);
   await login(page);

@@ -218,3 +218,7 @@ Die sieben Referenzen und Qualitätsgrenzen sind vor dem Live-Test fixiert. Noch
 | Performance | ROT, praktischer A/B-Nachweis ausstehend |
 | Datenschutz | ROT, organisatorische Freigabe ausstehend |
 | Production | GELB, Preflight und separate Freigabe offen |
+
+### Q9a.2 – Simplified Audio Acceptance (31.12.2026)
+
+Safari-Kurzbefehl durch geschützte responsive Preview-Testseite ersetzt. Vier feste Fälle, direkte Azure-TTS-Anfrage pro Fall, IDB-Reservierung und gespeicherte Audio-Bytes, Replay/Bewertung/JSON. Beide Frankfurt-Previews READY auf d4497d9, 302 anonym/200 isoliert authentifiziert, Chromium/WebKit je Audioformat 2/2 mit Mocks. Keine Live-Provideranfrage. Praktische Abnahme auf iPhone bleibt offen. [Q9a.2 Bericht und Links](AP-02-Q9a.2-SIMPLIFIED-AUDIO-ACCEPTANCE.md).

@@ -7,3 +7,12 @@ Zugang nur per explizitem Runtime-Flag, Vercel Preview, exakt zur isolierten Tes
 Technische Prüfung mit lokaler isolierter Supabase/Next-Umgebung und gemockten Speech-Antworten: WAV und MP3 je zwei bestehende Browserprojekte (Chromium, WebKit) bestanden. Vier Anfragen pro Browser, keine Anfrage beim Laden, Replay und Neuladen, Bewertungen und JSON-Export getestet. Runner BLOCKED wegen jeweils zehn absichtlich ausgefilterten anderen Fällen. Kein Live-Providerrequest. ESLint gezielt bestanden. Die bestehende Preview-Konfiguration zeigt Katja/Conrad und Daudi/Rehema, Azure Germany West Central, getrenntes Supabase-Testprojekt; Secretwerte maskiert, kein erneuter unabhängiger Tarifnachweis. Die F0-Freigabe für die acht vorgesehenen Synthesen durch Christian bleibt gültig.
 
 Praxis: beide Seiten in Safari öffnen, anmelden, Fall 1 WAV→MP3, Fall 2 MP3→WAV, Fall 3 WAV→MP3, Fall 4 MP3→WAV. Je Fall Audio laden, abspielen, erneut abspielen (Cache), bewerten und Artefakte notieren. Je Seite JSON exportieren. Bei Fehler oder unterbrochenem Fall keine weitere Synthese; Report sichern. Keine Live-Messung oder neue Qualitätsfreigabe in diesem Paket. Q9a.1-Semantikblocker, Datenschutz und Performance-Gates bleiben offen.
+
+## Geschützte Testseiten (31.12.2026)
+
+| Format | Link | Deployment |
+|---|---|---|
+| WAV | [Audiovergleich WAV](https://swahili-flashcards-27e4fjpuq-chriscross-projects-79715c15.vercel.app/internal/audio-comparison) | dpl_7BFpvJxVtp6Y9JJh1haQTkeaNEnY |
+| MP3 48 kbit/s | [Audiovergleich MP3](https://swahili-flashcards-isy9kb6ml-chriscross-projects-79715c15.vercel.app/internal/audio-comparison) | dpl_9DepBL4Mc7vtDK6LS8FPqajZx7ei |
+
+Beide READY, gleicher Git-Commit d4497d9b250f43af9d58431817f588c48d266ca2, Branch ap-02/translator-reliability-ux gepusht. Vercel CLI ausdrücklich via /opt/homebrew/opt/node@22/bin/node. Tatsächliche Lambda-Region fra1 für Testseite und Speech-API. Anonyme Seitenaufrufe 302, authentifiziertes vorhandenes Q7B-Konto beide HTTP 200, Response cpt1::fra1. Beide zeigen vier Fälle, passende Formatanzeige und beide ausgehandelten Slots alloy. Preview-Konfigurationsprüfung bestätigt alloy = Katja/Daudi, Serverroute prüft die Stimmen nochmals. Production dpl_3RkubbTV5QEkvMXcTiMW1AxSdp6R READY auf eeeece0c. Keine Provider-Synthese beim Deployment oder Read-only-Smoke. Beide Browserformate mocktechnisch je 2/2, kein vollständiger Browserlauf. Die bedingte Testregistrierung hält die alte Default-Suite unverändert. Praktische iPhone-Abnahme bleibt offen.

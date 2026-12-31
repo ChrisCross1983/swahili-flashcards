@@ -214,3 +214,7 @@ Nach einem späteren Commit lässt sich AP-02.1 mit `git revert <AP-02.1-Commit>
 ### Q9a.1 – Controlled Preview & Quality Benchmark
 
 12/12 Terra-Textanfragen ausgeführt, keine Retries, 5.456 Input/416 Output, geschätzt 0,015904 USD. S01 kritischer Zeitfehler 6:45→5:45, S06 pragmatischer Vorbehalt, zweite menschliche Sprachfreigabe offen. WAV/MP3 geschützte Previews aus 261c82c READY in fra1, 302 anonym und 200 authentifiziert isoliert; Production bleibt auf eeece0c. Nächster Schritt iPhone-A/B mit acht genehmigten Azure-F0-Synthesen und unabhängiger Hörbewertung. Q9b prüft deterministische Absicherung eindeutig erkannter Zeitangaben in beiden Richtungen (keine Implementierung). [Abschlussbericht](AP-02-Q9a.1-CONTROLLED-PREVIEW-QUALITY-BENCHMARK.md).
+
+### Q9a.2 – Simplified Audio Acceptance (31.12.2026)
+
+Safari-Kurzbefehl durch geschützte responsive Preview-Testseite ersetzt. Vier feste Fälle, direkte Azure-TTS-Anfrage pro Fall, IDB-Reservierung und gespeicherte Audio-Bytes, Replay/Bewertung/JSON. Beide Frankfurt-Previews READY auf d4497d9, 302 anonym/200 isoliert authentifiziert, Chromium/WebKit je Audioformat 2/2 mit Mocks. Keine Live-Provideranfrage. Praktische Abnahme auf iPhone bleibt offen. [Q9a.2 Bericht und Links](AP-02-Q9a.2-SIMPLIFIED-AUDIO-ACCEPTANCE.md).
