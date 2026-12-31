@@ -236,3 +236,19 @@ Christian lieferte Ray-Auswertung der praktischen iPhone-Abnahme; Originalreport
 | Semantik | ROT, S01 |
 | Datenschutzfreigabe | ROT organisatorisch |
 | Production-Aktivierung | GELB, separate Freigabe und Preflight |
+
+### Q9b – Semantic Integrity & Deterministic Time Integrity (31.12.2026)
+
+Anwendungscode 1311f27 lokal auf dem Feature-Branch. Schlanke Zeitintegritätsprüfung in beide Sprachrichtungen mit erkannten Quellspannen, normalisierten Kandidatenwerten, lokalen Fakten für die bestehende Terra-Anfrage und unabhängiger Zielprüfung. Mehrdeutige Tageshälften bleiben offen. Automatische spanweise Korrektur auf zweifelsfrei isolierte Einzelzeiten begrenzt. Historischer S01-Konflikt erkannt, S06 zur Tageszeitprüfung markiert. Konflikte nutzen vorhandene Review- und Recovery-Interaktion, automatische Synthese/Wiedergabe gesperrt. Zustandsautomat berücksichtigt die tatsächliche Autoplay-Entscheidung. 66 Translator-Testdateien, 722/722 Tests, lokale Chromium-/WebKit-QA mit MP3-Mocks 12/12, isoliertes TypeScript und Production-Build (66/66, synthetische Konfiguration), gezieltes ESLint bestanden. Lokaler Offline-Median 0,030 ms, P90 0,053 ms. Null Provider-Aufrufe, keine zusätzliche reguläre Anfragerunde, variable zusätzliche Input-Tokens nur für erkannte Zeiten. Sprachliche Tageszeitgrenzen und neue Referenzen unabhängig prüfen. Mango 800/400 bleibt offen. Nächster Schritt Q9c mit acht integrierten DE/SW-Turns in einer geschützten Classic-MP3-Preview. Keine neue isolierte Audioformat-Abnahme. [Q9b-Abschlussbericht und Q9c-Drehbuch](AP-02-Q9b-SEMANTIC-INTEGRITY.md).
+
+| Bereich | Q9b Status |
+|---|---|
+| Zeitintegrität – technische Regeln, Tests und Konfliktbehandlung | GRÜN lokal im unterstützten Regelumfang |
+| Semantik / Live-Modellqualität | ROT bis integrierter Q9c-Nachweis, S01 und S06 noch nicht praktisch bestätigt |
+| Historischer Mangopreis 800/400 | ROT, unabhängige Anhörung offen |
+| Integrierte End-to-End-Performance | ROT, Q9c Median/P90-Ziele noch nicht live geprüft |
+| MP3-Wiedergabe / unabhängige Hörqualität | GELB, historische Nutzerabnahme und lokale Mocks, integrierte Q9c-Bewertung offen |
+| Datenschutzfreigabe | ROT organisatorisch |
+| Production-Aktivierung | GELB, separate Freigabe und Preflight |
+
+Die Q9c-Preview wird erst mit dem integrierten Abnahmepaket bereitgestellt. Die Release-Gates bleiben bis zum erfolgreichen praktischen Nachweis offen.
