@@ -121,6 +121,24 @@ describe("TranslatorSpeechPlayer", () => {
     expect(requestSpeech).toHaveBeenCalledOnce();
   });
 
+  it("records decode errors and only regenerates on a manual next play", async () => {
+    const { player, audios, requestSpeech, revokeObjectUrl } = createHarness();
+    const first = player.play(entry, 0.9);
+    const rejected = expect(first).rejects.toMatchObject({ speechDiagnostics: { phase: "decode", mediaErrorCode: 3 } });
+    await waitForAudio(audios, 1);
+    Object.defineProperty(audios[0], "error", { value: { code: 3 } });
+    audios[0].onerror?.call(audios[0], new Event("error"));
+    await rejected;
+    expect(requestSpeech).toHaveBeenCalledOnce();
+    expect(player.hasCachedAudio(entry, 0.9)).toBe(false);
+    expect(revokeObjectUrl).toHaveBeenCalledOnce();
+    const second = player.play(entry, 0.9);
+    await waitForAudio(audios, 2);
+    finishAudio(audios[1]);
+    await second;
+    expect(requestSpeech).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps recently replayed audio rather than evicting it at the byte limit", async () => {
     const audio = new Blob([new Uint8Array(8 * 1024 * 1024)], {type:"audio/wav"});
     const {player, audios, requestSpeech} = createHarness([], true, async () => ({audio,diagnostics:{ttsModel:"azure-speech-standard-neural",ttsGenerationMs:400}}));
@@ -388,7 +406,7 @@ describe("TranslatorSpeechPlayer", () => {
     expect(getTranslatorSpeechFailure(new Error("player unavailable"), true, false))
       .toEqual({
         kind: "generation",
-        message: "Die Sprachausgabe konnte nicht erstellt werden.",
+        message: "Sprachausgabe fehlgeschlagen. Die Übersetzung bleibt erhalten. Tippe auf „Abspielen“, um es erneut zu versuchen.",
       });
   });
 

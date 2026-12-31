@@ -312,7 +312,7 @@ describe("Azure Speech preview routing", () => {
 
   it.each(["audio-24khz-48kbitrate-mono-mp3", "audio-24khz-96kbitrate-mono-mp3"])("delivers %s bytes directly with a distinct cache profile", async (format) => {
     const { speechRouteProfile } = await import("@/lib/translator/server/speechProvider");
-    const wavProfile = speechRouteProfile("sw").cacheProfile;
+    const wavProfile = speechRouteProfile("sw", { ...process.env, TRANSLATOR_AZURE_PREVIEW_AUDIO_FORMAT: "raw-24khz-16bit-mono-pcm" }).cacheProfile;
     vi.stubEnv("TRANSLATOR_AZURE_PREVIEW_AUDIO_FORMAT", format);
     const mp3Profile = speechRouteProfile("sw").cacheProfile;
     expect(mp3Profile).not.toBe(wavProfile);
@@ -331,7 +331,7 @@ describe("Azure Speech preview routing", () => {
     vi.stubEnv("VERCEL_ENV", "production");
     vi.stubEnv("VERCEL", "1");
     vi.stubEnv("TRANSLATOR_CLASSIC_RELEASE_ENABLED", "true");
-    expect(speechRouteProfile("sw")).toMatchObject({ format: "raw-24khz-16bit-mono-pcm" });
+    expect(speechRouteProfile("sw")).toMatchObject({ format: "audio-24khz-48kbitrate-mono-mp3" });
   });
 
   it.each([
@@ -345,6 +345,11 @@ describe("Azure Speech preview routing", () => {
     } }));
     const response = await post({ text: "Habari", language: "sw", speechProfile: speechRouteProfile("sw").cacheProfile });
     expect(response.status).toBe(502);
+    expect(JSON.parse(response.headers.get("X-Translator-Speech-Timing")!)).toMatchObject({
+      ttsProviderFailurePhase: length === "10" ? "azure_incomplete" : "azure_mp3",
+      ttsProviderReceivedBytes: bytes.length,
+      ttsProviderFailureElapsedMs: expect.any(Number),
+    });
     expect(upstream).toHaveBeenCalledOnce();
   });
 

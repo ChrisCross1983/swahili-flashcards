@@ -22,9 +22,10 @@ export function speechRouteProfile(language: TranslationLanguage, env = process.
     : previewVoices;
   const valid = !legacySpeech && provider === "azure" && voices.every((voice) => allowed.includes(voice)) &&
     (!release || (env.NEXT_PUBLIC_TRANSLATOR_TTS_MODE !== "legacy" && azureSpeechConfigured(env)));
-  const requestedFormat = env.TRANSLATOR_AZURE_PREVIEW_AUDIO_FORMAT;
-  const format = !release && requestedFormat === azureMp3Formats[0] ? azureMp3Formats[0]
-    : !release && requestedFormat === azureMp3Formats[1] ? azureMp3Formats[1] : azureFormat;
+  const requestedFormat = release ? env.TRANSLATOR_CLASSIC_AUDIO_FORMAT : env.TRANSLATOR_AZURE_PREVIEW_AUDIO_FORMAT;
+  // MP3 is the negotiated Classic default. WAV is an explicit operator rollback.
+  const format = requestedFormat === azureFormat ? azureFormat
+    : !release && requestedFormat === azureMp3Formats[1] ? azureMp3Formats[1] : azureMp3Formats[0];
   const cacheProfile = (format === azureFormat ? "" : "azure-mp3:") + createHash("sha256")
     .update(JSON.stringify([azureModel, azureRegion, format, "ssml-v1", language, voices]))
     .digest("hex");

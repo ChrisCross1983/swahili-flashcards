@@ -29,10 +29,19 @@ describe("explicit Classic production release", () => {
       const profile = speechRouteProfile(language, {
         ...production, TRANSLATOR_TTS_PROVIDER_DE: "openai", TRANSLATOR_TTS_PROVIDER_SW: "openai",
       });
-      expect(profile).toMatchObject({ provider: "azure", valid: true });
+      expect(profile).toMatchObject({ provider: "azure", valid: true, format: "audio-24khz-48kbitrate-mono-mp3" });
       if (profile.provider !== "azure") throw new Error("unexpected speech provider");
       expect(profile.getVoice("alloy")).toBe(language === "de" ? "de-DE-KatjaNeural" : "sw-TZ-DaudiNeural");
     }
+  });
+
+  it("uses a distinct WAV rollback profile only when explicitly selected", () => {
+    const mp3 = speechRouteProfile("de", production);
+    const wav = speechRouteProfile("de", { ...production, TRANSLATOR_CLASSIC_AUDIO_FORMAT: "raw-24khz-16bit-mono-pcm" });
+    expect(wav).toMatchObject({ provider: "azure", valid: true, format: "raw-24khz-16bit-mono-pcm" });
+    expect(wav.cacheProfile).not.toBe(mp3.cacheProfile);
+    expect(mp3.cacheProfile).toMatch(/^azure-mp3:/);
+    expect(speechRouteProfile("de", { ...production, TRANSLATOR_AZURE_PREVIEW_AUDIO_FORMAT: "raw-24khz-16bit-mono-pcm" }).cacheProfile).toBe(mp3.cacheProfile);
   });
 
   it.each([

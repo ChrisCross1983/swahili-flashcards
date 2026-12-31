@@ -50,6 +50,16 @@ describe("diagnostic export privacy", () => {
     expect(JSON.stringify(report)).not.toContain("private");
   });
 
+  it("exports failure timing and partial bytes without arbitrary content", () => {
+    const failure = { phase: "download", bytesReceived: 128, expectedBytes: 256, headersMs: 200,
+      providerReadyMs: 100, secret: "private-audio", text: "private-translation" };
+    const report = projectTranslatorDiagnosticReport({ turns: [{ turnId: "one", ttsFailureDiagnostics: failure }] });
+    expect(report.turns[0]).toMatchObject({ ttsFailureDiagnostics: {
+      phase: "download", bytesReceived: 128, expectedBytes: 256, headersMs: 200, providerReadyMs: 100,
+    } });
+    expect(JSON.stringify(report)).not.toContain("private-");
+  });
+
   it("adds text and upload hash only for selected evidence", () => {
     const json = JSON.stringify(projectTranslatorDiagnosticReport(raw, new Set(["allowed"])));
     expect(json).toContain("private-source");

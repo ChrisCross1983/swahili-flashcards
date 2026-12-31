@@ -199,7 +199,7 @@ export function failureFromHttp(input: {
 export function networkFailure(stage: "translation" | "tts"): TranslatorFailure {
   return {
     category: "NETWORK",
-    message: MESSAGES.NETWORK,
+    message: stage === "tts" ? "Die Verbindung zur Sprachausgabe wurde unterbrochen. Die Übersetzung bleibt erhalten." : MESSAGES.NETWORK,
     healthStatus: "offline",
     httpStatus: null,
     apiErrorCode: `${stage}_network_error`,

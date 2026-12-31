@@ -384,6 +384,7 @@ export type ClassicTranslatorReportTurn = {
   ttsRequested: boolean;
   ttsRequestReason: TranslationDiagnostics["ttsRequestReason"] | null;
   speechSynthesis: Pick<TranslationDiagnostics, "ttsProvider" | "ttsFormat" | "ttsProviderTimeToFirstByteMs" | "ttsRequestedModel" | "ttsVoice" | "ttsReportedModel" | "ttsAudioDurationMs" | "ttsUsage" | "ttsParts">;
+  ttsFailureDiagnostics?: TranslationDiagnostics["ttsFailureDiagnostics"];
   ttsGenerationOutcome: TranslationDiagnostics["ttsGenerationOutcome"] | null;
   ttsPlaybackOutcome: TranslationDiagnostics["ttsPlaybackOutcome"] | null;
   ttsOutcome: TranslationDiagnostics["ttsOutcome"] | null;
@@ -1271,6 +1272,7 @@ function turnFromValues(input: {
     ttsRequestReason: d.ttsRequestReason ?? null,
     speechSynthesis: { ttsProvider: d.ttsProvider, ...(d.ttsFormat ? { ttsFormat: d.ttsFormat } : {}), ttsProviderTimeToFirstByteMs: d.ttsProviderTimeToFirstByteMs, ttsRequestedModel: d.ttsRequestedModel, ttsVoice: d.ttsVoice, ttsReportedModel: d.ttsReportedModel,
       ttsAudioDurationMs: d.ttsAudioDurationMs, ttsUsage: d.ttsUsage, ttsParts: d.ttsParts },
+    ...(d.ttsFailureDiagnostics ? { ttsFailureDiagnostics: d.ttsFailureDiagnostics } : {}),
     ttsGenerationOutcome: d.ttsGenerationOutcome ?? null,
     ttsPlaybackOutcome: d.ttsPlaybackOutcome ?? null,
     ttsOutcome: d.ttsOutcome ?? d.ttsGenerationOutcome ?? null,

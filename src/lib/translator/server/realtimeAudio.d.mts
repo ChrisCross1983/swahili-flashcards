@@ -8,6 +8,9 @@ export interface ComparisonDiagnostics {
     closeCode?: number | null;
     handshakeStatus?: number | null;
     errorType?: string | null;
+    bytesReceived?: number;
+    firstAudioMs?: number;
+    elapsedMs?: number;
 }
 
 export class ComparisonError extends Error {

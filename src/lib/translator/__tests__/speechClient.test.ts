@@ -86,6 +86,37 @@ describe("translator speech client", () => {
     expect(result.diagnostics.ttsAudioDurationMs).toBeUndefined();
   });
 
+  it("retains provider and partial download evidence without retrying", async () => {
+    let reads = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (reads++ === 0) controller.enqueue(Uint8Array.of(255, 243, 100, 192));
+        else controller.error(new TypeError("connection lost"));
+      },
+    });
+    const fetcher = vi.fn(async () => new Response(stream, { headers: {
+      "Content-Type": "audio/mpeg", "Content-Length": "10",
+      "X-Translator-Speech-Timing": JSON.stringify({ ttsFormat: "audio-24khz-48kbitrate-mono-mp3", ttsProviderResponseReadyMs: 100 }),
+    } }));
+    await expect(requestTranslatorSpeech("Habari", "sw", 0.9, { fetcher, speechProfile: "azure-mp3:fixture" }))
+      .rejects.toMatchObject({ speechDiagnostics: { phase: "download", bytesReceived: 4, expectedBytes: 10,
+        providerReadyMs: 100, firstByteMs: expect.any(Number), downloadMs: expect.any(Number) } });
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
+  it("distinguishes an incomplete body and unexpected format", async () => {
+    const fetcher = vi.fn(async () => new Response(Uint8Array.of(1, 2), { headers: {
+      "Content-Type": "audio/mpeg", "Content-Length": "10",
+    } }));
+    await expect(requestTranslatorSpeech("Habari", "sw", 0.9, { fetcher, speechProfile: "azure-mp3:fixture" }))
+      .rejects.toMatchObject({ speechDiagnostics: { phase: "incomplete", bytesReceived: 2, expectedBytes: 10 } });
+    expect(fetcher).toHaveBeenCalledOnce();
+    const wrongFormat = vi.fn(async () => new Response(Uint8Array.of(1, 2), { headers: { "Content-Type": "audio/wav" } }));
+    await expect(requestTranslatorSpeech("Habari", "sw", 0.9, { fetcher: wrongFormat, speechProfile: "azure-mp3:fixture" }))
+      .rejects.toMatchObject({ speechDiagnostics: { phase: "format", mime: "audio/wav" } });
+    expect(wrongFormat).toHaveBeenCalledOnce();
+  });
+
   it("preserves ordered stream bytes and content type in the playback blob", async () => {
     const chunks = [
       new Uint8Array([99, 1, 2, 99]).subarray(1, 3),
@@ -123,7 +154,7 @@ describe("translator speech client", () => {
     await request.catch((error) => {
       expect(getTranslatorSpeechFailure(error, true)).toEqual({
         kind: "generation",
-        message: "Die Sprachausgabe konnte nicht erstellt werden.",
+        message: "Sprachausgabe fehlgeschlagen. Die Übersetzung bleibt erhalten. Tippe auf „Abspielen“, um es erneut zu versuchen.",
       });
     });
   });
@@ -167,5 +198,6 @@ describe("translator speech client", () => {
     await expect(
       requestTranslatorSpeech("Hallo", "de", 1, { fetcher }),
     ).rejects.toBe(abortError);
+    expect(abortError).toMatchObject({ speechDiagnostics: { phase: "aborted", bytesReceived: 0, headersMs: expect.any(Number) } });
   });
 });

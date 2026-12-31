@@ -138,6 +138,11 @@ export function projectTranslatorDiagnosticReport(report: unknown, contentTurns?
             (code: unknown) => typeof code === "string" && /^[a-z]{2,3}$/.test(code),
           ).slice(0, 10),
         } : {}),
+        ...(turn.ttsFailureDiagnostics ? { ttsFailureDiagnostics: fields(turn.ttsFailureDiagnostics, [
+          "phase", "correlationId", "httpStatus", "apiErrorCode", "requestMs", "headersMs", "firstByteMs",
+          "downloadMs", "bytesReceived", "expectedBytes", "mime", "format", "providerReadyMs", "generationMs",
+          "serverReadyMs", "providerHttpStatus", "mediaErrorCode", "providerPhase", "providerBytesReceived", "providerFirstByteMs", "providerElapsedMs",
+        ]) } : {}),
         speechSynthesis: { ...speech(synthesis), ttsParts: list(synthesis.ttsParts).map(speech) },
         audioBlobAvailable: audio && turn.audioBlobAvailable === true,
         audioIncludedInDiagnosticBundle: audio && turn.audioIncludedInDiagnosticBundle === true,

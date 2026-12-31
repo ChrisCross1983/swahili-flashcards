@@ -11,13 +11,14 @@ export const azureMp3Formats = ["audio-24khz-48kbitrate-mono-mp3", "audio-24khz-
 export async function synthesizeAzureAudio({ key, ssml, signal, maxBytes = byteLimit, format = azureFormat }, fetcher = fetch) {
   if (format !== azureFormat && !azureMp3Formats.includes(format)) throw new Error("invalid_azure_format");
   const start = performance.now();
-  const response = await fetcher(synthUrl, {
+  let response;
+  try { response = await fetcher(synthUrl, {
     method: "POST", redirect: "error", signal, body: ssml,
     headers: {
       "Ocp-Apim-Subscription-Key": key, "Content-Type": "application/ssml+xml",
       "X-Microsoft-OutputFormat": format,
     },
-  });
+  }); } catch { throw new ComparisonError("local_or_transport_error", { phase: "azure_connect", elapsedMs: Math.round(performance.now() - start) }); }
   if (!response.ok) {
     await response.body?.cancel();
     throw new ComparisonError("local_or_transport_error", { phase: "azure_http", handshakeStatus: response.status });
@@ -41,7 +42,7 @@ export async function synthesizeAzureAudio({ key, ssml, signal, maxBytes = byteL
     }
     const declaredLength = response.headers.get("content-length");
     if (declaredLength !== null && Number(declaredLength) !== total) {
-      throw new ComparisonError("local_or_transport_error", { phase: "azure_audio_size" });
+      throw new ComparisonError("local_or_transport_error", { phase: "azure_incomplete" });
     }
     if (!total || (format === azureFormat && total % 2)) throw new ComparisonError("local_or_transport_error", { phase: "azure_pcm" });
     const providerResponseReadyMs = Math.round(performance.now() - start);
@@ -51,6 +52,12 @@ export async function synthesizeAzureAudio({ key, ssml, signal, maxBytes = byteL
       (audio.length >= 4 && audio[0] === 0xff && (audio[1] & 0xe0) === 0xe0)
     )) throw new ComparisonError("local_or_transport_error", { phase: "azure_mp3" });
     return { audio, firstAudioMs, providerResponseReadyMs, reportedModel: null, usage: null };
+  } catch (error) {
+    const phase = error instanceof ComparisonError ? error.diagnostics.phase : "azure_download";
+    throw new ComparisonError("local_or_transport_error", {
+      phase, bytesReceived: total, elapsedMs: Math.round(performance.now() - start),
+      ...(firstAudioMs === null ? {} : { firstAudioMs: Math.round(firstAudioMs) }),
+    });
   } finally {
     await reader.cancel().catch(() => {});
     reader.releaseLock();

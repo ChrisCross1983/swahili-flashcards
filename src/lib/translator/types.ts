@@ -249,6 +249,7 @@ export type TranslationDiagnostics = {
   ttsModel?: string;
   ttsProvider?: string;
   ttsFormat?: string;
+  ttsFailureDiagnostics?: import("./speechFailureDiagnostics").SpeechFailureDiagnostics;
   ttsProviderTimeToFirstByteMs?: number;
   ttsRequestedModel?: string;
   ttsVoice?: string;

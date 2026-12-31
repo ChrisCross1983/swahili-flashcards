@@ -1,5 +1,6 @@
 "use client";
 
+import { speechFailureDiagnostics } from "@/lib/translator/speechFailureDiagnostics";
 import { useSpeechPreferences } from "@/lib/translator/useSpeechPreferences";
 import {
   assessClassicAutoLanguage,
@@ -1780,6 +1781,10 @@ function OwnedTranslatorView({
       });
     } catch (error) {
       const isCurrentRun = playbackRunIdRef.current === runId;
+      const failureDetails = speechFailureDiagnostics(error);
+      if (mountedRef.current && isCurrentRun && failureDetails) {
+        updatePlaybackDiagnostics(entry, { ttsFailureDiagnostics: failureDetails }, "ttsFailureEvidence");
+      }
       if (isSpeechAbortError(error)) {
         if (mountedRef.current) {
           updatePlaybackDiagnostics(entry, {

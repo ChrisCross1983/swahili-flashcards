@@ -151,7 +151,7 @@ export async function POST(request: Request) {
   // Older callers (including experimental Live V2) may still assemble WAV parts.
   // Only clients presenting the current negotiated profile receive Preview MP3.
   const profile = speechRouteProfile(language, payload?.speechProfile === undefined
-    ? { ...process.env, TRANSLATOR_AZURE_PREVIEW_AUDIO_FORMAT: undefined }
+    ? { ...process.env, TRANSLATOR_AZURE_PREVIEW_AUDIO_FORMAT: "raw-24khz-16bit-mono-pcm", TRANSLATOR_CLASSIC_AUDIO_FORMAT: "raw-24khz-16bit-mono-pcm" }
     : process.env);
   const isAzure = profile.provider === "azure";
   if (payload?.speechProfile !== undefined && payload.speechProfile !== profile.cacheProfile) {
@@ -367,7 +367,17 @@ export async function POST(request: Request) {
         console.warn("[translator] azure speech failed", { reason: error.reason, status: error.upstreamStatus });
       }
       const status = { quota: 429, timeout: 504, abort: 499, request: 400, unavailable: 502 }[error.reason];
-      return errorResponse(status, `speech_${error.reason}`, "Die Sprachausgabe konnte nicht erstellt werden.");
+      const failure = errorResponse(status, `speech_${error.reason}`, "Die Sprachausgabe konnte nicht erstellt werden.");
+      failure.headers.set(SPEECH_TIMING_HEADER, JSON.stringify({
+        ttsProvider: profile.provider, ttsFormat: isAzure ? profile.format : undefined,
+        ttsServerResponseReadyMs: Math.round(performance.now() - requestReceivedMono),
+        ttsProviderHttpStatus: error.upstreamStatus,
+        ttsProviderFailurePhase: error.observations.phase,
+        ttsProviderReceivedBytes: error.observations.bytesReceived,
+        ttsProviderTimeToFirstByteMs: error.observations.firstAudioMs,
+        ttsProviderFailureElapsedMs: error.observations.elapsedMs,
+      }));
+      return failure;
     }
     const code = getTranslatorPipelineErrorCode(error) ?? "speech_failed";
     console.error("[translator] speech request failed", { code });

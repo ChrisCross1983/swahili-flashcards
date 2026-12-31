@@ -1,3 +1,4 @@
+import type { SpeechFailureDiagnostics } from "./speechFailureDiagnostics";
 import { newSpeechEvidenceId, observeSpeechPlayback, type SpeechEvidenceKind, type SpeechEvidenceObserver } from "./speechEvidence";
 import type { TranslationDiagnostics, TranslationEntry } from "@/lib/translator/types";
 import { getSpeechCacheKey, type SpeechCacheProfiles } from "@/lib/translator/speechSpeed";
@@ -19,7 +20,7 @@ type AudioElement = Pick<
   | "play"
   | "preload"
   | "src"
-> & Partial<Pick<HTMLAudioElement, "onplaying">>;
+> & Partial<Pick<HTMLAudioElement, "onplaying" | "error">>;
 
 type CachedSpeech = {
   byteLength: number;
@@ -300,7 +301,15 @@ export class TranslatorSpeechPlayer {
       };
       audio.onerror = () => {
         if (operationId !== this.operationId || this.disposed || settled) return;
-        failPlayback(new Error("The browser could not play the speech audio"));
+        const mediaErrorCode = audio.error?.code;
+        const decode = mediaErrorCode === 3 || mediaErrorCode === 4;
+        const speechDiagnostics: SpeechFailureDiagnostics = { phase: decode ? "decode" : "playback", mediaErrorCode };
+        if (decode && cachedSpeech) {
+          // Invalid media cannot be usefully replayed. A manual next play may regenerate it.
+          this.cache.delete(cacheKey);
+          this.dependencies.revokeObjectUrl(cachedSpeech.objectUrl);
+        }
+        failPlayback(Object.assign(new Error("The browser could not play the speech audio"), { speechDiagnostics }));
       };
 
       try {

@@ -1149,3 +1149,39 @@ if (process.env.PLAYWRIGHT_TRANSLATOR_AUDIO_COMPARISON === "1") test("audio comp
   expect(report.results[0]).not.toHaveProperty("audio");
   await testInfo.attach("synthetic-report", { body: JSON.stringify(report), contentType: "application/json" });
 });
+
+if (process.env.PLAYWRIGHT_TRANSLATOR_AUDIO_RECOVERY === "1") test("Classic audio failure keeps translation and permits one manual retry", async ({ page }) => {
+  await login(page);
+  await installMediaMocks(page);
+  const { translationRequests } = await mockTranslatorApis(page);
+  let attempts = 0;
+  await page.route(/\/api\/translator\/speech$/, async route => {
+    if (route.request().method() !== "POST") return route.fallback();
+    attempts++;
+    if (attempts === 1) {
+      await route.fulfill({ status: 502, json: { code: "speech_unavailable" }, headers: {
+        "X-Translator-Speech-Timing": JSON.stringify({ ttsFormat: "audio-24khz-48kbitrate-mono-mp3", ttsProviderHttpStatus: 503, ttsServerResponseReadyMs: 120 }),
+      } });
+    } else await route.fallback();
+  });
+  await page.goto("/translator");
+  const autoRead = page.getByRole("switch", { name: "Übersetzung automatisch vorlesen" });
+  await autoRead.click();
+  await recordAndTranslate(page);
+  const entry = page.getByTestId("translation-entry");
+  await expect(entry).toContainText("Habari za asubuhi.");
+  await expect(page.getByText(/Sprachausgabe fehlgeschlagen. Die Übersetzung bleibt erhalten/)).toBeVisible();
+  expect(attempts).toBe(1);
+  expect(translationRequests).toHaveLength(1);
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Testreport exportieren" }).click();
+  const report = JSON.parse(await readFile(await (await download).path(), "utf8"));
+  expect(report.turns[0].ttsFailureDiagnostics).toMatchObject({ phase: "http", httpStatus: 502, providerHttpStatus: 503, apiErrorCode: "speech_unavailable", serverReadyMs: 120 });
+  await entry.getByRole("button", { name: "Abspielen" }).click();
+  await expect(entry.getByRole("button", { name: "Stop" })).toBeVisible();
+  await entry.getByRole("button", { name: "Stop" }).click();
+  await entry.getByRole("button", { name: "Abspielen" }).click();
+  await entry.getByRole("button", { name: "Stop" }).click();
+  expect(attempts).toBe(2);
+  expect(translationRequests).toHaveLength(1);
+});

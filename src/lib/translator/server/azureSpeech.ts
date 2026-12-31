@@ -5,7 +5,8 @@ import type { TranslatorSpeechGateway } from "./speech";
 
 export class AzureSpeechFailure extends TranslatorPipelineError {
   constructor(readonly reason: "quota" | "timeout" | "abort" | "request" | "unavailable",
-    readonly upstreamStatus: number | null = null) {
+    readonly upstreamStatus: number | null = null,
+    readonly observations: { phase?: string | null; bytesReceived?: number; firstAudioMs?: number; elapsedMs?: number } = {}) {
     super("speech_failed", "Azure speech failed");
   }
 }
@@ -54,12 +55,14 @@ export function createAzureSpeechGateway(options: {
           }),
         } });
       } catch (error) {
-        const status = error instanceof ComparisonError ? error.diagnostics.handshakeStatus ?? null : null;
-        if (signal?.aborted) throw new AzureSpeechFailure("abort");
-        if (deadline.aborted) throw new AzureSpeechFailure("timeout");
-        if (status === 429) throw new AzureSpeechFailure("quota", status);
+        const details = error instanceof ComparisonError ? error.diagnostics : {};
+        const status = details.handshakeStatus ?? null;
+        const observations = { phase: details.phase, bytesReceived: details.bytesReceived, firstAudioMs: details.firstAudioMs, elapsedMs: details.elapsedMs };
+        if (signal?.aborted) throw new AzureSpeechFailure("abort", status, observations);
+        if (deadline.aborted) throw new AzureSpeechFailure("timeout", status, observations);
+        if (status === 429) throw new AzureSpeechFailure("quota", status, observations);
         if (error instanceof Error && error.message === "invalid_azure_speech_text") throw new AzureSpeechFailure("request");
-        throw new AzureSpeechFailure("unavailable", status);
+        throw new AzureSpeechFailure("unavailable", status, observations);
       }
     },
   };

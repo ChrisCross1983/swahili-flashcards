@@ -2,12 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import { audioComparisonCases } from "@/lib/translator/audioComparisonCases";
+import { speechFailureDiagnostics, type SpeechFailureDiagnostics } from "@/lib/translator/speechFailureDiagnostics";
 import { requestTranslatorSpeech, type TranslatorSpeechGenerationDiagnostics } from "@/lib/translator/speechClient";
 import type { SpeechVoice } from "@/lib/translator/speechConfig";
 
 type Playback = { replay: boolean; clickedAt: string; startMs?: number; endMs?: number; endedAt?: string; duration?: number; error?: string };
 type Row = {
-  key: string; id: string; startedAt: string; status: "started" | "ready" | "failed"; error?: string;
+  key: string; id: string; startedAt: string; status: "started" | "ready" | "failed"; error?: string; failureDiagnostics?: SpeechFailureDiagnostics;
   audio?: ArrayBuffer; mime?: string; diagnostics?: TranslatorSpeechGenerationDiagnostics; playbacks: Playback[];
   pronunciation?: number; intelligibility?: number; artifacts?: string;
 };
@@ -91,7 +92,7 @@ export default function AudioComparison({ owner, format, profiles, slots }: {
           d.ttsSpeed !== 0.9 || asset.audio.type !== mime || !asset.audio.size) throw new Error("Audioformat, Stimme oder Tempo stimmen nicht mit dem Testprofil überein.");
       await persist({ ...row, status: "ready", audio: await asset.audio.arrayBuffer(), mime: asset.audio.type, diagnostics: d });
     } catch (error) {
-      await persist({ ...row, status: "failed", error: error instanceof Error ? error.message : "Sprachausgabe fehlgeschlagen." });
+      await persist({ ...row, status: "failed", failureDiagnostics: speechFailureDiagnostics(error), error: error instanceof Error ? error.message : "Sprachausgabe fehlgeschlagen." });
       setProblem("Test gestoppt. Der gestartete Fall wird nicht erneut angefragt.");
     } finally { lock.current = false; setBusy(false); }
   }

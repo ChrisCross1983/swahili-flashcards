@@ -1,3 +1,4 @@
+import type { SpeechFailureDiagnostics } from "./speechFailureDiagnostics";
 import { legacySpeech } from "./speechConfig";
 import { speechParts, joinSpeechWav } from "./speechParts";
 import type { TranslationLanguage } from "@/lib/translator/types";
@@ -15,7 +16,7 @@ import {
   type TranslatorFailure,
 } from "@/lib/translator/reliability";
 
-const SPEECH_ERROR_MESSAGE = "Die Sprachausgabe konnte nicht erstellt werden.";
+const SPEECH_ERROR_MESSAGE = "Sprachausgabe fehlgeschlagen. Die Übersetzung bleibt erhalten. Tippe auf „Abspielen“, um es erneut zu versuchen.";
 const SPEECH_READY_MESSAGE =
   "Audio ist bereit. Tippe einmal auf „Abspielen“ – es wird nicht neu erzeugt.";
 const SPEECH_PLAYBACK_ERROR_MESSAGE = "Die Wiedergabe ist gerade nicht möglich.";
@@ -28,6 +29,10 @@ export type TranslatorSpeechFailureKind =
 export type TranslatorSpeechGenerationDiagnostics = {
   ttsParts?: TranslatorSpeechGenerationDiagnostics[];
   ttsProvider?: string;
+  ttsProviderHttpStatus?: number | null;
+  ttsProviderFailurePhase?: string | null;
+  ttsProviderReceivedBytes?: number;
+  ttsProviderFailureElapsedMs?: number;
   ttsFormat?: string;
   ttsProviderTimeToFirstByteMs?: number;
   ttsServerPreProviderMs?: number;
@@ -111,6 +116,7 @@ export class TranslatorSpeechClientError extends TranslatorOperationError {
       ...networkFailure("tts"),
       message: SPEECH_ERROR_MESSAGE,
     },
+    readonly speechDiagnostics?: SpeechFailureDiagnostics,
   ) {
     super(failure);
     this.name = "TranslatorSpeechClientError";
@@ -202,6 +208,13 @@ async function requestSpeechPart(text: string, language: TranslationLanguage, sp
   const requestStartedIso = new Date().toISOString();
   const correlationId = options.correlationId ?? createCorrelationId("tts");
   const fetcher = options.fetcher ?? fetch;
+  const snapshot: SpeechFailureDiagnostics = { phase: "connection", correlationId, bytesReceived: 0 };
+  const elapsed = () => Math.round(performance.now() - requestStartedAt);
+  const failureSnapshot = (phase: SpeechFailureDiagnostics["phase"]) => ({ ...snapshot, phase, requestMs: elapsed() });
+  function abortWithEvidence(error: unknown) {
+    const abort = error instanceof DOMException && error.name === "AbortError" ? error : new DOMException("Speech request aborted", "AbortError");
+    return Object.assign(abort, { speechDiagnostics: failureSnapshot("aborted") });
+  }
   let response: Response;
   try {
     response = await fetcher("/api/translator/speech", {
@@ -214,10 +227,25 @@ async function requestSpeechPart(text: string, language: TranslationLanguage, sp
       signal: options.signal,
     });
   } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") throw error;
-    throw new TranslatorSpeechClientError(networkFailure("tts"));
+    if (options.signal?.aborted || getSpeechErrorName(error) === "AbortError") throw abortWithEvidence(error);
+    throw new TranslatorSpeechClientError(networkFailure("tts"), failureSnapshot("connection"));
   }
 
+  const responseHeadersReceivedMono = performance.now();
+  const headerDiagnostics = parseTimingHeader<TranslatorSpeechGenerationDiagnostics>(response.headers.get(SPEECH_TIMING_HEADER));
+  const declaredLength = response.headers.get("content-length");
+  Object.assign(snapshot, {
+    httpStatus: response.status, headersMs: elapsed(), mime: response.headers.get("content-type"),
+    format: headerDiagnostics?.ttsFormat, providerReadyMs: headerDiagnostics?.ttsProviderResponseReadyMs,
+    generationMs: headerDiagnostics?.ttsGenerationMs, serverReadyMs: headerDiagnostics?.ttsServerResponseReadyMs,
+    providerHttpStatus: headerDiagnostics?.ttsProviderHttpStatus,
+    providerPhase: headerDiagnostics?.ttsProviderFailurePhase,
+    providerBytesReceived: headerDiagnostics?.ttsProviderReceivedBytes,
+    providerFirstByteMs: headerDiagnostics?.ttsProviderTimeToFirstByteMs,
+    providerElapsedMs: headerDiagnostics?.ttsProviderFailureElapsedMs,
+    ...(declaredLength !== null && !response.headers.has("content-encoding") && Number.isFinite(Number(declaredLength))
+      ? { expectedBytes: Number(declaredLength) } : {}),
+  });
   if (!response.ok) {
     let apiErrorCode: string | null = null;
     let authFailureType: TranslatorFailure["authFailureType"] = null;
@@ -250,10 +278,9 @@ async function requestSpeechPart(text: string, language: TranslationLanguage, sp
         ? Math.min(5_000, Math.round(retryAfterSeconds * 1_000))
         : null,
       }),
-    }, authFailureType));
+    }, authFailureType), { ...failureSnapshot("http"), apiErrorCode });
   }
 
-  const responseHeadersReceivedMono = performance.now();
   let audio: Blob;
   let firstByteAt: string | null = null;
   let firstByteMono: number | null = null;
@@ -262,6 +289,7 @@ async function requestSpeechPart(text: string, language: TranslationLanguage, sp
     if (!response.body) {
       streamingFallbackReason = "response_body_unavailable";
       audio = await response.blob();
+      snapshot.bytesReceived = audio.size;
     } else {
       const reader = response.body.getReader();
       const chunks: BlobPart[] = [];
@@ -272,6 +300,8 @@ async function requestSpeechPart(text: string, language: TranslationLanguage, sp
           firstByteAt = new Date().toISOString();
           firstByteMono = performance.now();
         }
+        snapshot.bytesReceived = (snapshot.bytesReceived ?? 0) + chunk.value.byteLength;
+        if (firstByteMono !== null) snapshot.firstByteMs = Math.round(firstByteMono - requestStartedAt);
         chunks.push(chunk.value);
       }
       audio = new Blob(chunks, {
@@ -279,10 +309,11 @@ async function requestSpeechPart(text: string, language: TranslationLanguage, sp
       });
     }
   } catch (error) {
-    if (getSpeechErrorName(error) === "AbortError") throw error;
-    throw new TranslatorSpeechClientError(networkFailure("tts"));
+    snapshot.downloadMs = Math.round(performance.now() - responseHeadersReceivedMono);
+    if (options.signal?.aborted || getSpeechErrorName(error) === "AbortError") throw abortWithEvidence(error);
+    throw new TranslatorSpeechClientError({ ...networkFailure("tts"), apiErrorCode: "tts_download_error" }, failureSnapshot("download"));
   }
-  const declaredLength = response.headers.get("content-length");
+  snapshot.downloadMs = Math.round(performance.now() - responseHeadersReceivedMono);
   if (audio.size === 0 || (declaredLength !== null && !response.headers.has("content-encoding") &&
     Number(declaredLength) !== audio.size)) {
     throw new TranslatorSpeechClientError({
@@ -294,7 +325,11 @@ async function requestSpeechPart(text: string, language: TranslationLanguage, sp
       category: "TTS",
       message: SPEECH_ERROR_MESSAGE,
       retryable: false,
-    });
+    }, { ...failureSnapshot("incomplete"), apiErrorCode: "empty_speech_audio" });
+  }
+  if (options.speechProfile?.startsWith("azure-mp3:") && audio.type !== "audio/mpeg") {
+    throw new TranslatorSpeechClientError({ ...networkFailure("tts"), apiErrorCode: "tts_format_mismatch", retryable: false },
+      { ...failureSnapshot("format"), apiErrorCode: "tts_format_mismatch" });
   }
   const responseCompletedAt = new Date().toISOString();
   const responseCompletedMono = performance.now();
@@ -307,9 +342,6 @@ async function requestSpeechPart(text: string, language: TranslationLanguage, sp
   );
   const responseCorrelationId =
     response.headers.get(TRANSLATOR_CORRELATION_HEADER)?.trim() || correlationId;
-  const headerDiagnostics = parseTimingHeader<TranslatorSpeechGenerationDiagnostics>(
-    response.headers.get(SPEECH_TIMING_HEADER),
-  );
   // Azure returns a fully generated audio with provider and server timings in the POST headers.
   // The client measures download completion itself; the extra authenticated GET is redundant.
   const bufferedAzure = headerDiagnostics?.ttsProvider === "azure" &&

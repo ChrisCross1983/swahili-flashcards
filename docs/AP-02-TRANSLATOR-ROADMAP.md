@@ -218,3 +218,7 @@ Nach einem späteren Commit lässt sich AP-02.1 mit `git revert <AP-02.1-Commit>
 ### Q9a.2 – Simplified Audio Acceptance (31.12.2026)
 
 Safari-Kurzbefehl durch geschützte responsive Preview-Testseite ersetzt. Vier feste Fälle, direkte Azure-TTS-Anfrage pro Fall, IDB-Reservierung und gespeicherte Audio-Bytes, Replay/Bewertung/JSON. Beide Frankfurt-Previews READY auf d4497d9, 302 anonym/200 isoliert authentifiziert, Chromium/WebKit je Audioformat 2/2 mit Mocks. Keine Live-Provideranfrage. Praktische Abnahme auf iPhone bleibt offen. [Q9a.2 Bericht und Links](AP-02-Q9a.2-SIMPLIFIED-AUDIO-ACCEPTANCE.md).
+
+### Q9a.3 – MP3-Architektur und Reliability (31.12.2026)
+
+Christian lieferte Ray-Auswertung der praktischen iPhone-Abnahme; Originalreports im Workspace nicht gefunden. MP3 4/4, 87,4 % weniger Bytes, 71,5 % kürzerer Download und 48,6 % kürzerer Request über zwei gepaarte Kurzfälle. WAV Langfall failed, Ursache unbekannt, letzter WAV-Fall gemäß Stopregel ausgelassen. MP3 24 kHz/48 kbit/s mono verbindlicher Classic-Zielstandard mit bewusstem WAV-Rollback; Production-Selektor bleibt gesichert. Strukturierte technische Fehlerdiagnostik einschließlich beobachteter Teilbytes und Providerphase, kein automatischer Retry. Vitest 1.610, relevante Browser 8/8, gezieltes ESLint und isolierter Produktionsbuild bestanden. Keine Provideranfragen. Q9b nächste Priorität deterministische Zeitintegrität in beide Richtungen, keine Implementierung hier. Integrierte Abnahme erst nach Q9b. [Bericht](AP-02-Q9a.3-MP3-ARCHITECTURE-RELIABILITY-INTEGRATION.md).
