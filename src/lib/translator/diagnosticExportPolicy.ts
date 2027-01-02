@@ -17,6 +17,7 @@ const turnFields = [
   "turnId", "attemptId", "createdAt", "status", "translatorMode", "sourceLanguage",
   "targetLanguage", "expectedLanguage", "detectedLanguage", "classificationSource",
   "languageMismatchResolution", "languageMismatchCorrectionMs", "languageMismatchDecisionMs",
+  "timeIntegrityCheckMs", "timeIntegrityDecisionMs", "recordClickToMicReadyMs",
   "pendingAudioRetry", "processingKind", "userDecisionMs", "systemStopToPlaybackMs", "systemTranslationRequestMs", "freshStreamRequested", "streamReused",
   "transcriptionPath", "transcriptionModel", "translationModel", "ttsModel", "ttsSpeed",
   "transcriptionFallbackUsed", "fallbackReason", "errorStage", "errorCode", "httpStatus",
@@ -131,6 +132,9 @@ export function projectTranslatorDiagnosticReport(report: unknown, contentTurns?
       const synthesis = object(turn.speechSynthesis ?? turn.speechDiagnostics);
       return {
         ...fields(turn, turnFields),
+        ...(["not_applicable", "verified", "ambiguous", "corrected", "unresolved_conflict"].some(status => status === turn.timeIntegrityStatus)
+          ? { timeIntegrityStatus: turn.timeIntegrityStatus } : {}),
+        ...(turn.ttsSkipReason === "time_integrity_review" ? { ttsSkipReason: turn.ttsSkipReason } : {}),
         ...(CLASSIC_AUTO_LANGUAGE_DECISIONS.some(decision => decision === turn.autoLanguageDecision)
           ? { autoLanguageDecision: turn.autoLanguageDecision } : {}),
         ...(Array.isArray(turn.providerDetectedLanguages) ? {

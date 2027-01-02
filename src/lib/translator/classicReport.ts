@@ -278,6 +278,8 @@ export type ClassicTranslatorReportTurn = {
   providerDetectedLanguages?: string[];
   autoLanguageDecision?: TranslationDiagnostics["autoLanguageDecision"];
   timeIntegrityStatus?: TranslationDiagnostics["timeIntegrityStatus"];
+  timeIntegrityCheckMs?: number;
+  timeIntegrityDecisionMs?: number;
   languageMismatchResolution?: "alternative" | "keep";
   languageMismatchCorrectionMs?: number;
   pendingAudioRetry?: boolean;
@@ -948,9 +950,11 @@ function buildCriticalPath(d: Partial<TranslationDiagnostics>) {
   ].filter((stage): stage is ClassicCriticalPathStage => stage !== null);
 }
 
-function decisionDuration(d: Pick<Partial<TranslationDiagnostics>, "languageMismatchDecisionMs" | "languageMismatchResolution">) {
+function decisionDuration(d: Pick<Partial<TranslationDiagnostics>, "languageMismatchDecisionMs" | "languageMismatchResolution" | "timeIntegrityDecisionMs" | "timeIntegrityStatus">) {
   const duration = finite(d.languageMismatchDecisionMs);
-  return duration ?? (d.languageMismatchResolution || d.languageMismatchDecisionMs !== undefined ? null : 0);
+  const languageDecision = duration ?? (d.languageMismatchResolution || d.languageMismatchDecisionMs !== undefined ? null : 0);
+  const timeDecision = finite(d.timeIntegrityDecisionMs) ?? (d.timeIntegrityStatus === "unresolved_conflict" ? null : 0);
+  return languageDecision === null || timeDecision === null ? null : languageDecision + timeDecision;
 }
 
 function withoutDecision(value: unknown, decision: number | null) {
@@ -1159,6 +1163,8 @@ function turnFromValues(input: {
     ...(d.providerDetectedLanguages !== undefined ? { providerDetectedLanguages: d.providerDetectedLanguages } : {}),
     ...(d.autoLanguageDecision ? { autoLanguageDecision: d.autoLanguageDecision } : {}),
     ...(d.timeIntegrityStatus ? { timeIntegrityStatus: d.timeIntegrityStatus } : {}),
+    ...(d.timeIntegrityCheckMs !== undefined ? { timeIntegrityCheckMs: d.timeIntegrityCheckMs } : {}),
+    ...(d.timeIntegrityDecisionMs !== undefined ? { timeIntegrityDecisionMs: d.timeIntegrityDecisionMs } : {}),
     sourceLanguage: input.sourceLanguage,
     targetLanguage: input.targetLanguage,
     originalText: text,

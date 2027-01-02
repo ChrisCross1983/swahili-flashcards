@@ -2355,6 +2355,7 @@ function OwnedTranslatorView({
           diagnostics: {
             ...error.autoRecognitionDiagnostics,
             timeIntegrityStatus: corrected.diagnostics.timeIntegrityStatus,
+            timeIntegrityCheckMs: corrected.diagnostics.timeIntegrityCheckMs,
             ...error.transcriptAnomaly,
             transcriptionProvenance: error.transcriptionProvenance,
             autoLanguageDecision: "terra_unknown" as const,
@@ -2399,15 +2400,18 @@ function OwnedTranslatorView({
           result.translatedText = corrected.translatedText;
           result.essenceSummary = corrected.essenceSummary;
           result.diagnostics.timeIntegrityStatus = corrected.diagnostics.timeIntegrityStatus;
+          result.diagnostics.timeIntegrityCheckMs = corrected.diagnostics.timeIntegrityCheckMs;
         }
       }
       const timeReview = result.diagnostics.timeIntegrityStatus === "unresolved_conflict";
       if (timeReview) {
+        const decisionStarted = performance.now();
         const decision = await requestLanguageDecision({
           selected: result.sourceLanguage, detected: result.targetLanguage,
           transcript: result.originalText, proposedTranslation: result.translatedText, timeReview: true,
         });
         if (!isCurrentProcessing()) return;
+        result.diagnostics.timeIntegrityDecisionMs = Math.round(performance.now() - decisionStarted);
         if (decision === null) {
           const consent = finalizeTurnConsent(activeTurnId);
           if (consent && createSpeechReviewCandidate({
@@ -2419,6 +2423,23 @@ function OwnedTranslatorView({
           })) {
             setFailedSpeechReviewTurnIds(current => current.includes(activeTurnId) ? current : [...current, activeTurnId]);
           }
+          turnPerformance.markTranslationCompleted();
+          setFailedReportTurns(current => [...current, {
+            turnId: activeTurnId,
+            createdAt: activeTurnCreatedAtRef.current ?? new Date().toISOString(),
+            mode: turnMode,
+            sourceLanguage: result.sourceLanguage,
+            targetLanguage: result.targetLanguage,
+            diagnostics: { ...result.diagnostics, ...turnPerformance.getDiagnostics(),
+              autoplayEnabled: false, ttsSkipReason: "time_integrity_review" },
+            originalText: result.originalText,
+            translatedText: result.translatedText,
+            ttsSpeed: speechSpeed,
+            errorCode: "time_integrity_review_cancelled",
+            errorStage: "translation",
+            sanitizedErrorMessage: "Uhrzeitprüfung abgebrochen.",
+            recoveryAction: pendingRecording ? "retry_pending_audio" : "reset_to_idle",
+          }]);
           await keepAudioAfterReview();
           return;
         }

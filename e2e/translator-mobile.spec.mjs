@@ -864,6 +864,24 @@ test("AUTO recording result exposes entry-bound play pause and stop", async ({
     expect(translationRequests).toHaveLength(previousRequests + 8);
     expect(speechRequests).toHaveLength(previousSpeech);
     await expect.poll(async()=> (await readPendingAudioRows(page)).some(row=>row.status === "failed")).toBe(true);
+
+    setAutoScenario("time-conflict");
+    await recordAndTranslate(page);
+    await expect(page.getByText("Uhrzeit prüfen")).toBeVisible();
+    await page.getByRole("button", {name:"Abbrechen (Aufnahme behalten)"}).click();
+    await expect(page.getByText("Uhrzeit prüfen")).toHaveCount(0);
+    expect(speechRequests).toHaveLength(previousSpeech);
+    expect(translationRequests).toHaveLength(previousRequests + 9);
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", {name:"Testreport exportieren"}).click();
+    const report = JSON.parse(await readFile(await (await download).path(), "utf8"));
+    expect(report.turns).toEqual(expect.arrayContaining([
+      expect.objectContaining({status:"success",timeIntegrityStatus:"unresolved_conflict",
+        timeIntegrityDecisionMs:expect.any(Number),ttsSkipReason:"time_integrity_review"}),
+      expect.objectContaining({status:"failed",errorCode:"time_integrity_review_cancelled",
+        timeIntegrityStatus:"unresolved_conflict",timeIntegrityDecisionMs:expect.any(Number),ttsSkipReason:"time_integrity_review"}),
+    ]));
+    expect(JSON.stringify(report)).not.toContain("Viertel vor sieben");
   }
 
 });

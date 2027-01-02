@@ -65,7 +65,7 @@ export async function ensureDocker(run, {
   throw new Error(`Docker Desktop wurde nicht betriebsbereit (${failureReason(info)})`);
 }
 
-export function browserResult(result) {
+export function browserResult(result, expectedCount = expectedPerProject) {
   const totals = { PASS: 0, FAIL: 0, SKIP: 0, BLOCKED: 0 };
   const perProject = Object.fromEntries(projects.map((project) => [project, 0]));
   const cases = [];
@@ -90,9 +90,9 @@ export function browserResult(result) {
     for (const child of suite.suites ?? []) visit(child);
   }
   for (const suite of report?.suites ?? []) visit(suite);
-  const complete = projects.every((project) => perProject[project] === expectedPerProject) &&
-    cases.length === expectedPerProject * projects.length;
-  for (const project of projects) totals.BLOCKED += Math.max(0, expectedPerProject - perProject[project]);
+  const complete = projects.every((project) => perProject[project] === expectedCount) &&
+    cases.length === expectedCount * projects.length;
+  for (const project of projects) totals.BLOCKED += Math.max(0, expectedCount - perProject[project]);
   const outcome = totals.FAIL && !result.timedOut ? "FAIL" :
     !succeeded(result) || !complete || report?.errors?.length || totals.SKIP || totals.BLOCKED ? "BLOCKED" : "PASS";
   return { outcome, totals, cases };
@@ -216,6 +216,7 @@ export async function runTranslatorLocal({
       cwd: appDir, timeout: 600_000, signal, gracefulSignal: "SIGINT",
       env: {
         ...env,
+        PLAYWRIGHT_TRANSLATOR_AUDIO_RECOVERY: sourceEnv.TRANSLATOR_LOCAL_QA_AUDIO_RECOVERY ?? "0",
         PLAYWRIGHT_TRANSLATOR_AUDIO_COMPARISON: sourceEnv.TRANSLATOR_LOCAL_QA_AUDIO_COMPARISON ?? "0",
         PLAYWRIGHT_TRANSLATOR_WEBKIT: "1",
         PLAYWRIGHT_TRANSLATOR_DUAL_SPEAKER: dualSpeaker ? "1" : "0",
@@ -230,7 +231,7 @@ export async function runTranslatorLocal({
         PLAYWRIGHT_SECOND_TEST_PASSWORD: secondAccount.password,
       },
     });
-    summary = browserResult(result);
+    summary = browserResult(result, expectedPerProject + (sourceEnv.TRANSLATOR_LOCAL_QA_AUDIO_RECOVERY === "1" ? 1 : 0));
     log(`Browser ${summary.outcome}. PASS ${summary.totals.PASS}, FAIL ${summary.totals.FAIL}, SKIP ${summary.totals.SKIP}, BLOCKED ${summary.totals.BLOCKED}.`);
     for (const test of summary.cases) {
       if (test.outcome !== "PASS") log(`${test.outcome} ${test.project} translator-mobile.spec.mjs:${test.line ?? "?"}`);

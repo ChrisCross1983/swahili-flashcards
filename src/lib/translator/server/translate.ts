@@ -301,8 +301,10 @@ async function translateTranscript(
     };
   }
 
+  const integrityStartedAt = performance.now();
   const timeIntegrity = checkTimeIntegrity(originalText, result.translatedText,
     extractClockTimes(originalText, result.sourceLanguage), result.targetLanguage);
+  const timeIntegrityCheckMs = performance.now() - integrityStartedAt;
   result.translatedText = timeIntegrity.text;
   if (timeIntegrity.status === "corrected" || timeIntegrity.status === "unresolved_conflict") rawSummary = null;
 
@@ -338,6 +340,7 @@ async function translateTranscript(
     transcriptionModel: transcriptionOutput.model,
     translationModel: TRANSLATION_MODEL,
     timeIntegrityStatus: timeIntegrity.status,
+    timeIntegrityCheckMs,
     transcriptionMs,
     ...(isAuto
       ? { autoTranslateMs: translationDurationMs }

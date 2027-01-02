@@ -34,6 +34,8 @@ export type TtsPlaybackOutcome =
 
 export type TranslationDiagnostics = {
   timeIntegrityStatus?: import("./timeIntegrity").TimeIntegrityStatus;
+  timeIntegrityCheckMs?: number;
+  timeIntegrityDecisionMs?: number;
   transcriptionModel: string;
   translationModel: string;
   transcriptionMs: number;

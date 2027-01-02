@@ -30,6 +30,17 @@ describe("diagnostic export privacy", () => {
     expect(report.turns[1].autoLanguageDecision).toBeUndefined();
   });
 
+  it("exports time integrity and review timing without conversation content", () => {
+    const report = projectTranslatorDiagnosticReport({ turns: [
+      { turnId: "one", timeIntegrityStatus: "unresolved_conflict", timeIntegrityCheckMs: 0.1,
+        timeIntegrityDecisionMs: 2000, ttsSkipReason: "time_integrity_review", originalText: "private-source" },
+      { turnId: "two", timeIntegrityStatus: "private-source" },
+    ] });
+    expect(report.turns[0]).toMatchObject({ timeIntegrityStatus: "unresolved_conflict", timeIntegrityCheckMs: 0.1,
+      timeIntegrityDecisionMs: 2000, ttsSkipReason: "time_integrity_review" });
+    expect(JSON.stringify(report)).not.toContain("private-source");
+  });
+
   it("exports directed realtime timing and hint without exposing credentials or transcript fields", () => {
     const report = projectTranslatorDiagnosticReport({
       connectionAttempts: [{reason: "directed_recording_start", totalSetupMs: 500, clientSecret: "private-secret", sdp: "private-sdp"}],
