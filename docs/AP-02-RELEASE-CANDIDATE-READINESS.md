@@ -252,3 +252,22 @@ Anwendungscode 1311f27 lokal auf dem Feature-Branch. Schlanke Zeitintegritätspr
 | Production-Aktivierung | GELB, separate Freigabe und Preflight |
 
 Die Q9c-Preview wird erst mit dem integrierten Abnahmepaket bereitgestellt. Die Release-Gates bleiben bis zum erfolgreichen praktischen Nachweis offen.
+
+
+### Q9c – integrierter technischer Stand (02.01.2027)
+
+Aktueller Anwendungscode `4c85846`. Die [integrierte Q9c-Vorbereitung](AP-02-Q9c-INTEGRATED-ACCEPTANCE.md) hat Vorrang für die folgenden Gates; frühere Abschnitte dokumentieren historische Evidenz.
+
+| Gate | Status | Nachweis / noch erforderlich |
+|---|---|---|
+| Technische lokale Regression | GRÜN | 1.672/1.672 Vitest; 14/14 Chromium/WebKit (Provider-Mocks); 12/12 QA-Runner; SEC-01 9/9, isolierter TypeScript-/Production-Build 66/66, gezieltes ESLint und Q9b/Q9c Diff-Check. Historische projektweite ESLint-Baseline unverändert. |
+| Git und geschützte integrierte Preview | GRÜN technisch | Anwendungscode gepusht, [feste Preview](https://swahili-flashcards-g9qmwflg4-chriscross-projects-79715c15.vercel.app/translator), `dpl_5MjrgaiGDs7HJxgsNLzCZZXtke9H`, READY, fra1 Metadaten und authentifizierter HTTP-Header, 302 Vercel-SSO anonym/200 isoliert, exakte MP3-48k-Profile, Zeitintegritätsassets. Production unverändert. |
+| Zeitintegritätsprüfung, Review und Diagnose | GRÜN technisch / GELB praktisch | Prüfung/Status, Korrekturgrenzen, Autoplay-Sperre, Übernahme/Abbruch, technische Projektion und Review-Zeiten. Grammatik/Tageszeitgrenzen und echte STT-/Terra-Qualität offen. |
+| Bedeutungsqualität STT/Terra | ROT | Null kritische/schwere Fehler, alle Pflichtinformationen unabhängig bestätigt, tatsächliches Quelltranskript gegen Gesagtes prüfen. Acht festgelegte Fälle; historische S01/S06/Mango-Befunde gezielt bewerten. |
+| MP3 technisch / unabhängig hörbare Qualität | GRÜN technisch / GELB, zwingend praktisch | MP3- und Fehlermocks inkl. Replay/Stop/Recovery, echte integrierte 8/8 Vollständigkeit sowie Aussprache/Verständlichkeit je Sprache Median ≥4/5 offen. |
+| Tatsächliche integrierte Performance | ROT | Kurze Turns Median ≤4 s/P90 ≤6 s, lange Median ≤6 s/P90 ≤9 s, Nutzer-/Recovery-Zeiten separat. Noch keine neuen iPhone-Messungen. |
+| Datenschutz / Kontotrennung | GRÜN technisch / GELB, zwingend organisatorisch | SEC-01, lokale Löschung, Allowlist-Export; ZIP nur mit explizitem Opt-in. Organisatorische Freigabe offen. |
+| Production-Preflight | GELB, zwingend | Aktivierungssicherung lokal geprüft; tatsächlicher Preflight und Releaseentscheidung ausstehend. |
+| Kosten und Live-Testfreigabe | GELB | Vorbereitung 0 KI-Anfragen und 0 Azure-Synthesen. Geplanter Test 24 Anfragen, konservative technische Reserve, max. 2 USD vorgeschlagen; Christian muss freigeben. |
+
+**Release No-Go.** Q9c ist bis zur praktischen Qualitäts- und Performanceauswertung offen.
