@@ -1,4 +1,4 @@
-import { extractClockTimes, checkTimeIntegrity } from "@/lib/translator/timeIntegrity";
+import { extractClockTimes, checkTimeIntegrity, requiresTimeReview } from "@/lib/translator/timeIntegrity";
 import { createHash } from "node:crypto";
 import type {
   TranslationDirection,
@@ -306,7 +306,7 @@ async function translateTranscript(
     extractClockTimes(originalText, result.sourceLanguage), result.targetLanguage);
   const timeIntegrityCheckMs = performance.now() - integrityStartedAt;
   result.translatedText = timeIntegrity.text;
-  if (timeIntegrity.status === "corrected" || timeIntegrity.status === "unresolved_conflict") rawSummary = null;
+  if (timeIntegrity.status === "corrected" || requiresTimeReview(timeIntegrity.status)) rawSummary = null;
 
   const summaryValidation = summaryFallbackWithoutSummary
     ? {

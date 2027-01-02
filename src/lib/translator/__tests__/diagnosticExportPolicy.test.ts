@@ -33,11 +33,11 @@ describe("diagnostic export privacy", () => {
   it("exports time integrity and review timing without conversation content", () => {
     const report = projectTranslatorDiagnosticReport({ turns: [
       { turnId: "one", timeIntegrityStatus: "unresolved_conflict", timeIntegrityCheckMs: 0.1,
-        timeIntegrityDecisionMs: 2000, ttsSkipReason: "time_integrity_review", originalText: "private-source" },
+        timeIntegrityDecisionMs: 2000, timeIntegrityReviewDecision: "cancelled", recoveryAudioRetained: true, ttsModel: null, ttsSkipReason: "time_integrity_review", originalText: "private-source" },
       { turnId: "two", timeIntegrityStatus: "private-source" },
     ] });
     expect(report.turns[0]).toMatchObject({ timeIntegrityStatus: "unresolved_conflict", timeIntegrityCheckMs: 0.1,
-      timeIntegrityDecisionMs: 2000, ttsSkipReason: "time_integrity_review" });
+      timeIntegrityDecisionMs: 2000, timeIntegrityReviewDecision: "cancelled", recoveryAudioRetained: true, ttsModel: null, ttsSkipReason: "time_integrity_review" });
     expect(JSON.stringify(report)).not.toContain("private-source");
   });
 

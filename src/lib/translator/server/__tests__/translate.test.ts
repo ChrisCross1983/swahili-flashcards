@@ -49,10 +49,10 @@ describe("translator server pipeline", () => {
     vi.unstubAllEnvs();
   });
 
-  it("retains the source and detects a wrong traditional clock in the normal upload pipeline", async () => {
+  it("retains the source and corrects a wrong traditional clock in the normal upload pipeline", async () => {
     const gateway = createGateway();
     vi.mocked(gateway.transcribe).mockResolvedValue({
-      text: "Wir treffen uns um Viertel vor sieben.", detectedLanguage: "de",
+      text: "Wir treffen uns Viertel vor sieben.", detectedLanguage: "de",
       model: "gpt-transcribe", fallbackUsed: false,
     });
     vi.mocked(gateway.translate).mockResolvedValue("Tunakutana saa kumi na mbili kasoro robo.");
@@ -60,9 +60,9 @@ describe("translator server pipeline", () => {
       ...input, direction: { sourceLanguage: "de", targetLanguage: "sw" },
     }, gateway);
     expect(result).toMatchObject({
-      originalText: "Wir treffen uns um Viertel vor sieben.",
-      translatedText: "Tunakutana saa kumi na mbili kasoro robo.",
-      diagnostics: { timeIntegrityStatus: "unresolved_conflict" },
+      originalText: "Wir treffen uns Viertel vor sieben.",
+      translatedText: "Tunakutana saa moja kasoro robo.",
+      diagnostics: { timeIntegrityStatus: "corrected" },
     });
     expect(gateway.transcribe).toHaveBeenCalledOnce();
     expect(gateway.translate).toHaveBeenCalledOnce();

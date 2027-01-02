@@ -1,3 +1,4 @@
+import { requiresTimeReview } from "@/lib/translator/timeIntegrity";
 import { useState } from "react";
 import type { TranslationEntry } from "@/lib/translator/types";
 import type { RecognitionReviewStatus } from "@/lib/translator/speechQuality";
@@ -95,8 +96,8 @@ export default function TranslationCard({
       {entry.diagnostics?.autoLanguageDecision && entry.diagnostics.autoLanguageDecision !== "accepted" ? (
         <p className="status-note status-warning mt-2" role="status">AUTO-Richtung manuell bestätigt. Bitte prüfe den übersetzten Text vor der Wiedergabe.</p>
       ) : null}
-      {entry.diagnostics?.timeIntegrityStatus === "unresolved_conflict" ? (
-        <p className="status-note status-warning mt-2" role="status">Uhrzeitabweichung manuell übernommen. Bitte prüfe die Uhrzeit vor der Wiedergabe.</p>
+      {requiresTimeReview(entry.diagnostics?.timeIntegrityStatus) ? (
+        <p className="status-note status-warning mt-2" role="status">Uhrzeitwarnung manuell übergangen. Bitte prüfe die Uhrzeit vor der Wiedergabe.</p>
       ) : null}
       {entry.diagnostics?.transcriptionGuardStatus === "suspect" ? (
         <p className="status-note status-warning mt-2" role="status">

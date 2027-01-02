@@ -1,3 +1,4 @@
+import { requiresTimeReview } from "./timeIntegrity";
 import { projectTranslatorDiagnosticReport } from "./diagnosticExportPolicy";
 import type { TranslatorProcessingAttempt } from "./transcriptionProvenance";
 import { speechModel } from "@/lib/translator/speechConfig";
@@ -280,6 +281,8 @@ export type ClassicTranslatorReportTurn = {
   timeIntegrityStatus?: TranslationDiagnostics["timeIntegrityStatus"];
   timeIntegrityCheckMs?: number;
   timeIntegrityDecisionMs?: number;
+  timeIntegrityReviewDecision?: TranslationDiagnostics["timeIntegrityReviewDecision"];
+  recoveryAudioRetained?: boolean;
   languageMismatchResolution?: "alternative" | "keep";
   languageMismatchCorrectionMs?: number;
   pendingAudioRetry?: boolean;
@@ -317,7 +320,7 @@ export type ClassicTranslatorReportTurn = {
   transcriptionFallbackUsed: boolean;
   fallbackReason: string | null;
   translationModel: string | null;
-  ttsModel: string;
+  ttsModel: string | null;
   ttsSpeed: number;
   connectionId: string | null;
   realtimeConnectionReadyAtRecordingStart: string | null;
@@ -953,7 +956,7 @@ function buildCriticalPath(d: Partial<TranslationDiagnostics>) {
 function decisionDuration(d: Pick<Partial<TranslationDiagnostics>, "languageMismatchDecisionMs" | "languageMismatchResolution" | "timeIntegrityDecisionMs" | "timeIntegrityStatus">) {
   const duration = finite(d.languageMismatchDecisionMs);
   const languageDecision = duration ?? (d.languageMismatchResolution || d.languageMismatchDecisionMs !== undefined ? null : 0);
-  const timeDecision = finite(d.timeIntegrityDecisionMs) ?? (d.timeIntegrityStatus === "unresolved_conflict" ? null : 0);
+  const timeDecision = finite(d.timeIntegrityDecisionMs) ?? (requiresTimeReview(d.timeIntegrityStatus) ? null : 0);
   return languageDecision === null || timeDecision === null ? null : languageDecision + timeDecision;
 }
 
@@ -1165,6 +1168,8 @@ function turnFromValues(input: {
     ...(d.timeIntegrityStatus ? { timeIntegrityStatus: d.timeIntegrityStatus } : {}),
     ...(d.timeIntegrityCheckMs !== undefined ? { timeIntegrityCheckMs: d.timeIntegrityCheckMs } : {}),
     ...(d.timeIntegrityDecisionMs !== undefined ? { timeIntegrityDecisionMs: d.timeIntegrityDecisionMs } : {}),
+    ...(d.timeIntegrityReviewDecision ? { timeIntegrityReviewDecision: d.timeIntegrityReviewDecision } : {}),
+    ...(d.recoveryAudioRetained !== undefined ? { recoveryAudioRetained: d.recoveryAudioRetained } : {}),
     sourceLanguage: input.sourceLanguage,
     targetLanguage: input.targetLanguage,
     originalText: text,
@@ -1191,7 +1196,7 @@ function turnFromValues(input: {
     ttsAudioEncodingMs: finite(d.ttsAudioEncodingMs),
     initialAutoplayMeasured: initialPlayback !== undefined,
     initialAutoplayFromCache: initialPlayback?.ttsPlaybackFromCache ?? null,
-    ttsModel: d.ttsRequestedModel ?? d.ttsModel ?? input.ttsModel ?? CLASSIC_TTS_MODEL,
+    ttsModel: d.ttsRequestedModel ?? (d.ttsRequested === true ? d.ttsModel ?? input.ttsModel : null),
     ttsSpeed: initialPlayback?.ttsSpeed ?? input.ttsSpeed,
     connectionId: d.connectionId ?? null,
     realtimeConnectionReadyAtRecordingStart:

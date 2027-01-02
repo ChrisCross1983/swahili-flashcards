@@ -151,13 +151,14 @@ export function extractClockTimes(text: string, language: TranslationLanguage): 
     if ((g.numeric || g.dot) && (/\b(?:verhältnis|stand|ergebnis|kapitel|vers|ratio|uwiano|matokeo)\s*:?\s*$/.test(before) || /^:\d/.test(after))) continue;
     // Avoid durations, dates, ratios, standalone "Mittag" as a meal, and partial parses.
     if (language === "de" && (
-      /(?:vor|seit|in|für|ungefähr|etwa)\s+$/.test(before) ||
+      (/(?:vor|seit|in|für|ungefähr|etwa)\s+$/.test(before) && !/\buhr\b/.test(match[0])) ||
       /^\s*(?:stunden?|minuten?|jahre?|euro|schilling|stück|prozent|tage?|monate?|kilo|liter|meter|flaschen?|personen|\d|[.:]\d)\b/.test(after) ||
       (g.special === "mittag" && !/\bum\s+$/.test(before))
     )) continue;
     if (language === "sw" && (
       /^[.:]\d/.test(after) ||
-      /(?:kwa|baada ya|kabla ya|takribani|karibu|muda wa|kwa muda wa|masaa)\s+$/.test(before) ||
+      /(?:kwa|takribani|karibu|muda wa|kwa muda wa|masaa)\s+$/.test(before) ||
+      (/(?:baada ya|kabla ya)\s+$/.test(before) && !g.period && !g.numericPeriod) ||
       /^\s+(?:na\b(?!\s+saa\b)|kasoro\b|kasa\b|za\b|zote\b|nzima\b|zilizopita\b|kwa saa za kizungu\b)/.test(after) ||
       /\b(?:[a-z]*subiri|[a-z]*chukua|[a-z]*safiri|[a-z]*fanya kazi|[a-z]*kaa|[a-z]*lala|[a-z]*pita)\s+$/.test(before)
     )) continue;
@@ -190,6 +191,94 @@ function isolated(text: string, time: ClockTime) {
   return /^(?:um\s*)?$/i.test(text.slice(0, time.start).trim()) && /^[.!?]*$/.test(text.slice(time.end).trim());
 }
 
+function twelveHourValue(candidates: number[]): number | null {
+  const value = candidates[0];
+  if (!Number.isInteger(value) || value < 0 || value >= 1440) return null;
+  if (candidates.length === 1 || (candidates.length === 2 && value < 720 && candidates[1] === value + 720)) return value % 720;
+  return null;
+}
+
+function swNumber(value: number) {
+  return value < 10 ? swUnits[value] : swTens[Math.floor(value / 10)] + (value % 10 ? " na " + swUnits[value % 10] : "");
+}
+
+/** Traditional clock with the exact supplied day-half information. */
+export function formatTraditionalClock(candidates: number[], period?: string): string | null {
+  const base = twelveHourValue(candidates);
+  if (base === null) return null;
+  const hour = Math.floor(base / 60);
+  const minute = base % 60;
+  const traditionalHour = (hour + 5 + (minute === 45 ? 1 : 0)) % 12 + 1;
+  const offset = minute === 0 ? " kamili" : minute === 15 ? " na robo" : minute === 30 ? " na nusu" :
+    minute === 45 ? " kasoro robo" : " na dakika " + swNumber(minute);
+  const actualHour = Math.floor(candidates[0] / 60);
+  const qualifier = period ?? (candidates.length === 2 ? "" : actualHour >= 4 && actualHour < 12 ? "asubuhi" :
+    actualHour >= 12 && actualHour < 17 ? "mchana" : actualHour >= 17 && actualHour < 20 ? "jioni" : "usiku");
+  if (qualifier && !new RegExp("^(?:" + swPeriod + ")$").test(qualifier)) return null;
+  const represented = [base, base + 720].filter(value => periodAllows(value, qualifier, "sw"));
+  if (represented.length !== candidates.length || !represented.every(value => candidates.includes(value))) return null;
+  return "saa " + swNumber(traditionalHour) + offset + (qualifier ? " " + qualifier : "");
+}
+
+function conventionalClock(value: number, padded = true) {
+  return `${padded ? String(Math.floor(value / 60)).padStart(2, "0") : Math.floor(value / 60)}:${String(value % 60).padStart(2, "0")}`;
+}
+
+export function expectedClockTimeText(text: string, language: TranslationLanguage): string | null {
+  const times = extractClockTimes(text, language);
+  return times.length === 1 && twelveHourValue(times[0].candidates) !== null
+    ? times[0].candidates.map(value => conventionalClock(value)).join(" oder ") + " Uhr" : null;
+}
+
+// A unique clock span in a simple clause is eligible. Temporal relations,
+// negation, compound clauses and conditional scope require human review.
+function simpleClockClause(text: string, time: ClockTime, language: TranslationLanguage) {
+  const context = (text.slice(0, time.start) + " " + text.slice(time.end)).trim().replace(/[.!?]$/, "");
+  if (/[,.!?;:–—]/.test(context)) return false;
+  const complex = language === "de"
+    ? /\b(?:nicht|kein\w*|nie|nur|erst|spätestens|frühestens|vor|nach|bis|seit|zwischen|gegen|ungefähr|etwa|wenn|falls|sofern|bevor|nachdem|sobald|damit|weil|aber|und|oder|statt|dann|danach|später|früher)\b/i
+    : /\b(?:si|sio|hapana|wala|lakini|na|au|kabla|baada|hadi|mpaka|ikiwa|kama|iwapo|kwa sababu|ili|halafu|kisha|badala|tu|karibu|takribani|muda|masaa|dakika)\b|\b(?:usi|ha|si|hu)\p{L}+/iu;
+  if (complex.test(context)) return false;
+  if (language === "de") return !(/^(?:um|von) \S+$/i.test(time.text) || /\bab\s*$/i.test(text.slice(0, time.start)));
+  // Unqualified traditional expressions can be durations. In a sentence,
+  // require a recognizable event-time predicate as additional evidence.
+  return time.notation !== "traditional" || !!time.period || isolated(text, time) ||
+    /\b\p{L}*(?:kutana|onana|ondoka|wasili|fika|anza|maliza|fungua|funga|rudi|kuja|kula|amka)\b/iu.test(context);
+}
+
+function correctSingleClock(source: string, target: string, from: ClockTime, to: ClockTime, targetLanguage: TranslationLanguage): string | null {
+  if (twelveHourValue(from.candidates) === null || twelveHourValue(to.candidates) === null ||
+    from.notation === "uncertain" || to.notation === "uncertain" || from.candidates.length !== to.candidates.length) return null;
+  let replacement: string | null = null;
+  const value = from.candidates[0];
+  if (from.candidates.length === 1 && !from.period && !to.period && to.notation === "conventional" &&
+    /^\d{1,2}:\d{2}(?: uhr)?$/i.test(to.text) && isolated(source, from) && isolated(target, to) &&
+    (targetLanguage === "de" || value >= 13 * 60 || value < 60)) {
+    // Retain the existing standalone numeric correction.
+    replacement = conventionalClock(value) + (targetLanguage === "de" ? " Uhr" : "");
+  } else if (simpleClockClause(source, from, targetLanguage === "de" ? "sw" : "de") && simpleClockClause(target, to, targetLanguage)) {
+    // Preserve every existing qualifier, including one outside the span.
+    // A supplied qualifier may only survive if compatible with the source.
+    const qualifierInSpan = !!to.period && to.text.toLowerCase().endsWith(to.period);
+    if (to.period && !from.candidates.every(candidate => periodAllows(candidate, to.period, targetLanguage))) return null;
+    if (targetLanguage === "sw" && to.notation === "traditional") {
+      replacement = formatTraditionalClock(from.candidates, to.period);
+      if (replacement && to.period && !qualifierInSpan) replacement = replacement.slice(0, -(to.period.length + 1));
+    } else if (targetLanguage === "de" && to.notation === "conventional") {
+      replacement = conventionalClock(value, from.candidates.length === 1) + " Uhr" + (qualifierInSpan ? " " + to.period : "");
+    }
+  }
+  if (!replacement) return null;
+  if (/^\p{Lu}/u.test(to.text)) replacement = replacement[0].toUpperCase() + replacement.slice(1);
+  const corrected = target.slice(0, to.start) + replacement + target.slice(to.end);
+  const parsed = extractClockTimes(corrected, targetLanguage);
+  return parsed.length === 1 && sameCandidates(from, parsed[0]) ? corrected : null;
+}
+
+export function requiresTimeReview(status?: TimeIntegrityStatus) {
+  return status === "ambiguous" || status === "unresolved_conflict";
+}
+
 export function checkTimeIntegrity(source: string, target: string, sourceTimes: ClockTime[], targetLanguage: TranslationLanguage): {
   status: TimeIntegrityStatus;
   text: string;
@@ -199,7 +288,7 @@ export function checkTimeIntegrity(source: string, target: string, sourceTimes: 
   const targetTimes = extractClockTimes(target, targetLanguage);
   if (sourceTimes.some(time => !time.candidates.length) || sourceTimes.length !== targetTimes.length) return result("ambiguous");
   if (sourceTimes.every((time, i) => sameCandidates(time, targetTimes[i]))) {
-    return result(sourceTimes.some(time => time.candidates.length > 1) ? "ambiguous" : "verified");
+    return result("verified");
   }
   // Explicit range endpoints must remain in the same order. Other clauses
   // can be legitimately reordered, so a matching multiset is inconclusive.
@@ -223,19 +312,8 @@ export function checkTimeIntegrity(source: string, target: string, sourceTimes: 
     const to = targetTimes[0];
     if ((from.notation === "uncertain" || to.notation === "uncertain") &&
       from.candidates.some(value => to.candidates.includes(value))) return result("ambiguous");
-    // Only a standalone, unqualified, explicit time can be replaced without
-    // altering a proposition, its role, or its time-of-day wording.
-    if (from.candidates.length === 1 && to.candidates.length === 1 && !from.period && !to.period &&
-      to.notation === "conventional" && /^\d{1,2}:\d{2}(?: uhr)?$/i.test(to.text) &&
-      isolated(source, from) && isolated(target, to)) {
-      const value = from.candidates[0];
-      const replacement = `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`;
-      // A low numeric Kiswahili hour needs an explicit conventional qualifier.
-      if (targetLanguage === "de" || value >= 13 * 60 || value < 60) {
-        const corrected = target.slice(0, to.start) + replacement + (targetLanguage === "de" ? " Uhr" : "") + target.slice(to.end);
-        if (extractClockTimes(corrected, targetLanguage).some(time => sameCandidates(from, time))) return result("corrected", corrected);
-      }
-    }
+    const corrected = correctSingleClock(source, target, from, to, targetLanguage);
+    if (corrected !== null) return result("corrected", corrected);
   }
   if (sourceTimes.length > 1 && sourceTimes.every(time => targetTimes.some(other =>
     time.candidates.some(value => other.candidates.includes(value))))) return result("ambiguous");
@@ -243,5 +321,5 @@ export function checkTimeIntegrity(source: string, target: string, sourceTimes: 
 }
 
 export function allowAutomaticSpeech(autoPlay: boolean, languageReview: boolean, timeStatus?: TimeIntegrityStatus) {
-  return autoPlay && !languageReview && timeStatus !== "unresolved_conflict";
+  return autoPlay && !languageReview && !requiresTimeReview(timeStatus);
 }

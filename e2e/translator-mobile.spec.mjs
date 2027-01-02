@@ -279,6 +279,10 @@ async function mockTranslatorApis(page, { failTranslation = false, delaySecondTr
         response.diagnostics.providerDetectedLanguages = ["sw"];
       }
     }
+    if (autoScenario === "time-corrected" && upload?.sourceLanguage === "de") {
+      Object.assign(response, { originalText: "Wir treffen uns Viertel vor sieben.", translatedText: "Tunakutana saa moja kasoro robo.", sourceLanguage: "de", targetLanguage: "sw" });
+      Object.assign(response.diagnostics, { providerDetectedLanguages: ["de"], detectedLanguage: "de", timeIntegrityStatus: "corrected" });
+    }
     await route.fulfill(failTranslation
       ? { status: 422, json: { code: "no_speech" } }
       : { json: response });
@@ -846,12 +850,12 @@ test("AUTO recording result exposes entry-bound play pause and stop", async ({
     await expect(page.getByText("Wir treffen uns um Viertel vor sieben. Bitte bring mir Wasser.")).toBeVisible();
     await expect(page.getByText("Tunakutana saa kumi na mbili kasoro robo. Tafadhali niletee maji.")).toBeVisible();
     expect(speechRequests).toHaveLength(previousSpeech);
-    await page.getByRole("button", { name: "Geprüfte Übersetzung übernehmen" }).click();
+    await page.getByRole("button", { name: "Trotz Warnung übernehmen" }).click();
     await expect(entry).toHaveCount(previousEntries + 5);
     expect(speechRequests).toHaveLength(previousSpeech);
     expect(translationRequests).toHaveLength(previousRequests + 7);
     await expect(entry.first().getByRole("button", { name: "Abspielen" })).toBeEnabled();
-    await expect(entry.first()).toContainText("Uhrzeitabweichung manuell übernommen.");
+    await expect(entry.first()).toContainText("Uhrzeitwarnung manuell übergangen.");
     expect(speechRequests).toHaveLength(previousSpeech);
 
     setAutoScenario("suspect");
@@ -882,6 +886,45 @@ test("AUTO recording result exposes entry-bound play pause and stop", async ({
         timeIntegrityStatus:"unresolved_conflict",timeIntegrityDecisionMs:expect.any(Number),ttsSkipReason:"time_integrity_review"}),
     ]));
     expect(JSON.stringify(report)).not.toContain("Viertel vor sieben");
+    expect(report.turns).toEqual(expect.arrayContaining([expect.objectContaining({errorCode:"language_review_cancelled",ttsModel:null})]));
+    const cancelled = report.turns.find(turn => turn.errorCode === "time_integrity_review_cancelled");
+    expect(cancelled).toMatchObject({ttsModel:null,timeIntegrityReviewDecision:"cancelled",recoveryAudioRetained:true});
+    expect(cancelled).not.toHaveProperty("audioBlobAvailable");
+    // Consent before a new recording allows the conflict evidence to be retained;
+    // the previous no-consent attempt must remain absent from the archive.
+    await evidence.check();
+    await recordAndTranslate(page);
+    await expect(page.getByText("Uhrzeit prüfen")).toBeVisible();
+    await expect(page.getByText("Erwartet laut erkanntem Text: 06:45 oder 18:45 Uhr")).toBeVisible();
+    await page.getByRole("button", {name:"Abbrechen (Aufnahme behalten)"}).click();
+    await expect(page.getByText("Uhrzeit prüfen")).toHaveCount(0);
+    expect(speechRequests).toHaveLength(previousSpeech);
+    expect(translationRequests).toHaveLength(previousRequests + 10);
+    const newArchive = page.waitForEvent("download");
+    page.once("dialog", dialog => dialog.accept());
+    await evidenceButton.click();
+    const archive = await readFile(await (await newArchive).path());
+    const zipReport = JSON.parse(storedZipMember(archive, "report.json").toString("utf8"));
+    const zipManifest = JSON.parse(storedZipMember(archive, "manifest.json").toString("utf8"));
+    expect(zipManifest.audioCount).toBe(1);
+    expect(zipManifest.audioManifestConsistent, JSON.stringify(zipManifest.issues)).toBe(true);
+    expect(zipReport.turns.find(turn => turn.turnId === cancelled.turnId)).toMatchObject({audioBlobAvailable:false,audioIncludedInDiagnosticBundle:false});
+    expect(zipReport.turns).toEqual(expect.arrayContaining([expect.objectContaining({errorCode:"time_integrity_review_cancelled",audioIncludedInDiagnosticBundle:true,ttsModel:null})]));
+    await evidence.uncheck();
+    await expect(evidenceButton).toBeDisabled();
+
+    setAutoScenario("time-corrected");
+    await page.getByRole("button", {name:"Deutsch sprechen"}).click();
+    await expect(page.getByText("Aufnahme läuft …")).toBeVisible();
+    await page.getByRole("button", {name:/^Übersetzen/}).click();
+    await expect(entry.first()).toContainText("Tunakutana saa moja kasoro robo.");
+    await expect.poll(() => speechRequests.length).toBe(previousSpeech + 1);
+    expect(speechRequests.at(-1)).toMatchObject({text:"Tunakutana saa moja kasoro robo.",language:"sw"});
+    await entry.first().getByRole("button", {name:"Stop"}).click();
+    await entry.first().getByRole("button", {name:"Abspielen"}).click();
+    await entry.first().getByRole("button", {name:"Stop"}).click();
+    expect(speechRequests).toHaveLength(previousSpeech + 1);
+    expect(translationRequests).toHaveLength(previousRequests + 11);
   }
 
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { allowAutomaticSpeech } from "@/lib/translator/timeIntegrity";
+import { allowAutomaticSpeech, expectedClockTimeText, requiresTimeReview } from "@/lib/translator/timeIntegrity";
 import { speechFailureDiagnostics } from "@/lib/translator/speechFailureDiagnostics";
 import { useSpeechPreferences } from "@/lib/translator/useSpeechPreferences";
 import {
@@ -13,7 +13,6 @@ import {
 } from "@/lib/translator/classicAutoLanguage";
 import { targetForSource } from "@/lib/translator/live/languageDetection";
 import { SpeechVoiceSelect } from "./SpeechVoiceSelect";
-import { speechModel } from "@/lib/translator/speechConfig";
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import ConfirmDialog from "@/components/ConfirmDialog";
@@ -301,6 +300,7 @@ function OwnedTranslatorView({
     transcript: string;
     autoReview?: ClassicAutoLanguageDecision;
     timeReview?: boolean;
+    timeReviewStatus?: TranslationDiagnostics["timeIntegrityStatus"];
     proposedTranslation?: string;
     choose: (alternative: boolean | null) => void;
   } | null>(null);
@@ -845,7 +845,7 @@ function OwnedTranslatorView({
       transcriptionPath: d?.transcriptionPath ?? null,
       transcriptionModel: d?.transcriptionModel ?? null,
       translationModel: d?.translationModel ?? "gpt-5.6-terra",
-      ttsModel: d?.ttsModel ?? speechModel,
+      ttsModel: d?.ttsRequestedModel ?? d?.ttsModel ?? "not_requested",
       warmStart: d?.warmStart === true,
       realtimeConnectionReused: d?.realtimeConnectionReused === true,
       fallbackReason: d?.fallbackReason ?? null,
@@ -1002,7 +1002,7 @@ function OwnedTranslatorView({
           diagnostics: activeTurnPerformanceRef.current?.getDiagnostics() ?? {},
           transcriptionModel: null,
           translationModel: "gpt-5.6-terra",
-          ttsModel: speechModel,
+          ttsModel: null,
           ttsSpeed: speechSpeed,
           errorCode: "recording_failed",
           errorStage: "recorder_runtime",
@@ -2253,7 +2253,27 @@ function OwnedTranslatorView({
           });
         }).finally(() => { if (mountedRef.current) setLanguageConflict(null); });
       };
-      const keepAudioAfterReview = async () => {
+      const keepAudioAfterReview = async (languageReviewDiagnostics?: Partial<TranslationDiagnostics>) => {
+        if (languageReviewDiagnostics) {
+          turnPerformance.markTranslationCompleted();
+          finalizeTurnConsent(activeTurnId);
+          setFailedReportTurns(current => [...current, {
+            turnId: activeTurnId,
+            createdAt: activeTurnCreatedAtRef.current ?? new Date().toISOString(),
+            mode: turnMode,
+            sourceLanguage: direction.sourceLanguage === "auto" ? null : direction.sourceLanguage,
+            targetLanguage: direction.targetLanguage === "auto" ? null : direction.targetLanguage,
+            diagnostics: { ...languageReviewDiagnostics, ...turnPerformance.getDiagnostics(),
+              processingAttemptId: currentAttemptId ?? undefined, autoplayEnabled: false, ttsRequested: false,
+              ttsGenerationOutcome: "not_requested", ttsOutcome: "not_requested",
+              recoveryAudioRetained: !!pendingRecording && !isPendingTranslatorAudioExpired(pendingRecording) },
+            ttsSpeed: speechSpeed,
+            errorCode: "language_review_cancelled",
+            errorStage: "translation",
+            sanitizedErrorMessage: "Sprachprüfung abgebrochen.",
+            recoveryAction: pendingRecording ? "retry_pending_audio" : "reset_to_idle",
+          }]);
+        }
         if (pendingRecording) {
           const saved = await updatePersistedPendingAudio(pendingRecording.turnId, { status: "failed" }).catch(() => null);
           if (!isCurrentProcessing()) return;
@@ -2340,7 +2360,8 @@ function OwnedTranslatorView({
         });
         if (!isCurrentProcessing()) return null;
         if (alternative === null) {
-          await keepAudioAfterReview();
+          await keepAudioAfterReview({ ...error.autoRecognitionDiagnostics,
+            languageMismatchDecisionMs: Math.round(performance.now() - decisionStarted) });
           return null;
         }
         const decisionMs = Math.round(performance.now() - decisionStarted);
@@ -2382,7 +2403,8 @@ function OwnedTranslatorView({
         });
         if (!isCurrentProcessing()) return;
         if (alternative === null || (autoReview && !canReuseAutoTranscript(autoReview))) {
-          await keepAudioAfterReview();
+          await keepAudioAfterReview({ ...result.diagnostics,
+            languageMismatchDecisionMs: Math.round(performance.now() - decisionStarted) });
           return;
         }
         result.diagnostics.languageMismatchDecisionMs = Math.round(performance.now() - decisionStarted);
@@ -2403,15 +2425,17 @@ function OwnedTranslatorView({
           result.diagnostics.timeIntegrityCheckMs = corrected.diagnostics.timeIntegrityCheckMs;
         }
       }
-      const timeReview = result.diagnostics.timeIntegrityStatus === "unresolved_conflict";
+      const timeReview = requiresTimeReview(result.diagnostics.timeIntegrityStatus);
       if (timeReview) {
         const decisionStarted = performance.now();
         const decision = await requestLanguageDecision({
           selected: result.sourceLanguage, detected: result.targetLanguage,
           transcript: result.originalText, proposedTranslation: result.translatedText, timeReview: true,
+          timeReviewStatus: result.diagnostics.timeIntegrityStatus,
         });
         if (!isCurrentProcessing()) return;
         result.diagnostics.timeIntegrityDecisionMs = Math.round(performance.now() - decisionStarted);
+        result.diagnostics.timeIntegrityReviewDecision = decision === null ? "cancelled" : "override";
         if (decision === null) {
           const consent = finalizeTurnConsent(activeTurnId);
           if (consent && createSpeechReviewCandidate({
@@ -2423,6 +2447,14 @@ function OwnedTranslatorView({
           })) {
             setFailedSpeechReviewTurnIds(current => current.includes(activeTurnId) ? current : [...current, activeTurnId]);
           }
+          const recordedAudio = await audioBlobResult;
+          if (!isCurrentProcessing()) return;
+          if (recordedAudio.ok) {
+            audioMetadataByTurnRef.current.set(activeTurnId, {
+              audioMimeType: recordedAudio.audioBlob.type || null, audioSize: recordedAudio.audioBlob.size,
+            });
+            if (consent && speechAudioEligibleForTurn(consent)) rememberLocalAudio(activeTurnId, recordedAudio.audioBlob);
+          }
           turnPerformance.markTranslationCompleted();
           setFailedReportTurns(current => [...current, {
             turnId: activeTurnId,
@@ -2431,7 +2463,9 @@ function OwnedTranslatorView({
             sourceLanguage: result.sourceLanguage,
             targetLanguage: result.targetLanguage,
             diagnostics: { ...result.diagnostics, ...turnPerformance.getDiagnostics(),
-              autoplayEnabled: false, ttsSkipReason: "time_integrity_review" },
+              processingAttemptId: currentAttemptId ?? undefined, autoplayEnabled: false, ttsRequested: false, ttsGenerationOutcome: "not_requested",
+              ttsPlaybackOutcome: "not_attempted", ttsOutcome: "not_requested", ttsSkipReason: "time_integrity_review",
+              recoveryAudioRetained: !!pendingRecording && !isPendingTranslatorAudioExpired(pendingRecording) },
             originalText: result.originalText,
             translatedText: result.translatedText,
             ttsSpeed: speechSpeed,
@@ -3026,7 +3060,7 @@ function OwnedTranslatorView({
             originalText: authoritativeTranscript,
             transcriptionModel: failureModel,
             translationModel: "gpt-5.6-terra",
-            ttsModel: speechModel,
+            ttsModel: null,
             ttsSpeed: speechSpeed,
             audioMimeType:
               recordedAudio.ok && recordedAudio.audioBlob.type
@@ -3754,13 +3788,17 @@ function OwnedTranslatorView({
               {dualSpeaker && activeLanguageLabel()}
               {languageConflict ? <div className="flex flex-1 flex-col justify-center gap-3 text-center" role="status">
                 <p className="font-semibold">{languageConflict.timeReview ? "Uhrzeit prüfen" : languageConflict.autoReview && !canReuseAutoTranscript(languageConflict.autoReview) ? "Transkript prüfen" : "Sprachwahl prüfen"}</p>
-                <p>{languageConflict.timeReview ? "Die Uhrzeit in der Übersetzung widerspricht dem erkannten Text. Bitte prüfe beide Angaben." : languageConflict.autoReview
+                <p>{languageConflict.timeReview ? languageConflict.timeReviewStatus === "ambiguous" ? "Die Uhrzeit in der Übersetzung konnte nicht eindeutig abgeglichen werden. Die automatische Sprachausgabe ist gesperrt." : "Die Uhrzeit in der Übersetzung widerspricht dem erkannten Text. Die automatische Sprachausgabe ist gesperrt." : languageConflict.autoReview
                   ? classicAutoReviewMessage(languageConflict.autoReview)
                   : `Der erkannte Text oder die Sprachmeldung deutet auf ${languageConflict.detected === "de" ? "Deutsch" : "Kiswahili"} hin. Bitte prüfe die Richtung.`}</p>
                 <p className="break-words text-sm text-muted">{languageConflict.transcript}</p>
                 {languageConflict.timeReview ? <>
                   <p className="break-words text-sm text-muted">{languageConflict.proposedTranslation}</p>
-                  <button type="button" className="btn btn-primary min-h-12" onClick={() => languageConflict.choose(false)}>Geprüfte Übersetzung übernehmen</button>
+                  {expectedClockTimeText(languageConflict.transcript, languageConflict.selected) && (
+                    <p className="font-semibold">Erwartet laut erkanntem Text: {expectedClockTimeText(languageConflict.transcript, languageConflict.selected)}</p>
+                  )}
+                  <p className="text-sm">Wenn du die Übersetzung nicht sicher beurteilen kannst, brich ab. Du kannst die Aufnahme erneut verwenden.</p>
+                  <button type="button" className="btn btn-secondary min-h-12" onClick={() => languageConflict.choose(false)}>Trotz Warnung übernehmen</button>
                   <button type="button" className="btn btn-secondary min-h-12" onClick={() => languageConflict.choose(null)}>Abbrechen (Aufnahme behalten)</button>
                 </> : languageConflict.autoReview ? (
                   canReuseAutoTranscript(languageConflict.autoReview) ? <>

@@ -36,6 +36,8 @@ export type TranslationDiagnostics = {
   timeIntegrityStatus?: import("./timeIntegrity").TimeIntegrityStatus;
   timeIntegrityCheckMs?: number;
   timeIntegrityDecisionMs?: number;
+  timeIntegrityReviewDecision?: "cancelled" | "override";
+  recoveryAudioRetained?: boolean;
   transcriptionModel: string;
   translationModel: string;
   transcriptionMs: number;

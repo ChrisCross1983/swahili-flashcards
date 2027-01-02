@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allowAutomaticSpeech, checkTimeIntegrity, clockFacts, extractClockTimes, normalizeClock } from "../timeIntegrity";
+import { allowAutomaticSpeech, checkTimeIntegrity, clockFacts, expectedClockTimeText, extractClockTimes, formatTraditionalClock, normalizeClock } from "../timeIntegrity";
 import type { TranslationLanguage } from "../types";
 
 const read = (text: string, language: TranslationLanguage) => extractClockTimes(text, language).map(time => time.candidates);
@@ -76,8 +76,8 @@ describe("clock normalization", () => {
 
 describe("time integrity policy", () => {
   it.each([
-    ["de", "Wir treffen uns um Viertel vor sieben.", "Tunakutana saa kumi na mbili kasoro robo.", "unresolved_conflict"],
-    ["de", "Wir treffen uns um Viertel vor sieben.", "Tunakutana saa moja kasoro robo.", "ambiguous"],
+    ["de", "Wir treffen uns um Viertel vor sieben.", "Tunakutana saa kumi na mbili kasoro robo.", "corrected"],
+    ["de", "Wir treffen uns um Viertel vor sieben.", "Tunakutana saa moja kasoro robo.", "verified"],
     ["de", "15:42 Uhr.", "17:42.", "corrected"],
     ["de", "Die Sitzung beginnt um 18:15 Uhr.", "Kikao kinaanza saa 12 na robo jioni.", "verified"],
     ["sw", "Tutakula saa moja na nusu usiku.", "Wir werden um 19:30 Uhr nachts essen.", "unresolved_conflict"],
@@ -97,7 +97,52 @@ describe("time integrity policy", () => {
     const result = check(source, target, language);
     expect(result.status).toBe(expected);
     if (expected !== "corrected") expect(result.text).toBe(target);
-    else expect(result.text).toBe(language === "de" ? "15:42." : "14:30 Uhr.");
+    else expect(result.text).toBe(source.includes("Viertel") ? "Tunakutana saa moja kasoro robo." : language === "de" ? "15:42." : "14:30 Uhr.");
+  });
+
+  it("roundtrips all 720 open and 1440 explicit clock minutes through the traditional formatter", () => {
+    for (let minute = 0; minute < 720; minute++) {
+      const candidates = [minute, minute + 720];
+      expect(read(formatTraditionalClock(candidates)!, "sw")).toEqual([candidates]);
+    }
+    for (let minute = 0; minute < 1440; minute++) {
+      expect(read(formatTraditionalClock([minute])!, "sw")).toEqual([[minute]]);
+    }
+    expect(formatTraditionalClock([405, 1125])).toBe("saa moja kasoro robo");
+    expect(formatTraditionalClock([0])).toBe("saa sita kamili usiku");
+    expect(formatTraditionalClock([720])).toBe("saa sita kamili mchana");
+    expect(formatTraditionalClock([405, 555])).toBeNull();
+    expect(formatTraditionalClock([405, 1125], "asubuhi")).toBeNull();
+    expect(formatTraditionalClock([405], "")).toBeNull();
+  });
+
+  it.each([
+    ["de", "Wir treffen uns Viertel vor sieben.", "Tunakutana saa kumi na mbili kasoro robo.", "Tunakutana saa moja kasoro robo."],
+    ["de", "Der Bus fährt 14:27 Uhr ab.", "Basi linaondoka saa tisa na dakika saba mchana.", "Basi linaondoka saa nane na dakika ishirini na saba mchana."],
+    ["de", "Die Sitzung beginnt um 18:15 Uhr.", "Kikao kinaanza saa moja na robo jioni.", "Kikao kinaanza saa kumi na mbili na robo jioni."],
+    ["sw", "Tunakutana saa moja kasoro robo.", "Wir treffen uns um Viertel vor acht.", "Wir treffen uns um 6:45 Uhr."],
+    ["sw", "Basi linaondoka saa nane na dakika ishirini na saba mchana.", "Der Bus fährt um 15:27 Uhr ab.", "Der Bus fährt um 14:27 Uhr ab."],
+  ] as const)("corrects only the unique clock span (%s %s)", (language, source, target, expected) => {
+    expect(check(source, target, language)).toEqual({status: "corrected", text: expected});
+  });
+
+  it.each([
+    ["de", "Wir treffen uns nicht um Viertel vor sieben.", "Hatukutani saa kumi na mbili kasoro robo."],
+    ["de", "Wenn es regnet, treffen wir uns um Viertel vor sieben.", "Mvua ikinyesha, tunakutana saa kumi na mbili kasoro robo."],
+    ["de", "Wir treffen uns vor 18:15 Uhr.", "Tunakutana kabla ya saa moja jioni."],
+    ["de", "Wir treffen uns um Viertel vor sieben.", "Tunakutana saa moja kasoro robo asubuhi."],
+    ["de", "Um 14:00 Uhr und 17:00 Uhr.", "Saa tisa mchana na saa kumi na moja jioni."],
+    ["de", "Wir treffen uns Viertel vor sieben.", "Tutatembea saa tatu."],
+  ] as const)("does not rewrite compound, uncertain or qualified clock roles (%s %s)", (language, source, target) => {
+    const result = check(source, target, language);
+    expect(result.text).toBe(target);
+    expect(["unresolved_conflict", "ambiguous"]).toContain(result.status);
+    expect(allowAutomaticSpeech(true, false, result.status)).toBe(false);
+  });
+
+  it("offers only recognized source-clock candidates for human review", () => {
+    expect(expectedClockTimeText("Wir treffen uns Viertel vor sieben.", "de")).toBe("06:45 oder 18:45 Uhr");
+    expect(expectedClockTimeText("Wir treffen uns um 14:00 Uhr und 18:00 Uhr.", "de")).toBeNull();
   });
 
   it("retains ambiguity in the provider facts", () => {
@@ -105,18 +150,19 @@ describe("time integrity policy", () => {
     expect(clockFacts(extractClockTimes("Ich kaufe drei Mangos", "de"))).toBe("");
   });
 
-  it("gates automatic playback only for conflicts or language review", () => {
+  it("gates automatic playback for conflicts, unverified times or language review", () => {
     expect(allowAutomaticSpeech(true, false, "unresolved_conflict")).toBe(false);
     expect(allowAutomaticSpeech(true, false, "verified")).toBe(true);
     expect(allowAutomaticSpeech(true, false, "not_applicable")).toBe(true);
-    expect(allowAutomaticSpeech(true, false, "ambiguous")).toBe(true);
+    expect(allowAutomaticSpeech(true, false, "ambiguous")).toBe(false);
+    expect(allowAutomaticSpeech(true, false, "corrected")).toBe(true);
     expect(allowAutomaticSpeech(true, true, "verified")).toBe(false);
     expect(allowAutomaticSpeech(false, false, "corrected")).toBe(false);
   });
 
   it("measures local processing with warmed representative pairs", () => {
     const pairs = [
-      ["Wir treffen uns um Viertel vor sieben.", "Tunakutana saa moja kasoro robo.", "de"],
+      ["Wir treffen uns um Viertel vor sieben.", "Tunakutana saa kumi na mbili kasoro robo.", "de"],
       ["Saa sita na dakika moja usiku.", "00:01 Uhr.", "sw"],
       ["Das Wasser kostet 800 Schilling, nicht 400.", "Maji yanagharimu shilingi mia nane, si mia nne.", "de"],
       ["Um 14:00 Uhr und 17:00 Uhr.", "Saa nane mchana na saa kumi na moja jioni.", "de"],
@@ -133,6 +179,20 @@ describe("time integrity policy", () => {
       run(i);
       return performance.now() - start;
     }).sort((a, b) => a - b);
-    console.info("Q9b offline local milliseconds", { median: samples[5000], p90: samples[9000], p99: samples[9900] });
+    console.info("Q9b.1 offline local milliseconds", { median: samples[5000], p90: samples[9000], p99: samples[9900] });
+    const measure = (target: string) => {
+      const source = "Wir treffen uns Viertel vor sieben.";
+      for (let i = 0; i < 1000; i++) check(source, target, "de");
+      const durations = Array.from({ length: 10000 }, () => {
+        const start = performance.now();
+        check(source, target, "de");
+        return performance.now() - start;
+      }).sort((a, b) => a - b);
+      return { median: durations[5000], p90: durations[9000] };
+    };
+    console.info("Q9b.1 single-span comparison milliseconds", {
+      verified: measure("Tunakutana saa moja kasoro robo."),
+      corrected: measure("Tunakutana saa kumi na mbili kasoro robo."),
+    });
   });
 });
